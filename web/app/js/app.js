@@ -163,8 +163,15 @@ function ensureMap() {
     <div class="nav-ui"></div>`;
   map2d = createMap2D($('#m2'), {
     onStage: openStage, onPoi: openPoi, onFriend: openFriend,
-    onMe: () => toast('Tu ești aici', state.me.mode === 'gps' ? 'Poziție din GPS, proiectată pe harta demo.' : 'Mod demo: atinge harta ca să te muți.'),
-    onBackground: ([x, y]) => { if (state.me.mode === 'demo') { setMe(x, y); map2d.update(); } },
+    onMe: () => toast('Tu ești aici', state.me.mode === 'gps' ? 'Poziție din GPS, proiectată pe harta demo.' : 'Mod demo: ține apăsat pe hartă ca să te muți acolo.'),
+    // o atingere pe un loc gol doar închide selecția; poziția ta nu se mai schimbă din greșeală
+    onBackground: () => { if (!Nav.isNav()) map2d.select(null); },
+    // demo: apăsare lungă = „sunt aici” (cu GPS pornit, poziția vine doar din GPS)
+    onLongPress: ([x, y]) => {
+      if (state.me.mode !== 'demo' || Nav.isNav()) return;
+      setMe(x, y); map2d.update(); haptic(25);
+      toast('Te-ai mutat aici', 'Mod demo. Cu localizarea pornită, poziția vine din GPS.');
+    },
     onGesture: () => Nav.onGesture(),
   });
   Nav.initNav({

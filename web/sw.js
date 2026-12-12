@@ -1,11 +1,11 @@
 // FestOS service worker: tot ce e necesar pentru hartă și aplicație e păstrat local, ca să meargă fără semnal.
-const VERSION = 'festos-v6';
+const VERSION = 'festos-v7';
 const CORE = [
   './', './index.html', './site.css', './site.js', './manifest.webmanifest',
   './app/', './app/index.html', './app/app.css',
   './app/js/app.js', './app/js/data.js', './app/js/store.js', './app/js/art.js', './app/js/ui.js', './app/js/map2d.js', './app/js/map3d.js', './app/js/play.js', './app/js/net.js', './app/js/menu.js', './app/js/nav.js', './app/js/search.js',
   './vendor/three.bundle.min.js', './vendor/three.site.min.js', './vendor/lenis.min.mjs', './vendor/lenis.css',
-  './assets/fonts/inter-latin-var.woff2', './assets/fonts/inter-latin-ext-var.woff2',
+  './assets/fonts/montserrat-var.woff', './assets/fonts/inter-latin-var.woff2', './assets/fonts/inter-latin-ext-var.woff2',
   './assets/img/logo-white.png', './assets/img/logo-black.png', './assets/img/os-white.png',
   './assets/img/icon-180.png', './assets/img/icon-192.png', './assets/img/icon-512.png', './assets/img/favicon.png',
 ];

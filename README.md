@@ -46,7 +46,7 @@ Privacy: profilul de pe server e doar un nume + culoare (fără email/telefon). 
 
 Ce face PWA-ul:
 - **Hartă 2D** vectorială (SVG) în stilul Apple Maps, 100% offline: clădiri pseudo-3D pentru scene, baruri, food court, toalete, puncte medicale, apă, intrări și repere (turnul cu ceas, roata mare, farul); pinii rămân de aceeași mărime la orice zoom, iar detaliile (mese, umbrele, cabine, numele aleilor) apar doar de aproape. Straturi: cozi live, CrowdPulse heatmap, apă, mâncare, prieteni, comoara.
-- **Navigare pas cu pas**: instrucțiuni cu repere („Fă la dreapta la Turnul cu ceas”), ETA și ora sosirii, coada de la destinație, urmărire cu „Recentrează”, traseu roz în stilul GTA 6, simulare de mers pentru demo, scurtături la sosire (ex. meniul barului).
+- **Navigare pas cu pas, ca în Waze**: săgeată în locul punctului, harta se rotește în direcția de mers și se înclină în perspectivă; instrucțiuni cu repere („Fă la dreapta la Turnul cu ceas”), ETA și ora sosirii, coada de la destinație, urmărire cu „Recentrează”, traseu roz în stilul GTA 6, simulare de mers pentru demo, scurtături la sosire (ex. meniul barului).
 - **Căutare** în stilul Apple Maps: locuri, scene, artiști și produse din meniuri („mojito” îți arată barurile care îl au); pe categorii, locurile sunt ordonate după timpul total (mers + coadă). Straturile hărții sunt într-un singur buton.
 - **Rute care ocolesc mulțimea**: Dijkstra penalizează aleile din fața scenelor pline (după CrowdPulse) și alege ocolul doar când chiar ajungi mai repede; navigarea îți spune ce ai ocolit.
 - **„E timpul să pleci”**: pentru artiștii din plan, aplicația calculează când trebuie să pornești (după drumul de acum) și îți propune navigarea.
@@ -79,7 +79,7 @@ Pentru test cu prieteni: cu semnal, setează serverul FestOS și intrați în ac
 
 ## Design (v3)
 
-Stil monocrom, alb pe negru, inspirat de Apple/OpenAI: font SF Pro pe Apple, Inter în rest; iconuri liniare Lucide; un singur accent roșu pentru „live” și SOS.
+Stil monocrom, alb pe negru, inspirat de Apple/OpenAI: font Montserrat (variabil, inclus local, merge offline); iconuri liniare Lucide; un singur accent roșu pentru „live” și SOS.
 Site-ul de prezentare are un iPhone 3D (GLB) fixat pe scroll: ecranul arată capturi reale din PWA (`web/assets/screens/`), schimbate pe capitole. Scroll fin cu Lenis.
 Capturile se refac din aplicație în modul `?embed` (1170×2532).
 
@@ -87,7 +87,8 @@ Capturile se refac din aplicație în modul `?embed` (1170×2532).
 
 - [Lucide](https://lucide.dev) iconuri, licență ISC.
 - [Lenis](https://github.com/darkroomengineering/lenis) smooth scroll, MIT.
-- [Inter](https://rsms.me/inter/) font, SIL Open Font License.
+- [Montserrat](https://github.com/JulietaUla/Montserrat) font, SIL Open Font License (`web/assets/fonts/Montserrat-OFL.txt`).
+- [Inter](https://rsms.me/inter/) font (rezervă), SIL Open Font License.
 - [three.js](https://threejs.org) MIT (bundle-uri în `web/vendor/`, construite cu `tools/`).
 - Modelul 3D de iPhone (`web/assets/models/iphone18.glb`) a fost furnizat de echipă; verificați licența modelului înainte de folosire publică.
 
