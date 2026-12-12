@@ -1,7 +1,7 @@
 // FestOS service worker: tot ce e necesar pentru hartă și aplicație e păstrat local, ca să meargă fără semnal.
 const VERSION = 'festos-v16';
 const CORE = [
-  './', './index.html', './site.css', './site.js', './manifest.webmanifest',
+  './site.css', './site.js', './manifest.webmanifest',
   './app/', './app/index.html', './app/app.css',
   './app/js/app.js', './app/js/data.js', './app/js/store.js', './app/js/art.js', './app/js/ui.js', './app/js/map2d.js', './app/js/map3d.js', './app/js/play.js', './app/js/net.js', './app/js/social.js', './app/js/menu.js', './app/js/nav.js', './app/js/search.js', './app/js/setlists.js', './app/js/hub.js', './app/js/fitart.js',
   './vendor/three.bundle.min.js', './vendor/three.site.min.js', './vendor/lenis.min.mjs', './vendor/lenis.css',
@@ -21,7 +21,7 @@ const FRESH = /\.(html|js|mjs|css|webmanifest)$/;
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/j/') || u.pathname.startsWith('/staff')) return; // date live: mereu din rețea
+  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/j/') || u.pathname.startsWith('/staff') || u.pathname === '/' || u.pathname === '/index.html') return; // "/" redirecționează spre /app/, îl lasă browserul // date live: mereu din rețea
   const fresh = e.request.mode === 'navigate' || u.pathname.endsWith('/') || FRESH.test(u.pathname);
   e.respondWith(caches.open(VERSION).then(async cache => {
     const hit = await cache.match(e.request, { ignoreSearch: true });

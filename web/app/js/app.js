@@ -5,7 +5,7 @@ import {
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
-import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, festAccount } from './hub.js';
+import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, festAccount, sessionExpired } from './hub.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
 import { openMenu, hasMenu, openOrder, activeOrders, orderStatus, tickOrders, initOrders } from './menu.js';
@@ -83,14 +83,19 @@ let heroShow = null, heroIdx = 0, heroTimer = 0;
 function heroSets(t) {
   const live = STAGES.map(s => ({ s, slot: playing(s.id, t), live: true })).filter(x => x.slot);
   if (live.length) return live.sort((a, b) => (artistById[b.slot.artist].tier === 'headliner') - (artistById[a.slot.artist].tier === 'headliner'));
-  return SCHEDULE.filter(s => s.start > t).slice(0, 3).map(slot => ({ s: stageById[slot.stage], slot, live: false }));
+  const next = SCHEDULE.filter(s => s.start > t).sort((a, b) => a.start - b.start).slice(0, 3);
+  if (next.length) return next.map(slot => ({ s: stageById[slot.stage], slot, live: false }));
+  // după închidere: capetele de afiș de mâine, cu poza lor (hero-ul nu rămâne niciodată gol)
+  return SCHEDULE.filter(x => artistById[x.artist].tier === 'headliner').sort((a, b) => b.start - a.start).slice(0, 3)
+    .map(slot => ({ s: stageById[slot.stage], slot, live: false, tomorrow: true }));
 }
 function heroCopy(t) {
   const sets = heroSets(t);
   if (!sets.length) return '';
-  const { s, slot, live } = sets[heroIdx % sets.length], a = artistById[slot.artist];
-  return `<div class="hero-kick">${live ? '<span class="live-dot"></span>Live acum' : `Urmează la ${fmt(slot.start)}`}<span class="hk-stage">${stageLogo(s, 52)}</span></div>
+  const { s, slot, live, tomorrow } = sets[heroIdx % sets.length], a = artistById[slot.artist];
+  return `<div class="hero-kick">${live ? '<span class="live-dot"></span>Live acum' : tomorrow ? `${slot.start >= 1440 ? "Mâine noapte" : "Mâine"} la ${fmt(slot.start)}` : `Urmează la ${fmt(slot.start)}`}<span class="hk-stage">${stageLogo(s, 52)}</span></div>
     <h1 class="hero-name" style="--hn:${Math.max(0.55, Math.min(1, 5.6 / Math.max(...a.name.split(' ').map(w => w.length))))}">${esc(a.name)}</h1>
+    ${tomorrow && heroIdx % sets.length === 0 ? `<p class="hero-closed">Scenele s-au închis pentru azi. Mâine primul set începe la ${fmt(Math.min(...SCHEDULE.map(x => x.start)))}.</p>` : ''}
     <p class="hero-sub">${s.name} · ${live ? `până la ${fmt(slot.end)} · ${(people(s.id, t) / 1000).toFixed(1).replace('.', ',')}k oameni` : `${a.genre}`}</p>
     <div class="hero-cta"><button class="btn" data-hero-go="${s.id}">${icon('route', 18)}Du-mă acolo</button><button class="glass-btn" data-artist="${a.id}" aria-label="Despre ${esc(a.name)}">${icon('arrowUR', 20)}</button></div>
     ${sets.length > 1 ? `<div class="hero-dots">${sets.map((_, i) => `<button data-hero-i="${i}" aria-label="Scena ${i + 1}" aria-current="${i === heroIdx % sets.length}"><i style="animation-duration:${HERO_MS}ms"></i></button>`).join('')}</div>` : ''}`;
@@ -154,7 +159,7 @@ function renderHome() {
           <span class="progress"><i data-prog="${slot.id}" style="width:${setProgress(slot, t) * 100}%"></i></span></span>
           <span class="np2-go">${icon('arrowUR', 20)}</span>
         </button>`;
-      }).join('') || '<div class="card">Scenele sunt în pauză. Următorul set începe în curând.</div>'}</div>
+      }).join('') || `<div class="card">${SCHEDULE.some(x => x.start > t) ? 'Scenele sunt în pauză. Următorul set începe la ' + fmt(Math.min(...SCHEDULE.filter(x => x.start > t).map(x => x.start))) + '.' : 'Scenele s-au închis pentru azi. Ne vedem mâine de la ' + fmt(Math.min(...SCHEDULE.map(x => x.start))) + '.'}</div>`}</div>
     </div>
 
     ${activeOrders().map(o => { const st = orderStatus(o); return `<div class="section card order-card${st.k === 'ready' ? ' ready' : ''}" data-order="${o.id}" role="button"><span class="oc-code">#${o.code}</span><div class="grow"><h3>${st.k === 'ready' ? 'Comanda ta e gata' : 'Comanda ta se prepară'}</h3><p class="mute" style="font-size:13px">${o.poiName} · ghișeul Pre-order</p><div class="progress"><i style="width:${st.p * 100}%"></i></div></div>${icon('chev', 18)}</div>`; }).join('')}
@@ -607,7 +612,7 @@ function renderPlay() {
 }
 
 // ======================= legături comune =======================
-const ctx = { goMap, openArtist, openStage, askName, rerender: () => go(current) };
+const ctx = { goMap, openArtist, openStage, askName, rerender: () => go(current), goHome: () => go('home') };
 function bindCommon(root) {
   bindBrand(root);
   $$('[data-stage]', root).forEach(b => b.onclick = () => openStage(b.dataset.stage));
@@ -916,7 +921,9 @@ addEventListener('online', onlineFlag); addEventListener('offline', onlineFlag);
 // ======================= server FestOS (grupuri reale) =======================
 const joinCode = new URLSearchParams(location.search).get('join');
 if (joinCode) history.replaceState(null, '', location.pathname + location.hash);
+on('session-expired', sessionExpired);
 N.connect().then(ok => {
+  if (ok && state.account && !N.net.user) sessionExpired();
   if (joinCode) {
     if (!ok) { toast('Invitația are nevoie de serverul FestOS', 'Deschide linkul cu semnal, de pe site-ul FestOS.'); return; }
     const go2 = () => joinFlow(joinCode);

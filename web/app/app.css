@@ -1227,6 +1227,7 @@ body.inframe { --safe-t: 50px; --safe-b: 22px; }
 .pf-status.on { background: rgba(214, 255, 84, .1); color: var(--lime); box-shadow: inset 0 0 0 1px rgba(214, 255, 84, .3); }
 .pf-status .btn { height: 36px; }
 .ff-card .list button { width: 100%; }
+.hero-closed { display: inline-block; margin: -2px 0 10px; padding: 7px 12px; border-radius: 12px; font: 600 12.5px var(--body); color: rgba(255, 255, 255, .85); background: rgba(8, 5, 15, .5); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 
 /* =================== harta 2D: teren cu contrast real, temă de noapte și de zi =================== */
 /* noapte: fundal mov-negru, incintă vizibil mai deschisă, alei clar mai luminoase decât terenul, iarbă și apă saturate */
