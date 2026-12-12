@@ -230,7 +230,7 @@ function renderLineup() {
 }
 
 // ======================= HARTĂ =======================
-let map2d = null, map3d = null, mapView = '2d';
+let map2d = null, map3d = null, mapView = '2d', day = false; // day = tema zi pentru ambele hărți
 const layers = { stages: true, queues: true, water: true, food: true, services: true, friends: true, heat: false, hunt: true };
 const LAYER_UI = [['queues', 'Cozi live', '#FFB340'], ['heat', 'CrowdPulse', '#FF6B3D'], ['water', 'Apă', '#40C8E0'], ['food', 'Mâncare & bar', '#FF9F0A'], ['friends', 'Prieteni', '#30D158'], ['services', 'Servicii', '#5E5CE6'], ['hunt', 'Comoara', '#FFD60A']];
 
@@ -247,7 +247,7 @@ function ensureMap() {
     </div>
     <div class="fabs">
       <button class="fab" data-act="layers" aria-label="Straturi hartă">${icon('layers', 20)}</button>
-      <button class="fab" data-act="daynight" aria-label="Zi / noapte" hidden>${icon('sun', 20)}</button>
+      <button class="fab" data-act="daynight" aria-label="Treci pe zi">${icon('sun', 20)}</button>
       <button class="fab" data-act="locate" aria-label="Poziția mea">${icon('locate', 20)}</button>
     </div>
     <div class="map-rail"></div>
@@ -284,8 +284,9 @@ function ensureMap() {
   $('[data-act="search"]', el).onclick = () => openSearch();
   $$('[data-view]', el).forEach(b => b.onclick = () => setView(b.dataset.view));
   $('[data-act="locate"]', el).onclick = locate;
-  let day = false;
-  $('[data-act="daynight"]', el).onclick = () => { day = !day; map3d?.setDay(day); };
+  // zi / noapte: aceeași temă pe 2D și 3D
+  const dn = $('[data-act="daynight"]', el);
+  dn.onclick = () => { day = !day; map2d?.setDay(day); map3d?.setDay(day); dn.innerHTML = icon(day ? 'moon' : 'sun', 20); dn.setAttribute('aria-label', day ? 'Treci pe noapte' : 'Treci pe zi'); haptic(6); };
   renderRail();
 }
 function renderRail() {
@@ -318,7 +319,6 @@ async function setView(v) {
   $$('#map [data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v));
   $('#m2').classList.toggle('hidden', v !== '2d');
   $('#m3').classList.toggle('hidden', v !== '3d');
-  $('#map [data-act="daynight"]').hidden = v !== '3d';
   const prev = v === '3d' ? map2d : map3d;
   if (v === '3d') {
     if (!map3d) {
@@ -327,6 +327,7 @@ async function setView(v) {
         const { createMap3D } = await import('./map3d.js');
         map3d = createMap3D($('#m3'), { onStage: openStage, onPoi: openPoi, onGesture: () => Nav.onGesture() });
         for (const [k, on] of Object.entries(layers)) map3d.setLayer(k, on);
+        if (day) map3d.setDay(true);
       } catch (e) { $('#m3').innerHTML = `<div class="loading3d">3D nu e disponibil pe acest dispozitiv (${esc(e.message)}).</div>`; mapView = '2d'; return; }
     }
     map3d.start();

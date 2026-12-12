@@ -1,5 +1,5 @@
 // FestOS service worker: tot ce e necesar pentru hartă și aplicație e păstrat local, ca să meargă fără semnal.
-const VERSION = 'festos-v13';
+const VERSION = 'festos-v14';
 const CORE = [
   './', './index.html', './site.css', './site.js', './manifest.webmanifest',
   './app/', './app/index.html', './app/app.css',
