@@ -17,6 +17,24 @@
 		<string>_festos-squad._tcp</string>
 		<string>_festos-squad._udp</string>
 	</array>
+	<key>FestOSServerURL</key>
+	<string></string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>ro.hackstage.festos.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>festos</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Montserrat-Bold.ttf</string>

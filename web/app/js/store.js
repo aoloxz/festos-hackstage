@@ -82,19 +82,28 @@ export function queue(poi, t = now()) {
   const seed = poi.id.charCodeAt(1) * 0.9;
   let m = poi.q * (1 + 0.45 * Math.sin(t / 11 + seed));
   if (poi.type === 'gate') m *= t > 23 * 60 ? 0.6 : 1.2;
+  // raportările comunității (de pe server, de la toți participanții) cântăresc mult
+  const com = community[poi.id];
+  if (com && Date.now() - com.at < 20 * 60000) m = m * 0.35 + com.min * 0.65;
   const rep = state.queueReports[poi.id];
-  if (rep && Date.now() - rep.at < 20 * 60000) m = m * 0.4 + rep.min * 0.6; // raportările comunității cântăresc mult
+  if (rep && Date.now() - rep.at < 20 * 60000) m = m * 0.4 + rep.min * 0.6;
   const trend = Math.cos(t / 11 + seed) > 0 ? 'up' : 'down';
   return { min: Math.max(1, Math.round(m)), trend };
 }
 export function queueLevel(min) { return min <= 5 ? 'low' : min <= 12 ? 'mid' : 'high'; }
+export const community = {}; // poi -> { min, n, at } primit de la server
 export function reportQueue(poiId, min) {
   state.queueReports[poiId] = { min, at: Date.now() };
-  save(); emit('queues');
+  save(); emit('queues'); emit('report', { poi: poiId, min });
 }
 
 // ---------- prieteni (buddy mode) ----------
+// Când ești într-un grup real (server FestOS), lista vine de la server; altfel, prieteni demo.
+let liveFriends = null;
+export function setLiveFriends(list) { liveFriends = list; emit('friends'); }
+export const hasLiveSquad = () => liveFriends !== null;
 export function friends(t = now()) {
+  if (liveFriends) return liveFriends;
   return FRIENDS.map((f, i) => ({
     ...f,
     x: f.x + Math.sin(t / 4 + i * 2) * 26,

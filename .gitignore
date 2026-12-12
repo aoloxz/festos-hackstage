@@ -6,3 +6,5 @@ ios/**/xcuserdata/
 ios/**/*.xcuserstate
 ios/build/
 DerivedData/
+data/
+.env

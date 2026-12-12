@@ -1,0 +1,374 @@
+// FestOS server: servește site-ul de prezentare + PWA-ul și oferă API-ul pentru grupuri reale
+// (invitații, locații live, SOS, punct de întâlnire), Fit Check, clasamente, cozi raportate și schimb de cartonașe.
+// Fără dependențe externe: rulează cu `node server/server.js` pe Node 20+ (Railway, Render, VPS, laptop).
+import http from 'node:http';
+import { readFile, writeFile, mkdir, rename, unlink, stat } from 'node:fs/promises';
+import { createReadStream, existsSync } from 'node:fs';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WEB = path.join(ROOT, 'web');
+const PORT = Number(process.env.PORT) || 8080;
+const DATA_DIR = path.resolve(process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(ROOT, 'data'));
+const MEDIA = path.join(DATA_DIR, 'media');
+const DB_FILE = path.join(DATA_DIR, 'festos-db.json');
+const STAFF_KEY = process.env.FESTOS_STAFF_KEY || '';
+const VERSION = '2.0.0';
+
+// ---------------------------------------------------------------- stocare
+// JSON pe disc (pe Railway: atașează un volum și setează DATA_DIR=/data). Locațiile NU se scriu pe disc, stau doar în memorie.
+let db = { users: {}, squads: {}, fits: {}, scores: {}, queues: [], sos: [] };
+async function load() {
+  await mkdir(MEDIA, { recursive: true });
+  try { db = { ...db, ...JSON.parse(await readFile(DB_FILE, 'utf8')) }; } catch { /* prima pornire */ }
+}
+let saveTimer = null;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const tmp = DB_FILE + '.tmp';
+    try { await writeFile(tmp, JSON.stringify(db)); await rename(tmp, DB_FILE); } catch (e) { console.error('save failed', e.message); }
+  }, 400);
+}
+const live = new Map(); // userId -> { x, y, at, battery, mode }
+
+// ---------------------------------------------------------------- utilitare
+const COLORS = ['#22D3EE', '#F472B6', '#FDE047', '#4ADE80', '#FB923C', '#A78BFA', '#F87171', '#34D399', '#60A5FA', '#E879F9'];
+const id = (n = 9) => randomBytes(n).toString('base64url');
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => { let c; do { c = Array.from({ length: 6 }, () => CODE_ABC[randomInt(CODE_ABC.length)]).join(''); } while (db.squads[c]); return c; };
+const clean = (s, max = 40) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
+const publicUser = u => u && ({ id: u.id, name: u.name, color: u.color });
+
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+function send(res, status, body, headers = {}) {
+  const data = body === undefined ? '' : JSON.stringify(body);
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
+  res.end(data);
+}
+async function readBody(req, limit = 1_500_000) {
+  let size = 0; const chunks = [];
+  for await (const c of req) { size += c.length; if (size > limit) throw new HttpError(413, 'Cererea e prea mare.'); chunks.push(c); }
+  if (!size) return {};
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'JSON invalid.'); }
+}
+function auth(req, url) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : url.searchParams.get('token');
+  const u = token && Object.values(db.users).find(x => x.token === token);
+  if (!u) throw new HttpError(401, 'Sesiune necunoscută. Deschide aplicația din nou.');
+  u.lastSeen = Date.now();
+  return u;
+}
+
+// limitare simplă de rată pe IP (protejează serverul de spam)
+const hits = new Map();
+function rateLimit(req) {
+  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const now = Date.now(); const h = hits.get(ip) || { n: 0, t: now };
+  if (now - h.t > 60_000) { h.n = 0; h.t = now; }
+  h.n++; hits.set(ip, h);
+  if (h.n > 240) throw new HttpError(429, 'Prea multe cereri. Mai încearcă într-un minut.');
+}
+setInterval(() => { const t = Date.now() - 120_000; for (const [k, v] of hits) if (v.t < t) hits.delete(k); }, 60_000).unref();
+
+// ---------------------------------------------------------------- realtime (Server-Sent Events)
+const streams = new Map(); // userId -> Set<res>
+const staffStreams = new Set();
+function push(userId, event, data) {
+  const set = streams.get(userId); if (!set) return;
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of set) res.write(msg);
+}
+function toSquad(squad, event, data, exceptId) { for (const m of squad?.members || []) if (m !== exceptId) push(m, event, data); }
+function toAll(event, data) { for (const uid of streams.keys()) push(uid, event, data); }
+function toStaff(event, data) { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const r of staffStreams) r.write(msg); }
+setInterval(() => { for (const set of streams.values()) for (const r of set) r.write(': ping\n\n'); for (const r of staffStreams) r.write(': ping\n\n'); }, 20_000).unref();
+
+function openStream(req, res, onClose) {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+  res.write('retry: 3000\n\n');
+  req.on('close', onClose);
+}
+
+function squadView(squad, me) {
+  if (!squad) return null;
+  return {
+    code: squad.code, name: squad.name, owner: squad.owner,
+    members: squad.members.map(m => db.users[m]).filter(Boolean).map(u => {
+      const l = live.get(u.id);
+      return { ...publicUser(u), me: u.id === me?.id, online: streams.has(u.id), loc: l || null };
+    }),
+    meet: squad.meet || null,
+  };
+}
+function leaveSquad(u) {
+  const s = db.squads[u.squad]; if (!s) { u.squad = null; return; }
+  s.members = s.members.filter(m => m !== u.id);
+  u.squad = null; live.delete(u.id);
+  if (!s.members.length) delete db.squads[s.code];
+  else { if (s.owner === u.id) s.owner = s.members[0]; toSquad(s, 'squad', null); }
+}
+
+// ---------------------------------------------------------------- rute API
+const routes = [];
+const api = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn });
+
+api('GET', '/api/health', () => ({ ok: true, name: 'FestOS', version: VERSION, users: Object.keys(db.users).length, squads: Object.keys(db.squads).length, online: streams.size }));
+
+api('POST', '/api/users', async ({ body }) => {
+  const name = clean(body.name, 24) || 'Raver';
+  const u = { id: id(6), token: id(24), name, color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null };
+  db.users[u.id] = u; persist();
+  return { user: { ...publicUser(u), token: u.token } };
+});
+api('GET', '/api/me', ({ user }) => ({ user: publicUser(user), squad: squadView(db.squads[user.squad], user) }));
+api('PATCH', '/api/me', ({ user, body }) => {
+  if (body.name) user.name = clean(body.name, 24) || user.name;
+  persist(); toSquad(db.squads[user.squad], 'squad', null);
+  return { user: publicUser(user) };
+});
+// dreptul de a fi uitat: șterge tot ce ține de utilizator
+api('DELETE', '/api/me', async ({ user }) => {
+  leaveSquad(user);
+  for (const f of Object.values(db.fits)) {
+    if (f.user === user.id) { delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); }
+    else if (f.voters?.includes(user.id)) f.voters = f.voters.filter(v => v !== user.id);
+  }
+  delete db.scores[user.id]; delete db.users[user.id]; live.delete(user.id);
+  persist(); return { ok: true };
+});
+
+// ---- grupuri ----
+api('POST', '/api/squads', ({ user, body }) => {
+  leaveSquad(user);
+  const code = newCode();
+  db.squads[code] = { code, name: clean(body.name, 30) || `Gașca lui ${user.name}`, owner: user.id, members: [user.id], created: Date.now() };
+  user.squad = code; persist();
+  return { squad: squadView(db.squads[code], user) };
+});
+api('POST', '/api/squads/join', ({ user, body }) => {
+  const code = clean(body.code, 12).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const s = db.squads[code];
+  if (!s) throw new HttpError(404, 'Nu există un grup cu acest cod.');
+  if (s.members.length >= 12 && !s.members.includes(user.id)) throw new HttpError(409, 'Grupul e plin (maxim 12).');
+  if (user.squad !== code) { leaveSquad(user); s.members.push(user.id); user.squad = code; }
+  persist();
+  toSquad(s, 'joined', { user: publicUser(user) }, user.id);
+  toSquad(s, 'squad', null, user.id);
+  return { squad: squadView(s, user) };
+});
+api('GET', '/api/squads/:code/preview', ({ params }) => {
+  const s = db.squads[clean(params.code, 12).toUpperCase()];
+  if (!s) throw new HttpError(404, 'Nu există un grup cu acest cod.');
+  return { name: s.name, members: s.members.length, owner: db.users[s.owner]?.name || null };
+});
+api('POST', '/api/squads/leave', ({ user }) => { leaveSquad(user); persist(); return { ok: true }; });
+api('GET', '/api/squad', ({ user }) => ({ squad: squadView(db.squads[user.squad], user) }));
+
+// locația: doar în memorie, doar pentru membrii grupului, doar cât e pornit buddy mode
+api('POST', '/api/location', ({ user, body }) => {
+  const s = db.squads[user.squad];
+  if (body.sharing === false) { live.delete(user.id); toSquad(s, 'loc', { id: user.id, loc: null }, user.id); return { ok: true }; }
+  const x = num(body.x, 0, 1000), y = num(body.y, 0, 1400);
+  if (x == null || y == null) throw new HttpError(400, 'Poziție invalidă.');
+  const loc = { x: Math.round(x), y: Math.round(y), at: Date.now(), battery: num(body.battery, 0, 100), mode: body.mode === 'gps' ? 'gps' : 'demo' };
+  live.set(user.id, loc);
+  toSquad(s, 'loc', { id: user.id, loc }, user.id);
+  return { ok: true };
+});
+api('POST', '/api/sos', ({ user, body }) => {
+  const s = db.squads[user.squad];
+  const active = body.active !== false;
+  const sx = num(body.x, 0, 1000), sy = num(body.y, 0, 1400);
+  const alert = { id: id(6), user: publicUser(user), x: sx == null ? null : Math.round(sx), y: sy == null ? null : Math.round(sy), active, at: Date.now(), squad: s?.code || null };
+  db.sos.unshift(alert); db.sos = db.sos.slice(0, 200); persist();
+  toSquad(s, 'sos', alert, user.id);
+  toStaff('sos', alert);
+  return { ok: true, notified: Math.max(0, (s?.members.length || 1) - 1) };
+});
+api('POST', '/api/meet', ({ user, body }) => {
+  const s = db.squads[user.squad]; if (!s) throw new HttpError(409, 'Nu ești într-un grup.');
+  s.meet = { name: clean(body.name, 40), x: num(body.x, 0, 1000), y: num(body.y, 0, 1400), by: publicUser(user), at: Date.now() };
+  persist(); toSquad(s, 'meet', s.meet, user.id);
+  return { ok: true };
+});
+const PINGS = { where: 'Unde ești?', coming: 'Vin spre tine', ok: 'Sunt OK', water: 'Mergem la apă?', stage: 'Ne vedem la scenă' };
+api('POST', '/api/ping', ({ user, body }) => {
+  const s = db.squads[user.squad]; if (!s) throw new HttpError(409, 'Nu ești într-un grup.');
+  const text = PINGS[body.kind]; if (!text) throw new HttpError(400, 'Mesaj necunoscut.');
+  const to = body.to && s.members.includes(body.to) ? [body.to] : s.members.filter(m => m !== user.id);
+  for (const m of to) push(m, 'ping', { from: publicUser(user), kind: body.kind, text, at: Date.now() });
+  return { ok: true };
+});
+
+// ---- cartonașe: trimite unui membru al grupului ----
+api('POST', '/api/cards/send', ({ user, body }) => {
+  const s = db.squads[user.squad]; if (!s || !s.members.includes(body.to) || body.to === user.id) throw new HttpError(409, 'Poți trimite doar cuiva din grupul tău.');
+  const card = { artist: clean(body.artist, 30), rarity: ['common', 'rare', 'legend'].includes(body.rarity) ? body.rarity : 'common' };
+  push(body.to, 'card', { from: publicUser(user), card, at: Date.now() });
+  return { ok: true };
+});
+
+// ---- Fit Check ----
+api('GET', '/api/fits', ({ user }) => ({
+  fits: Object.values(db.fits).sort((a, b) => b.voters.length - a.voters.length || b.at - a.at).slice(0, 60).map(f => ({
+    id: f.id, user: db.users[f.user]?.name || 'raver', mine: f.user === user.id, img: `/media/${f.file}`, caption: f.caption, votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
+  })),
+}));
+api('POST', '/api/fits', async ({ user, body }) => {
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.image || '');
+  if (!m) throw new HttpError(400, 'Trimite o imagine JPEG, PNG sau WebP.');
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 900_000) throw new HttpError(413, 'Poza e prea mare (maxim ~900 KB).');
+  const mine = Object.values(db.fits).filter(f => f.user === user.id).sort((a, b) => a.at - b.at);
+  while (mine.length >= 3) { const old = mine.shift(); delete db.fits[old.id]; unlink(path.join(MEDIA, old.file)).catch(() => {}); }
+  const fid = id(8); const file = `${fid}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+  await writeFile(path.join(MEDIA, file), buf);
+  db.fits[fid] = { id: fid, user: user.id, file, caption: clean(body.caption, 80), voters: [], at: Date.now() };
+  persist(); toAll('fits', null);
+  return { id: fid };
+});
+api('POST', '/api/fits/:fid/vote', ({ user, params }) => {
+  const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Fit-ul nu mai există.');
+  if (f.user === user.id) throw new HttpError(409, 'Nu îți poți vota propriul fit.');
+  f.voters = f.voters.includes(user.id) ? f.voters.filter(v => v !== user.id) : [...f.voters, user.id];
+  persist(); toAll('fits', null);
+  return { votes: f.voters.length, voted: f.voters.includes(user.id) };
+});
+api('DELETE', '/api/fits/:fid', ({ user, params }) => {
+  const f = db.fits[params.fid]; if (!f || f.user !== user.id) throw new HttpError(404, 'Fit-ul nu e al tău.');
+  delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); persist(); toAll('fits', null);
+  return { ok: true };
+});
+api('POST', '/api/fits/:fid/report', ({ params }) => {
+  const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Fit-ul nu mai există.');
+  f.reports = (f.reports || 0) + 1;
+  if (f.reports >= 3) { delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); toAll('fits', null); }
+  persist(); return { ok: true };
+});
+
+// ---- clasamente: liga line-up + quiz ----
+api('POST', '/api/scores', ({ user, body }) => {
+  const s = db.scores[user.id] || { league: 0, quiz: 0 };
+  const league = num(body.league, 0, 100000), quiz = num(body.quiz, 0, 1000);
+  if (league != null) s.league = Math.round(league);
+  if (quiz != null) s.quiz = Math.max(s.quiz, Math.round(quiz));
+  s.at = Date.now(); db.scores[user.id] = s; persist();
+  return { ok: true };
+});
+api('GET', '/api/leaderboard', ({ user }) => {
+  const rows = Object.entries(db.scores).map(([uid, s]) => ({ ...publicUser(db.users[uid]), ...s, me: uid === user.id })).filter(r => r.name);
+  const top = k => rows.filter(r => r[k] > 0).sort((a, b) => b[k] - a[k]).slice(0, 20).map((r, i) => ({ rank: i + 1, name: r.name, color: r.color, score: r[k], me: r.me }));
+  const rank = k => { const sorted = rows.filter(r => r[k] > 0).sort((a, b) => b[k] - a[k]); const i = sorted.findIndex(r => r.me); return i < 0 ? null : i + 1; };
+  return { league: top('league'), quiz: top('quiz'), me: { league: rank('league'), quiz: rank('quiz') }, players: rows.length };
+});
+
+// ---- Festival Waze: cozi raportate de oameni ----
+const QWIN = 20 * 60_000;
+function queueSummary() {
+  const t = Date.now(); db.queues = db.queues.filter(q => t - q.at < QWIN);
+  const by = {};
+  for (const q of db.queues) (by[q.poi] ||= []).push(q);
+  return Object.fromEntries(Object.entries(by).map(([poi, list]) => {
+    const w = list.map(q => 1 - (t - q.at) / QWIN); const sw = w.reduce((a, b) => a + b, 0);
+    return [poi, { min: Math.round(list.reduce((s, q, i) => s + q.min * w[i], 0) / sw), n: list.length, at: Math.max(...list.map(q => q.at)) }];
+  }));
+}
+api('GET', '/api/queues', () => ({ queues: queueSummary() }));
+api('POST', '/api/queues', ({ user, body }) => {
+  const poi = clean(body.poi, 12), min = num(body.min, 0, 120);
+  if (!poi || min == null) throw new HttpError(400, 'Raport invalid.');
+  db.queues = db.queues.filter(q => !(q.poi === poi && q.user === user.id));
+  db.queues.push({ poi, min, user: user.id, at: Date.now() }); persist();
+  const sum = queueSummary(); toAll('queue', { poi, ...sum[poi] });
+  return { queue: sum[poi] };
+});
+
+// ---- dispecerat (staff): alerte SOS live, protejat cu FESTOS_STAFF_KEY ----
+function staffOk(req, url) {
+  const k = url.searchParams.get('key') || req.headers['x-staff-key'] || '';
+  if (!STAFF_KEY) throw new HttpError(503, 'Setează variabila FESTOS_STAFF_KEY ca să activezi dispeceratul.');
+  const a = Buffer.from(String(k)), b = Buffer.from(STAFF_KEY);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, 'Cheie de staff greșită.');
+}
+api('GET', '/api/staff/sos', ({ req, url }) => { staffOk(req, url); return { sos: db.sos.slice(0, 50), queues: queueSummary(), online: streams.size, users: Object.keys(db.users).length }; });
+
+// ---------------------------------------------------------------- fișiere statice
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.glb': 'model/gltf-binary' };
+async function serveFile(res, base, rel, cache) {
+  const file = path.join(base, path.normalize('/' + decodeURIComponent(rel)).replace(/^([/\\])+/, ''));
+  if (!file.startsWith(base)) throw new HttpError(403, 'Interzis.');
+  let st = await stat(file).catch(() => null);
+  let target = file;
+  if (st?.isDirectory()) { target = path.join(file, 'index.html'); st = await stat(target).catch(() => null); }
+  if (!st) return false;
+  res.writeHead(200, { 'content-type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': cache });
+  createReadStream(target).pipe(res);
+  return true;
+}
+
+// ---------------------------------------------------------------- server
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
+  res.setHeader('permissions-policy', 'geolocation=(self), camera=(self), microphone=()');
+  try {
+    if (p.startsWith('/api/')) {
+      // CORS: aplicația iOS și PWA-ul găzduit în altă parte pot vorbi cu serverul
+      res.setHeader('access-control-allow-origin', '*');
+      res.setHeader('access-control-allow-headers', 'authorization, content-type, x-staff-key');
+      res.setHeader('access-control-allow-methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+      if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+      if (req.method !== 'GET') rateLimit(req);
+
+      if (p === '/api/stream') {
+        const user = auth(req, url);
+        openStream(req, res, () => { const s = streams.get(user.id); s?.delete(res); if (!s?.size) { streams.delete(user.id); toSquad(db.squads[user.squad], 'squad', null); } });
+        const first = !streams.has(user.id);
+        if (first) streams.set(user.id, new Set());
+        streams.get(user.id).add(res);
+        res.write(`event: hello\ndata: ${JSON.stringify({ user: publicUser(user), squad: squadView(db.squads[user.squad], user), queues: queueSummary() })}\n\n`);
+        if (first) toSquad(db.squads[user.squad], 'squad', null, user.id);
+        return;
+      }
+      if (p === '/api/staff/stream') { staffOk(req, url); openStream(req, res, () => staffStreams.delete(res)); staffStreams.add(res); return; }
+
+      for (const r of routes) {
+        if (r.method !== req.method) continue;
+        const m = r.re.exec(p); if (!m) continue;
+        const open = p === '/api/health' || (p === '/api/users' && req.method === 'POST') || p.startsWith('/api/staff/') || p.endsWith('/preview');
+        const ctx = { req, url, params: m.groups || {}, body: req.method === 'GET' ? {} : await readBody(req) };
+        if (!open) ctx.user = auth(req, url);
+        return send(res, 200, await r.fn(ctx));
+      }
+      throw new HttpError(404, 'Ruta nu există.');
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Metodă nepermisă.');
+    // link de invitație scurt: /j/ABC123 -> aplicația cu codul completat
+    const j = /^\/j\/([A-Za-z0-9]{4,12})\/?$/.exec(p);
+    if (j) { res.writeHead(302, { location: `/app/?join=${j[1].toUpperCase()}` }); return res.end(); }
+    if (p.startsWith('/media/')) { if (await serveFile(res, MEDIA, p.slice(7), 'public, max-age=86400')) return; throw new HttpError(404, 'Nu există.'); }
+    if (p === '/staff' ) { res.writeHead(301, { location: '/staff/' }); return res.end(); }
+    const noCache = p.endsWith('sw.js') || p.endsWith('.html') || p.endsWith('/') || p.endsWith('.webmanifest');
+    if (await serveFile(res, WEB, p, noCache ? 'no-cache' : 'public, max-age=3600')) return;
+    res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><meta charset="utf-8"><title>FestOS</title><body style="font-family:system-ui;background:#07051A;color:#fff;display:grid;place-items:center;height:100vh"><p>Pagina nu există. <a style="color:#E22BD0" href="/">Înapoi la FestOS</a></p>');
+  } catch (e) {
+    const status = e.status || 500;
+    if (status === 500) console.error(e);
+    if (!res.headersSent) send(res, status, { error: status === 500 ? 'Eroare de server.' : e.message });
+    else res.end();
+  }
+});
+
+await load();
+server.listen(PORT, () => console.log(`FestOS ${VERSION} pornit pe :${PORT} · date în ${DATA_DIR}${existsSync(DB_FILE) ? '' : ' (nou)'}`));
+const bye = () => { clearTimeout(saveTimer); writeFile(DB_FILE, JSON.stringify(db)).finally(() => process.exit(0)); };
+process.on('SIGTERM', bye); process.on('SIGINT', bye);

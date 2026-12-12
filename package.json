@@ -1,0 +1,13 @@
+{
+  "name": "festos",
+  "version": "2.0.0",
+  "private": true,
+  "description": "FestOS: site de prezentare, PWA și backend pentru grupuri, SOS, Fit Check și clasamente (demo Hackstage).",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "test": "node server/smoke-test.mjs"
+  }
+}

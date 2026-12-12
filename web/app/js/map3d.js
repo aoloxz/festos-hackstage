@@ -219,7 +219,8 @@ export function createMap3D(host, { onStage }) {
   const meMesh = new THREE.Mesh(new THREE.SphereGeometry(.9, 16, 12), new THREE.MeshBasicMaterial({ color: 0x3B82F6 }));
   const meRing = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.8, 32), new THREE.MeshBasicMaterial({ color: 0x3B82F6, transparent: true, opacity: .5, side: THREE.DoubleSide }));
   meRing.rotation.x = -Math.PI / 2; scene.add(meMesh, meRing);
-  const friendMeshes = friends().map(f => { const m = new THREE.Mesh(new THREE.SphereGeometry(.7, 12, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(f.color) })); scene.add(m); return m; });
+  const friendGeo = new THREE.SphereGeometry(.7, 12, 10);
+  const friendMeshes = new Map(); // id -> mesh; lista se schimbă când oamenii intră/ies din grup
 
   // ---- interacțiune: tap pe scenă ----
   const ray = new THREE.Raycaster(); const ndc = new THREE.Vector2();
@@ -289,8 +290,13 @@ export function createMap3D(host, { onStage }) {
     meMesh.position.set(state.me.x * S, 1.2 + Math.sin(t * 3) * .2, state.me.y * S);
     meRing.position.set(state.me.x * S, .15, state.me.y * S);
     meRing.scale.setScalar(1 + (t % 1.5) * .6); meRing.material.opacity = .6 - (t % 1.5) * .4;
-    const fr = friends();
-    friendMeshes.forEach((m, i) => { m.visible = state.buddy; m.position.set(fr[i].x * S, 1.1, fr[i].y * S); });
+    const fr = friends(); const ids = new Set(fr.map(f => f.id));
+    for (const [k, m] of friendMeshes) if (!ids.has(k)) { scene.remove(m); m.material.dispose(); friendMeshes.delete(k); }
+    for (const f of fr) {
+      let m = friendMeshes.get(f.id);
+      if (!m) { m = new THREE.Mesh(friendGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(f.color) })); scene.add(m); friendMeshes.set(f.id, m); }
+      m.visible = state.buddy; m.position.set(f.x * S, 1.1, f.y * S);
+    }
     renderer.render(scene, camera);
   }
 

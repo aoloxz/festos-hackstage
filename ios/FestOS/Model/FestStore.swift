@@ -40,6 +40,10 @@ final class FestStore {
     let notifier = NotificationService()
     let peers = PeerService()
     let ble = BLEProximity()
+    let cloud = FestOSCloud()
+    /// ultima alertă SOS primită de la grup (afișată în Squad cu ruta)
+    var incomingSOS: (name: String, point: CGPoint)?
+    var gpsAnchorPoint = CGPoint(x: 470, y: 1290)
 
     struct Toast: Identifiable, Equatable { let id = UUID(); let title: String; let body: String; var urgent = false }
 
@@ -53,6 +57,8 @@ final class FestStore {
         location.onUpdate = { [weak self] loc in self?.gpsUpdate(loc) }
         peers.onMessage = { [weak self] msg, from in self?.handlePeer(msg, from: from) }
         if saved.buddy { startSquad() }
+        cloud.onEvent = { [weak self] ev, d in self?.handleCloud(ev, d) }
+        Task { await cloud.connect() }
     }
 
     private func persist() { if let d = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(d, forKey: "festos.saved") } }
@@ -143,6 +149,13 @@ final class FestStore {
                                         battery: 84 - i * 17, lastSeen: i == 3 ? .now.addingTimeInterval(-360) : .now, isReal: false, via: i == 3 ? "Bluetooth" : "demo"))
             }
         }
+        // membrii grupului online (server FestOS) care își partajează locația
+        let nowMs = Date.now.timeIntervalSince1970 * 1000
+        for m in cloud.squad?.members ?? [] where !m.me {
+            guard let l = m.loc, nowMs - l.at < 30 * 60_000 else { continue }
+            list.append(SquadMember(id: "srv-" + m.id, name: m.name, color: Color(hex: m.color), point: CGPoint(x: l.x, y: l.y),
+                                    battery: Int(l.battery ?? 0), lastSeen: Date(timeIntervalSince1970: l.at / 1000), isReal: true, via: "internet"))
+        }
         for p in peers.members.values {
             let pt = project(CLLocation(latitude: p.lat, longitude: p.lon)) ?? CGPoint(x: 470, y: 700)
             list.append(SquadMember(id: p.name, name: p.name, color: Color(hex: "#3BF2A5"), point: pt, battery: p.battery, lastSeen: p.seen, isReal: true, via: p.via))
@@ -164,7 +177,68 @@ final class FestStore {
         ble.start(name: saved.displayName)
         location.request()
     }
-    func stopSquad() { peers.stop(); ble.stop() }
+    func stopSquad() { peers.stop(); ble.stop(); cloud.shareLocation(mePoint, battery: nil, gps: usingGPS, sharing: false) }
+
+    // MARK: grup online (server FestOS)
+    func cloudCreate() async throws {
+        try await cloud.ensureUser(name: saved.displayName)
+        spawnIfNeeded()
+        try await cloud.createSquad()
+        saved.demoFriends = false
+        show("Grup creat", "Trimite linkul sau codul prietenilor.")
+    }
+    func cloudJoin(_ code: String) async throws {
+        try await cloud.ensureUser(name: saved.displayName)
+        spawnIfNeeded()
+        try await cloud.join(code: code.trimmingCharacters(in: .whitespaces))
+        saved.demoFriends = false
+        show("Ai intrat în grup", "Pornește buddy mode ca să vă vedeți pe hartă.")
+    }
+    /// Fiecare telefon pornește din alt punct al festivalului; altfel toți ar fi suprapuși la intrare.
+    private func spawnIfNeeded() {
+        guard !usingGPS, saved.meX == 470, saved.meY == 1290 else { return }
+        let spots = FestData.pois.filter { [.meet, .bar, .food, .water].contains($0.type) }
+        if let p = spots.randomElement() { moveMe(to: CGPoint(x: p.point.x + .random(in: -30...30), y: p.point.y + .random(in: -30...30))) }
+    }
+    var batteryPercent: Int? {
+        let l = UIDevice.current.batteryLevel
+        return l < 0 ? nil : Int(l * 100)
+    }
+    private func handleCloud(_ ev: String, _ d: [String: Any]) {
+        let who = (d["from"] ?? d["user"] ?? d["by"]) as? [String: Any]
+        let from = (who?["name"] as? String) ?? "Cineva"
+        let point: CGPoint? = {
+            guard let x = d["x"] as? Double, let y = d["y"] as? Double else { return nil }
+            return CGPoint(x: x, y: y)
+        }()
+        switch ev {
+        case "joined":
+            alert("\(from) a intrat în grup", "Vă vedeți pe hartă când pornește buddy mode.")
+        case "ping":
+            alert("\(from): \((d["text"] as? String) ?? "")", "Deschide Squad ca să vezi unde e.")
+        case "meet":
+            alert("Punct de întâlnire: \((d["name"] as? String) ?? "")", "Propus de \(from). Îl găsești pe hartă.")
+        case "sos":
+            if (d["active"] as? Bool) == false {
+                incomingSOS = nil
+                alert("\(from) e OK", "Alerta SOS a fost anulată.")
+            } else {
+                if let point { incomingSOS = (from, point) }
+                alert("SOS de la \(from)", "Are nevoie de ajutor. Deschide Squad pentru ruta până la ea/el.", urgent: true)
+            }
+        case "card":
+            guard let c = d["card"] as? [String: Any], let a = c["artist"] as? String, FestData.artists.contains(where: { $0.id == a }) else { return }
+            let r = Rarity(rawValue: (c["rarity"] as? String) ?? "") ?? .common
+            if let i = saved.cards.firstIndex(where: { $0.artist == a }) {
+                if r.order > saved.cards[i].rarity.order { saved.cards[i].rarity = r }
+            } else {
+                saved.cards.append(OwnedCard(artist: a, rarity: r, traded: true))
+            }
+            alert("\(from) ți-a trimis un cartonaș", "\(artist(a).name) · \(r.label)")
+        default:
+            break
+        }
+    }
 
     private func handlePeer(_ msg: PeerMessage, from: String) {
         switch msg.kind {
@@ -184,10 +258,10 @@ final class FestStore {
         guard let a = gpsAnchor else { return nil }
         let dy = (loc.coordinate.latitude - a.coordinate.latitude) * 111_320
         let dx = (loc.coordinate.longitude - a.coordinate.longitude) * 111_320 * cos(loc.coordinate.latitude * .pi / 180)
-        return CGPoint(x: 470 + dx / 0.9, y: 1290 - dy / 0.9)
+        return CGPoint(x: gpsAnchorPoint.x + dx / 0.9, y: gpsAnchorPoint.y - dy / 0.9)
     }
     private func gpsUpdate(_ loc: CLLocation) {
-        if gpsAnchor == nil { gpsAnchor = loc }
+        if gpsAnchor == nil { gpsAnchor = loc; gpsAnchorPoint = mePoint }
         usingGPS = true
         if let p = project(loc) { saved.meX = Double(p.x); saved.meY = Double(p.y) }
         if loc.course >= 0 { heading = loc.course }
@@ -260,9 +334,11 @@ final class FestStore {
     private var lastMinute = -1
     private func onTick() {
         tick += 1
+        cloud.shareLocation(mePoint, battery: batteryPercent, gps: usingGPS, sharing: saved.buddy)
         let m = Int(now)
         guard m != lastMinute else { return }
         lastMinute = m
+        cloud.postScores(league: leaguePoints)
         for s in FestData.stages {
             guard let slot = playing(s.id), s.point.distance(to: mePoint) < 170 else { continue }
             let mins = (saved.attended[slot.id] ?? 0) + 1

@@ -3,6 +3,21 @@ import { ARTISTS, STAGES, SCHEDULE, QUIZ, FITS, TREASURES, GENRES } from './data
 import { state, save, now, fmt, crowd, playing, setProgress, artistById, stageById, route, notify } from './store.js';
 import { portrait, stageLogo, icon } from './art.js';
 import { $, $$, esc, openPage, closePage, openSheet, closeSheet, toast, haptic } from './ui.js';
+import { on } from './store.js';
+import * as N from './net.js';
+const { net } = N;
+
+// clasament live de pe serverul FestOS (dacă e disponibil)
+async function liveBoard(host, kind, prizes = []) {
+  if (!host) return;
+  if (!net.ok || !net.user) { host.innerHTML = `<p class="note">${net.ok ? 'Intră într-un grup din Squad (îți alegi un nume) ca să apari în clasamentul live.' : 'Clasamentul live apare când aplicația e deschisă de pe serverul FestOS.'}</p>`; return; }
+  try {
+    const lb = await N.leaderboard(); const rows = lb[kind];
+    host.innerHTML = rows.length ? `<p class="mute" style="font-size:12px"><span class="live-dot"></span>Live · ${lb.players} ${lb.players === 1 ? 'jucător' : 'jucători'}${lb.me[kind] ? ` · tu ești pe locul ${lb.me[kind]}` : ''}</p>
+      <div class="lb">${rows.map(r => `<div class="r ${r.me ? 'me' : ''}"><b>${r.rank}</b><span class="grow" style="color:${r.color}">${esc(r.name)}${r.me ? ' (tu)' : ''}</span><span style="font:800 15px var(--display)">${r.score}</span>${prizes[r.rank - 1] ? `<span class="pill">${prizes[r.rank - 1]}</span>` : ''}</div>`).join('')}</div>`
+      : '<p class="note">Încă nu are nimeni puncte. Fii primul.</p>';
+  } catch (e) { host.innerHTML = `<p class="note">Clasamentul nu s-a putut încărca: ${esc(e.message)}</p>`; }
+}
 
 export function open(name, ctx) {
   ({ league, quiz, fit: fitCheck, hunt, cards, movie, crowdpulse: crowdPulse })[name]?.(ctx);
@@ -39,7 +54,8 @@ function league() {
       <div class="section card row"><div class="grow"><p class="mute" style="font-size:13px">Punctele tale</p><span style="font:800 34px var(--display)">${me}</span></div><span class="pill">${L.picks.length}/11 artiști</span></div>
       <div class="section card"><h3>Predicția serii</h3><p class="mute" style="font-size:13px;margin:4px 0 10px">Care headliner adună cel mai mare public? +15 puncte. Se decide la 02:00.</p>
         <div class="chips" style="flex-wrap:wrap">${ARTISTS.filter(a => a.tier === 'headliner').map(a => `<button class="chip" data-pred="${a.id}" aria-pressed="${L.predictions.biggest === a.id}">${a.name}</button>`).join('')}</div></div>
-      <div class="section"><h3 style="margin-bottom:8px">Clasament</h3><div class="card list">${board.map(([n, p], i) => `<div><span style="width:22px;font:800 15px var(--display)">${i + 1}</span><span class="grow" style="${n === 'Tu' ? 'color:#fff;font-weight:800' : ''}">${n}</span><b style="font-family:var(--display)">${p}</b>${i < 3 ? `<span class="pill" style="margin-left:8px">${['2 abonamente 2028', 'Meet & greet', 'Pachet merch'][i]}</span>` : ''}</div>`).join('')}</div></div>
+      ${net.ok ? '<div class="section"><h3>Clasament live</h3><div data-lb></div></div>' : ''}
+      <div class="section"${net.ok ? ' hidden' : ''}><h3 style="margin-bottom:8px">Clasament</h3><div class="card list">${board.map(([n, p], i) => `<div><span style="width:22px;font:800 15px var(--display)">${i + 1}</span><span class="grow" style="${n === 'Tu' ? 'color:#fff;font-weight:800' : ''}">${n}</span><b style="font-family:var(--display)">${p}</b>${i < 3 ? `<span class="pill" style="margin-left:8px">${['2 abonamente 2028', 'Meet & greet', 'Pachet merch'][i]}</span>` : ''}</div>`).join('')}</div></div>
       <div class="section"><h3 style="margin-bottom:6px">Alege artiști</h3><div>${ARTISTS.map(a => { const on = L.picks.includes(a.id); return `<button class="pick" data-pick="${a.id}" aria-pressed="${on}"><span class="avatar">${portrait(a)}</span><span class="grow"><b>${a.name}</b><br><span class="mute" style="font-size:12px">${stageById[a.stage].name} · ${a.genre} · ${a.tier}</span></span>${on ? `<span class="chip" data-cap="${a.id}" aria-pressed="${L.captain === a.id}" style="height:28px">Căpitan</span>` : ''}<span class="tick">${on ? icon('check', 14) : ''}</span></button>`; }).join('')}</div></div>`;
     $$('[data-pick]', body).forEach(b => b.onclick = e => {
       if (e.target.closest('[data-cap]')) { L.captain = e.target.closest('[data-cap]').dataset.cap; save(); haptic(10); draw(); return; }
@@ -52,6 +68,8 @@ function league() {
     });
     $$('[data-pred]', body).forEach(b => b.onclick = () => { L.predictions.biggest = b.dataset.pred; save(); haptic(10); draw(); toast('Predicție salvată', 'Afli rezultatul la 02:00.'); });
     $$('[data-slot]', body).forEach(b => b.onclick = () => body.querySelector('.pick')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    const lbHost = $('[data-lb]', body);
+    if (lbHost) { N.postScores({ league: me }); setTimeout(() => liveBoard(lbHost, 'league', ['2 abonamente 2028', 'Meet & greet', 'Pachet merch']), 300); }
   };
   const body = openPage('Liga Line-up', '');
   draw();
@@ -68,7 +86,10 @@ function quiz() {
       state.quiz.best = Math.max(state.quiz.best, score); save();
       body.innerHTML = `<div class="card enter-pop" style="text-align:center;padding:28px"><p class="mute">Scorul tău</p><div style="font:850 56px var(--display)">${score}</div><p class="mute">Cel mai bun: ${state.quiz.best}</p>
         <p style="margin:14px 0">${score >= 700 ? 'Ești în top 5% azi. Intri la extragerea pentru meet & greet.' : 'Mai încearcă: top 3 la finalul zilei primesc merch.'}</p>
-        <button class="btn block" data-again>Joacă din nou</button></div>`;
+        <button class="btn block" data-again>Joacă din nou</button></div>
+        ${net.ok ? '<div class="section"><h3>Clasament quiz</h3><div data-lb></div></div>' : ''}`;
+      if (net.ok && net.user) N.api('/api/scores', { method: 'POST', body: { quiz: score } }).catch(() => { }).finally(() => liveBoard($('[data-lb]', body), 'quiz'));
+      else if (net.ok) liveBoard($('[data-lb]', body), 'quiz');
       $('[data-again]', body).onclick = () => { i = 0; score = 0; next(); };
       return;
     }
@@ -99,25 +120,45 @@ function fitArt(f) {
 function loadMyFits() { try { return JSON.parse(localStorage.getItem('festos.fits') || '[]'); } catch { return []; } }
 function fitCheck() {
   const body = openPage('Fit Check', '');
+  let remote = null; // fit-urile reale de pe server
+  const online = () => net.ok && net.user;
+  const load = async () => { if (!online()) return; try { remote = (await N.fits()).fits; draw(); } catch (e) { toast('Fit-urile live nu s-au încărcat', e.message); } };
+  const off = onFits(() => load());
   const draw = () => {
-    const mine = loadMyFits();
-    const all = [...FITS.map(f => ({ ...f, votes: f.votes + (state.fitVotes[f.id] ? 1 : 0) })), ...mine.map(m => ({ ...m, votes: m.votes + (state.fitVotes[m.id] ? 1 : 0), mine: true }))].sort((a, b) => b.votes - a.votes);
+    if (!body.isConnected) { off(); return; }
+    const mine = online() ? [] : loadMyFits();
+    const live = (remote || []).map(f => ({ ...f, img: N.media(f.img), remote: true }));
+    const demo = [...FITS.map(f => ({ ...f, votes: f.votes + (state.fitVotes[f.id] ? 1 : 0) })), ...mine.map(m => ({ ...m, votes: m.votes + (state.fitVotes[m.id] ? 1 : 0), mine: true }))];
+    const all = [...live.sort((a, b) => b.votes - a.votes), ...demo.sort((a, b) => b.votes - a.votes)]; // fit-urile reale primele
     body.innerHTML = `<p class="mute">Postează-ți ținuta, votează-le pe ale altora. Top 3 la 23:59 câștigă premii.</p>
+      ${net.ok && !net.user ? '<p class="note section">Ca să postezi și să votezi live, intră mai întâi într-un grup din Squad (îți alegi un nume).</p>' : ''}
+      ${online() ? `<p class="mute section" style="font-size:12px"><span class="live-dot"></span>Live · ${live.length} ${live.length === 1 ? 'fit postat' : 'fit-uri postate'} de participanți, plus exemple demo</p>` : ''}
       <label class="btn block section" style="margin-bottom:16px">${icon('camera', 18)}Postează fit-ul meu<input type="file" accept="image/*" capture="user" hidden data-up></label>
       <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
-        <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span><button class="vote" data-vote="${f.id}" aria-pressed="${!!state.fitVotes[f.id]}">${icon('heart', 14, state.fitVotes[f.id] ? 'fill="currentColor"' : '')}${f.votes}</button></div></div>`).join('')}</div>
+        <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}${f.remote ? '' : ' · demo'}</span>${f.remote && f.mine ? `<span class="pill">${icon('heart', 12)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${f.remote ? f.voted : !!state.fitVotes[f.id]}">${icon('heart', 14, (f.remote ? f.voted : state.fitVotes[f.id]) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button>` : ''}</div>`).join('')}</div>
       <p class="note section">Moderare: pozele trec printr-un filtru automat și pot fi raportate. Le ștergi oricând; după festival dispar.</p>`;
-    $$('[data-vote]', body).forEach(b => b.onclick = () => { const id = b.dataset.vote; state.fitVotes[id] = !state.fitVotes[id]; save(); haptic(12); draw(); });
+    $$('[data-vote]', body).forEach(b => b.onclick = async () => {
+      const id = b.dataset.vote; haptic(12);
+      if (b.hasAttribute('data-remote')) { try { const r = await N.voteFit(id); const f = remote.find(x => x.id === id); Object.assign(f, r); draw(); } catch (e) { toast('Votul nu a mers', e.message); } return; }
+      state.fitVotes[id] = !state.fitVotes[id]; save(); draw();
+    });
+    $$('[data-del]', body).forEach(b => b.onclick = async () => { if (!confirm('Ștergi fit-ul?')) return; try { await N.deleteFit(b.dataset.del); await load(); } catch (e) { toast('Nu a mers', e.message); } });
     $('[data-up]', body).onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       const img = await downscale(file, 520);
+      if (online()) {
+        try { await N.postFit(img); toast('Fit postat!', 'Toți participanții îl pot vota acum.'); await load(); } catch (err) { toast('Nu s-a putut posta', err.message); }
+        return;
+      }
       const mine = loadMyFits(); mine.unshift({ id: 'me' + Date.now(), user: 'tu', votes: 0, img });
       localStorage.setItem('festos.fits', JSON.stringify(mine.slice(0, 3)));
-      toast('Fit postat!', 'Prietenii pot vota de acum.'); draw();
+      toast('Fit postat!', 'Salvat pe telefon (mod demo, fără server).'); draw();
     };
   };
-  draw();
+  draw(); load();
 }
+// actualizări live când altcineva postează/votează
+function onFits(fn) { let t = 0; return on('net:fits', () => { clearTimeout(t); t = setTimeout(fn, 400); }); }
 function downscale(file, max) {
   return new Promise(res => {
     const url = URL.createObjectURL(file); const im = new Image();
@@ -229,6 +270,37 @@ function cards() {
   draw();
 }
 function trade(done) {
+  const people = N.others();
+  if (net.ok && people.length) return tradeLive(people, done);
+  return tradeDemo(done);
+}
+// schimb real: trimiți unul dintre cartonașele tale unui prieten din grup; îl primește instant
+function tradeLive(people, done) {
+  if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Demo: am fost la set”).'); return; }
+  let to = people[0].id;
+  const sh = openSheet(`<h2>Trimite un cartonaș</h2><p class="mute" style="margin:6px 0 12px">Alege prietenul, apoi cartonașul. Îl primește instant în aplicație și iese din colecția ta.</p>
+    <div class="chips" style="flex-wrap:wrap;margin-bottom:12px">${people.map((p, i) => `<button class="chip" data-to="${p.id}" aria-pressed="${i === 0}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</button>`).join('')}</div>
+    <div class="cards">${state.cards.map((c, i) => { const a = artistById[c.artist]; return `<button class="tcard ${c.rarity === 'legend' ? 'legend' : c.rarity === 'rare' ? 'rare' : ''}" data-give="${i}"><div class="face">${portrait(a)}</div><span class="rar">${RAR[c.rarity]}</span><span class="nm">${a.name}</span></button>`; }).join('')}</div>`);
+  $$('[data-to]', sh).forEach(b => b.onclick = () => { to = b.dataset.to; $$('[data-to]', sh).forEach(x => x.setAttribute('aria-pressed', x === b)); });
+  $$('[data-give]', sh).forEach(b => b.onclick = async () => {
+    const c = state.cards[+b.dataset.give];
+    try {
+      await N.sendCard(to, c);
+      state.cards.splice(state.cards.indexOf(c), 1); save(); closeSheet(); haptic(20);
+      toast('Cartonaș trimis', `${artistById[c.artist].name} a plecat la ${people.find(p => p.id === to)?.name}.`); done();
+    } catch (e) { toast('Nu a mers', e.message); }
+  });
+}
+// primești un cartonaș de la un prieten
+on('net:card', d => {
+  const a = artistById[d?.card?.artist]; if (!a) return;
+  const ex = state.cards.find(c => c.artist === a.id); const order = ['common', 'rare', 'legend'];
+  if (!ex) state.cards.push({ artist: a.id, rarity: d.card.rarity, at: Date.now(), traded: true });
+  else if (order.indexOf(d.card.rarity) > order.indexOf(ex.rarity)) ex.rarity = d.card.rarity;
+  save();
+  notify(`${d.from.name} ți-a trimis un cartonaș`, `${a.name} · ${RAR[d.card.rarity]}`, { tag: 'card' });
+});
+function tradeDemo(done) {
   const sh = openSheet(`<h2>Schimb de cartonașe</h2><p class="mute" style="margin:6px 0 16px">Ține telefoanele aproape. Căutăm prieteni în apropiere…</p>
     <div style="position:relative;height:180px;display:grid;place-items:center">${[0, 1, 2].map(i => `<span style="position:absolute;width:160px;height:160px;border-radius:50%;border:2px solid var(--violet);animation:pulse 2.4s ${i * .8}s var(--out) infinite;opacity:0"></span>`).join('')}<span style="width:64px;height:64px;border-radius:50%;background:var(--grad);display:grid;place-items:center">${icon('bt', 28)}</span></div>
     <div data-found></div>`);

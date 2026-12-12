@@ -2,22 +2,47 @@
 
 FestOS e „sistemul de operare” al unui festival: hartă live care merge offline, cozi în timp real (Festival Waze), siguranță (caniculă/apă, SOS, buddy mode), prieteni fără semnal și jocuri (Liga Line-up, quiz, Fit Check, vânătoare de comori, cartonașe de artist, after-movie). Pentru organizatori: **CrowdPulse**, afinitatea publicului pe gen muzical.
 
-Demo-ul folosește un festival fictiv, **Nova Shore 2027**, cu scene și artiști inventați. Datele live (mulțime, cozi, prieteni) sunt simulate local.
+Demo-ul folosește un festival fictiv, **Nova Shore 2027**, cu scene și artiști inventați. Mulțimea și ceasul festivalului sunt simulate; **grupurile cu prietenii, SOS-ul, Fit Check, clasamentele și cozile raportate sunt reale**, prin serverul FestOS.
 
 | Folder | Ce e |
 | --- | --- |
-| `web/` | Site-ul de prezentare (`index.html`) + aplicația PWA (`web/app/`), fără build step |
+| `server/` | Backend Node fără dependențe: servește site-ul + PWA-ul și API-ul realtime (grupuri, SOS, Fit Check, clasamente, cozi) |
+| `web/` | Site-ul de prezentare (`index.html`) + aplicația PWA (`web/app/`) + dispeceratul (`web/staff/`), fără build step |
 | `ios/` | Aplicația nativă SwiftUI (proiect Xcode) |
 | `tools/` | Scripturi: date comune web → Swift, bundle three.js |
 
-## Website + PWA
+## Deploy pe Railway (site + aplicație + backend, un singur serviciu)
+
+1. [railway.com](https://railway.com) → **New Project → Deploy from GitHub repo** → `aoloxz/festos-hackstage` (branch-ul dorit). Railway citește `railway.json` și `package.json`: pornește `node server/server.js`, verifică `/api/health`. Nu e nevoie de build.
+2. În serviciu → **Settings → Networking → Generate Domain**. Primești ceva de genul `https://festos-production.up.railway.app`.
+3. (Recomandat) **Variables**: `FESTOS_STAFF_KEY` = o parolă lungă, pentru dispeceratul de la `/staff/`.
+4. (Opțional, ca datele să rămână după redeploy) **Add Volume** montat la `/data` și variabila `DATA_DIR=/data`. Fără volum, grupurile și fit-urile se resetează la fiecare deploy.
+
+Linkuri după deploy:
+- `/` site-ul de prezentare
+- `/app/` aplicația (pe iPhone: Safari → Share → **Adaugă pe ecranul principal**)
+- `/j/COD` link de invitație în grup (îl generează butonul „Invită prieteni”)
+- `/staff/` dispeceratul: alertele SOS live pe hartă (cere `FESTOS_STAFF_KEY`)
+
+În aplicația iOS: Squad → Permisiuni și date → **Server FestOS** → pune domeniul Railway → Conectează. Sau completează cheia `FestOSServerURL` din `ios/FestOS-Info.plist` înainte de build.
+
+### Testat cu prietenii
+
+1. Tu: deschizi `/app/`, Squad → **Creează grup** (îți alegi un nume) → **Invită prieteni** (link sau cod de 6 caractere).
+2. Ei: deschid linkul pe telefon (browser sau aplicația iOS), își aleg un nume, intră în grup.
+3. Toți: pornesc **Buddy mode**. Vă vedeți pe hartă live; cu GPS pornit, deplasarea reală se proiectează pe harta demo.
+4. Merg live între voi: ping-uri („Unde ești?”), punct de întâlnire, SOS (ajunge la grup + `/staff/`), cartonașe trimise, Fit Check cu voturi, clasamentele Ligii și ale quiz-ului, cozile raportate.
+
+## Rulare locală
 
 ```bash
-cd web && python3 -m http.server 8080
-# deschide http://localhost:8080 (site) sau http://localhost:8080/app/ (aplicația)
+npm start            # http://localhost:8080 (site), /app/ (aplicația), /staff/ (dispecerat)
+npm test             # test API cu doi utilizatori simulați
 ```
 
-Pe iPhone, PWA-ul are nevoie de HTTPS pentru instalare, offline și notificări. Varianta cea mai simplă: GitHub Pages (workflow inclus în `.github/workflows/pages.yml`, se activează din Settings → Pages → Source: GitHub Actions). Apoi în Safari: Share → **Adaugă pe ecranul principal**.
+Fără server (ex. GitHub Pages, `python3 -m http.server` în `web/`), aplicația merge în continuare în modul demo/offline, cu prieteni simulați.
+
+Privacy: profilul de pe server e doar un nume + culoare (fără email/telefon). Locația pleacă doar la membrii grupului, doar cât e pornit buddy mode, și stă doar în memoria serverului (nu se scrie pe disc). Din Permisiuni și date îți ștergi profilul, fit-urile și scorurile.
 
 Ce face PWA-ul:
 - **Hartă 2D** vectorială (SVG), 100% offline: pinch/drag, scene cu logo, artistul live pe chip, aglomerare, rute pe alei (Dijkstra), straturi: cozi live, CrowdPulse heatmap, apă, mâncare, prieteni, comoara.
@@ -25,7 +50,7 @@ Ce face PWA-ul:
 - Toate funcțiile din brief, cu permisiuni reale (localizare, notificări, cameră) și ecran de consimțământ.
 - Ceas demo (Squad → Permisiuni și date) ca să vezi alte seturi; ×30 viteză.
 
-Limitări oneste ale PWA-ului: Safari pe iPhone **nu are Web Bluetooth**, deci prietenii offline și schimbul de cartonașe sunt simulați în browser (merg real în aplicația iOS). Notificările web pe iPhone merg doar după „Adaugă pe ecranul principal” (iOS 16.4+).
+Limitări oneste ale PWA-ului: Safari pe iPhone **nu are Web Bluetooth**, deci fără semnal prietenii sunt simulați în browser (cu semnal merg real prin server; offline merg real în aplicația iOS). Notificările apar cât aplicația e deschisă sau în fundal recent; push cu aplicația închisă ar cere Web Push/APNs (nu e în demo). Pe iPhone, notificările web merg doar după „Adaugă pe ecranul principal” (iOS 16.4+).
 
 ## Aplicația iOS (Xcode)
 
@@ -40,7 +65,7 @@ Ce face în plus față de PWA:
 - Notificări locale (caniculă/apă, favorite, comori, SOS), localizare CoreLocation, cameră + galerie pentru Fit Check / after-movie.
 - Hartă 3D în SceneKit (sol = terenul 2D randat ca textură, ecrane cu artistul live, lumini și public animat).
 
-Pentru test cu prieteni: instalează pe 2 telefoane, pornește Buddy mode pe ambele.
+Pentru test cu prieteni: cu semnal, setează serverul FestOS și intrați în același grup (iOS și browser se văd între ei). Fără semnal, instalează pe 2 iPhone-uri și pornește Buddy mode pe ambele: se găsesc prin Bluetooth/Wi-Fi direct. Cu cont Apple gratuit, aplicația instalată din Xcode expiră după 7 zile.
 
 ## Date comune
 
@@ -49,5 +74,5 @@ Pentru test cu prieteni: instalează pe 2 telefoane, pornește Buddy mode pe amb
 ## Next steps
 
 - Model 3D Blender (glTF/Draco, lumini coapte în textură) încărcat opțional peste scena procedurală.
-- Backend real pentru cozi/CrowdPulse (agregare anonimă) și brățări NFC/RFID.
+- Push cu aplicația închisă (Web Push + APNs), bază de date Postgres pentru volume mari, brățări NFC/RFID pentru CrowdPulse.
 - Export video pentru after-movie pe iOS (AVAssetWriter).

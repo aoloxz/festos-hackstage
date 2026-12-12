@@ -144,15 +144,26 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   // ---- prieteni ----
   const friendG = el('g', { class: 'friends', 'data-layer': 'friends' }, world);
   const friendRefs = {};
-  for (const f of friends()) {
-    const g = el('g', { class: 'friend', role: 'button', tabindex: 0, 'aria-label': f.name }, friendG);
-    el('circle', { r: 22, fill: f.color, opacity: .18, class: 'f-halo' }, g);
-    el('circle', { r: 14, fill: '#0b0820', stroke: f.color, 'stroke-width': 3 }, g);
-    const tx = el('text', { y: 5, class: 'f-initial', fill: f.color }, g); tx.textContent = f.name[0];
-    const lab = el('text', { y: 32, class: 'f-label' }, g); lab.textContent = f.name;
-    friendRefs[f.id] = g;
-    g._tap = () => onFriend?.(f.id);
+  // prietenii pot apărea/dispărea (grup real pe server), așa că îi sincronizăm la fiecare update
+  function syncFriends() {
+    const list = friends(); const ids = new Set(list.map(f => f.id));
+    for (const k of Object.keys(friendRefs)) if (!ids.has(k)) { friendRefs[k].remove(); delete friendRefs[k]; }
+    for (const f of list) {
+      let g = friendRefs[f.id];
+      if (!g || g._name !== f.name || g._color !== f.color) {
+        g?.remove();
+        g = el('g', { class: 'friend', role: 'button', tabindex: 0, 'aria-label': f.name }, friendG);
+        el('circle', { r: 22, fill: f.color, opacity: .18, class: 'f-halo' }, g);
+        el('circle', { r: 14, fill: '#0b0820', stroke: f.color, 'stroke-width': 3 }, g);
+        const tx = el('text', { y: 5, class: 'f-initial', fill: f.color }, g); tx.textContent = (f.name[0] || '?').toUpperCase();
+        const lab = el('text', { y: 32, class: 'f-label' }, g); lab.textContent = f.name;
+        g._name = f.name; g._color = f.color; g._tap = () => onFriend?.(f.id);
+        friendRefs[f.id] = g;
+      }
+      g.setAttribute('transform', `translate(${f.x} ${f.y})`);
+    }
   }
+  syncFriends();
 
   // ---- eu ----
   const meG = el('g', { class: 'me' }, world);
@@ -293,7 +304,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       ref.badge.querySelector('text').textContent = `${q.min} min`;
       ref.badge.setAttribute('class', `qbadge q-${queueLevel(q.min)}`);
     }
-    for (const f of friends()) friendRefs[f.id].setAttribute('transform', `translate(${f.x} ${f.y})`);
+    syncFriends();
     friendG.classList.toggle('off', !state.buddy);
     meG.setAttribute('transform', `translate(${state.me.x} ${state.me.y}) rotate(${state.heading || 0})`);
     meG.classList.toggle('gps', state.me.mode === 'gps');

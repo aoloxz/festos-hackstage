@@ -6,6 +6,8 @@ struct SquadView: View {
     @State private var askBuddy = false
     @State private var sosActive = false
     @State private var showSettings = false
+    @State private var askJoin = false
+    @State private var joinCode = ""
 
     var body: some View {
         let _ = store.tick
@@ -16,6 +18,8 @@ struct SquadView: View {
                     Text("Squad").font(Theme.display(30))
                     Text("Grupul tău: \(store.squad.count + 1) persoane").foregroundStyle(Theme.mute)
                 }
+                if let sos = store.incomingSOS { incoming(sos) }
+                online
                 buddy
                 SOSButton { sosActive = true }
                 radar
@@ -68,10 +72,97 @@ struct SquadView: View {
                 Button {
                     let (m, worst) = store.bestMeetingPoint()
                     nav.go(to: m.point, color: Color(hex: "#FDE047"))
+                    store.cloud.meet(name: m.name, at: m.point)
                     store.alert("Ne vedem la \(m.name)", "Toți ajung în maxim \(worst) min.")
                 } label: { Label("Găsește punct de întâlnire", systemImage: "mappin.and.ellipse") }.buttonStyle(GradButtonStyle())
             }
         }.card()
+    }
+
+    private func incoming(_ sos: (name: String, point: CGPoint)) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("SOS de la \(sos.name)").font(Theme.display(18)).foregroundStyle(Color(hex: "#FF7B92"))
+            let r = store.route(from: store.mePoint, to: sos.point)
+            Text("La \(r.meters) m de tine (\(r.minutes) min). Echipa medicală a primit și ea alerta.").font(.system(size: 13))
+            HStack {
+                Button("Mergi la ea/el") { nav.go(to: sos.point, color: Color(hex: "#FF4D6D")) }.buttonStyle(GradButtonStyle(small: true))
+                Link(destination: URL(string: "tel:112")!) { Text("Sună 112") }.buttonStyle(GradButtonStyle(ghost: true, small: true))
+                Button("Închide") { store.incomingSOS = nil }.buttonStyle(GradButtonStyle(ghost: true, small: true))
+            }
+        }
+        .card()
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(hex: "#FF4D6D"), lineWidth: 1.5))
+    }
+
+    private struct PingKind: Identifiable { let id: String; let label: String }
+    private let pings = [PingKind(id: "where", label: "Unde ești?"), PingKind(id: "coming", label: "Vin spre tine"), PingKind(id: "ok", label: "Sunt OK")]
+
+    private func run(_ work: @escaping () async throws -> Void) {
+        Task { do { try await work() } catch { store.show("Nu a mers", error.localizedDescription) } }
+    }
+
+    /// Grup online prin serverul FestOS (ex. Railway): invitație cu link sau cod, funcționează la orice distanță.
+    private var online: some View {
+        let cloud = store.cloud
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Grup online").font(Theme.display(16))
+                Spacer()
+                if cloud.live { Label("live", systemImage: "circle.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ok) }
+            }
+            if !cloud.configured {
+                Text("Pune adresa serverului FestOS (ex. de pe Railway) în Permisiuni și date ca să creezi grupuri cu prietenii, la orice distanță.").font(.system(size: 13)).foregroundStyle(Theme.mute)
+                Button("Setează serverul") { showSettings = true }.buttonStyle(GradButtonStyle(ghost: true, small: true))
+            } else if !cloud.reachable {
+                Text("Serverul nu răspunde acum. Grupul offline prin Bluetooth merge în continuare.").font(.system(size: 13)).foregroundStyle(Theme.mute)
+                Button("Reîncearcă") { Task { await cloud.connect() } }.buttonStyle(GradButtonStyle(ghost: true, small: true))
+            } else if let s = cloud.squad {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.name).font(Theme.display(15, .bold))
+                        Text("\(s.members.count) în grup").font(.system(size: 12)).foregroundStyle(Theme.mute)
+                    }
+                    Spacer()
+                    Text(s.code).font(Theme.display(17)).tracking(3).padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                        .textSelection(.enabled)
+                }
+                if let url = cloud.inviteURL {
+                    ShareLink(item: url, subject: Text("FestOS"), message: Text("Intră în grupul meu FestOS ca să ne vedem pe hartă. Cod: \(s.code)")) {
+                        Label("Invită prieteni", systemImage: "person.badge.plus")
+                    }.buttonStyle(GradButtonStyle())
+                }
+                ForEach(s.members) { m in
+                    HStack(spacing: 10) {
+                        Circle().fill(Color(hex: m.color)).frame(width: 10, height: 10)
+                        Text(m.name + (m.me ? " (tu)" : "")).font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        Text(m.me ? (store.saved.buddy ? "partajezi locația" : "locație ascunsă") : m.loc != nil ? "pe hartă" : m.online ? "online" : "offline")
+                            .font(.system(size: 12)).foregroundStyle(Theme.mute)
+                    }
+                }
+                if s.members.count > 1 {
+                    HStack {
+                        ForEach(pings) { p in
+                            Button(p.label) { cloud.ping(p.id); store.show("Trimis", "„\(p.label)” a ajuns la grup.") }.buttonStyle(GradButtonStyle(ghost: true, small: true))
+                        }
+                    }
+                }
+                Button("Părăsește grupul") { run { try await cloud.leave() } }.buttonStyle(GradButtonStyle(ghost: true, small: true))
+            } else {
+                Text("Creezi un grup, trimiți linkul, iar prietenii apar pe hartă din telefonul lor (iPhone sau browser).").font(.system(size: 13)).foregroundStyle(Theme.mute)
+                HStack {
+                    Button("Creează grup") { run { try await store.cloudCreate() } }.buttonStyle(GradButtonStyle(small: true))
+                    Button("Am un cod") { askJoin = true }.buttonStyle(GradButtonStyle(ghost: true, small: true))
+                }
+            }
+        }
+        .card()
+        .alert("Intră într-un grup", isPresented: $askJoin) {
+            TextField("Cod (6 caractere)", text: $joinCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("Intră") { let c = joinCode; joinCode = ""; run { try await store.cloudJoin(c) } }
+            Button("Anulează", role: .cancel) { }
+        } message: { Text("Scrie codul primit de la prieteni.") }
     }
 
     private var buddyConsent: some View {
@@ -155,13 +246,14 @@ struct SOSSheet: View {
             HStack(spacing: 8) { stat("~3 min", "sosire echipă"); stat("\(r.minutes) min", m.name); stat("\(store.squad.count)", "prieteni anunțați") }
             HStack {
                 Link(destination: URL(string: "tel:112")!) { Text("Sună 112") }.buttonStyle(GradButtonStyle())
-                Button("Anulează SOS") { dismiss(); store.show("SOS anulat", "Grupul a fost anunțat că ești OK.") }.buttonStyle(GradButtonStyle(ghost: true))
+                Button("Anulează SOS") { dismiss(); store.cloud.sos(at: store.mePoint, active: false); store.show("SOS anulat", "Grupul a fost anunțat că ești OK.") }.buttonStyle(GradButtonStyle(ghost: true))
             }
-            Text("Demo: alerta nu pleacă la un dispecerat real. În producție merge la centrul de comandă al festivalului.").font(.system(size: 12)).foregroundStyle(Theme.mute)
+            Text(store.cloud.reachable ? "Alerta a plecat la grup (online și prin Bluetooth) și la dispeceratul festivalului (/staff). Demo: nu e conectat la un serviciu medical real." : "Demo: alerta pleacă la telefoanele din apropiere prin Bluetooth. Cu serverul FestOS ajunge și la grupul online și la dispecerat.").font(.system(size: 12)).foregroundStyle(Theme.mute)
         }
         .padding(22)
         .onAppear {
             store.peers.send(PeerMessage(kind: .sos, lat: store.location.last?.coordinate.latitude, lon: store.location.last?.coordinate.longitude))
+            store.cloud.sos(at: store.mePoint, active: true)
             store.alert("SOS trimis", "Echipa medicală și grupul au primit locația. Cel mai apropiat punct medical: \(m.name).", urgent: true)
         }
         .sensoryFeedback(.error, trigger: true)
@@ -172,12 +264,23 @@ struct SettingsView: View {
     @Environment(FestStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var clock: Double = 0
+    @State private var server = ""
     var body: some View {
         NavigationStack {
             Form {
                 Section("Numele tău în squad") {
                     TextField("Nume", text: Binding(get: { store.saved.displayName }, set: { store.saved.displayName = $0 }))
                 }
+                Section {
+                    TextField("https://festos.up.railway.app", text: $server)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Conectează") { Task { await store.cloud.setServer(server) } }
+                    Text(store.cloud.reachable ? "Conectat\(store.cloud.live ? " · live" : "")\(store.cloud.user.map { " · ești \($0.name)" } ?? "")" : store.cloud.configured ? "Serverul nu răspunde" : "Nesetat: grupurile merg doar offline (Bluetooth)")
+                        .font(.system(size: 13)).foregroundStyle(store.cloud.reachable ? Theme.ok : Theme.mute)
+                    if store.cloud.user != nil {
+                        Button("Șterge-mă de pe server", role: .destructive) { Task { try? await store.cloud.deleteAccount() } }
+                    }
+                } header: { Text("Server FestOS") } footer: { Text("Același server ca site-ul și aplicația web. Locația ta pleacă doar la grupul tău, doar cât e pornit buddy mode, și nu se salvează.") }
                 Section("Permisiuni") { PermissionList().listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)) }
                 Section("Ceasul demo") {
                     Text("Ora festivalului: \(FestStore.fmt(clock))")
@@ -192,7 +295,7 @@ struct SettingsView: View {
             .navigationTitle("Permisiuni și date")
             .toolbar { Button("Gata") { dismiss() } }
         }
-        .onAppear { clock = store.now }
+        .onAppear { clock = store.now; server = store.cloud.serverURL }
         .preferredColorScheme(.dark)
     }
 }
