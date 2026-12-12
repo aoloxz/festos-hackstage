@@ -187,16 +187,17 @@ function quiz(ctx) {
         ${prize ? `${prizeCard(prize, true)}<p style="margin:12px 0 0">Arată codul QR la <b>${merchPoi.name}</b> și primești premiul. Voucherul rămâne salvat în quiz.</p>
           <button class="btn block" style="margin-top:14px" data-qz-merch>${icon('route', 18)}Du-mă la ${merchPoi.name}</button>`
         : '<p style="margin-top:10px">Premiul de azi l-ai luat deja. Scorul intră în clasament.</p>'}
-        <button class="btn ghost block" style="margin-top:10px" data-qz-back>Gata</button></div>`
+        <button class="btn ghost block" style="margin-top:10px" data-qz-back>${icon('chev', 18, 'style="transform:scaleX(-1)"')}Înapoi la jocuri</button></div>`
       : `<div class="card enter-pop qz-end lose">
         <span class="pill" style="color:var(--danger);border-color:var(--danger)">${timedOut ? 'Timpul a expirat' : 'Răspuns greșit'}</span>
         <h2 style="margin-top:12px">Mai încerci peste 4 ore</h2>
         <p class="mute">Ai răspuns corect la ${i} din ${qs.length} · ${score} puncte</p>
         <div class="qz-lock">${icon('clock', 18)}<span>Quiz-ul se redeschide la <b>${clockAt(q.lockUntil)}</b>. Între timp, prinde câteva seturi: multe întrebări sunt despre artiști.</span></div>
-        <button class="btn ghost block" style="margin-top:14px" data-qz-back>Înapoi la quiz</button></div>`;
+        <button class="btn block" style="margin-top:14px" data-qz-back>${icon('chev', 18, 'style="transform:scaleX(-1)"')}Înapoi la jocuri</button></div>`;
     if (net.ok && net.user) N.api('/api/scores', { method: 'POST', body: { quiz: score } }).catch(() => { });
     $('[data-qz-merch]', body)?.addEventListener('click', goMerch);
-    $('[data-qz-back]', body).onclick = () => { haptic(8); intro(); };
+    // înapoi la ecranul Jocuri (tab-ul Joacă)
+    $('[data-qz-back]', body).onclick = () => { haptic(8); closePage(); ctx?.goPlay?.(); };
     if (prize) haptic([20, 40, 20, 40, 60]);
   };
   const next = () => {

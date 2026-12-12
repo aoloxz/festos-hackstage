@@ -667,7 +667,7 @@ function renderPlay() {
 }
 
 // ======================= legături comune =======================
-const ctx = { goMap, openArtist, openStage, askName, rerender: () => go(current), goHome: () => go('home') };
+const ctx = { goMap, openArtist, openStage, askName, rerender: () => go(current), goHome: () => go('home'), goPlay: () => go('play') };
 function bindCommon(root) {
   bindBrand(root);
   $$('[data-stage]', root).forEach(b => b.onclick = () => openStage(b.dataset.stage));
@@ -710,7 +710,7 @@ let pendingJoin = null;
 function createGroup() {
   const sh = openSheet(`<h2>Grup nou</h2><p class="mute" style="margin:6px 0 12px">Fiecare grup are culoarea lui pe hartă și chatul lui.</p>
     <div class="chips">${['Gașca', 'Cortul', 'Familia', 'Colegii'].map(n => `<button class="chip" data-gn="${n}">${n}</button>`).join('')}</div>
-    <label class="field" style="margin-top:12px"><span>Nume</span><input data-name maxlength="30" placeholder="ex. Gașca"></label>
+    <label class="field" style="margin-top:12px"><span>Nume</span><input data-name data-group-name maxlength="30" placeholder="ex. Gașca"></label>
     <button class="btn block" style="margin-top:14px" data-ok>Creează</button>`);
   const inp = $('[data-name]', sh);
   $$('[data-gn]', sh).forEach(b => b.onclick = () => { inp.value = b.dataset.gn; });

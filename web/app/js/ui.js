@@ -4,6 +4,18 @@ import { on } from './store.js';
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// nume fără emoji: litere (și cu diacritice), spațiu, punct, apostrof, cratimă; handle: litere mici, cifre, punct, _
+export const nameOnly = s => String(s).replace(/[^\p{L}\p{M} .'\u2019-]/gu, '').replace(/\s{2,}/g, ' ');
+export const groupOnly = s => String(s).replace(/[^\p{L}\p{M}\p{N} .'\u2019&!-]/gu, '').replace(/\s{2,}/g, ' ');
+export const handleOnly = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^@/, '').replace(/[^a-z0-9._]/g, '').slice(0, 20);
+document.addEventListener('input', e => {
+  const el = e.target; if (!(el instanceof HTMLInputElement) || e.isComposing) return;
+  const f = el.matches('[data-handle]') ? handleOnly : el.matches('[data-group-name]') ? groupOnly : el.matches('[data-name]') ? nameOnly : null;
+  if (!f) return;
+  const v = f(el.value); if (v === el.value) return;
+  const pos = Math.max(0, (el.selectionStart ?? v.length) - (el.value.length - v.length));
+  el.value = v; try { el.setSelectionRange(pos, pos); } catch { }
+}, true);
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function haptic(ms = 10) { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); } catch { } }
