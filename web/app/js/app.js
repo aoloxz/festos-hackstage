@@ -380,7 +380,7 @@ function openLayers() {
     <button class="btn ghost lg-all" data-lg-all ${mapFilter ? '' : 'disabled'}>Afișează tot</button>`;
   const sh = openSheet(`<h2>Legendă</h2><p class="mute" style="font-size:13px;margin:4px 0 8px">Atinge o categorie ca să o evidențiezi pe hartă.</p>${legend}
     <h2 style="margin-top:18px">Straturi</h2><p class="mute" style="font-size:13px;margin:4px 0 8px">Alege ce vezi pe hartă.</p>
-    ${LAYER_UI.map(([k, l, c]) => `<div class="row layer-row"><span class="dot" style="background:${c}"></span><div class="grow"><h3>${l}</h3><p class="mute" style="font-size:12.5px">${desc[k]}</p></div><button class="switch" role="switch" aria-checked="${layers[k]}" data-ly="${k}" aria-label="${l}"></button></div>`).join('')}`);
+    ${LAYER_UI.filter(([k]) => k !== 'hunt' || state.hunt.joined).map(([k, l, c]) => `<div class="row layer-row"><span class="dot" style="background:${c}"></span><div class="grow"><h3>${l}</h3><p class="mute" style="font-size:12.5px">${desc[k]}</p></div><button class="switch" role="switch" aria-checked="${layers[k]}" data-ly="${k}" aria-label="${l}"></button></div>`).join('')}`);
   $$('[data-ly]', sh).forEach(b => b.onclick = () => { const k = b.dataset.ly; setLayerOn(k, !layers[k]); b.setAttribute('aria-checked', layers[k]); haptic(6); });
   const syncLg = () => { $$('[data-lg]', sh).forEach(b => b.setAttribute('aria-pressed', b.dataset.lg === mapFilter)); $('[data-lg-all]', sh).disabled = !mapFilter; $$('[data-ly]', sh).forEach(b => b.setAttribute('aria-checked', layers[b.dataset.ly])); };
   $$('[data-lg]', sh).forEach(b => b.onclick = () => { setMapFilter(mapFilter === b.dataset.lg ? null : b.dataset.lg); syncLg(); });
@@ -847,7 +847,7 @@ function heatCheck(force = false) {
 }
 function startDemoMoments() {
   setTimeout(() => {
-    const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
+    const tr = state.hunt.joined && TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
     if (tr) notify('Ghicitoare nouă 🗝️', tr.riddle, { tag: 'hunt' });
   }, 45000);
 }

@@ -560,7 +560,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   function setFilter(cat) { filt = cat || null; pins.forEach(p => { p.visible = layerOn[p.userData.layer] !== false && (!filt || catOf(p.userData.poi) === filt); }); }
   function setLayer(name, on) { layerOn[name] = on; setFilter(filt); if (name === 'hunt') updateHunt(); }
   function updateHunt() {
-    const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
+    const tr = state.hunt.joined ? TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id)) : null;
     tz.visible = !!tr && layerOn.hunt;
     if (tr) tz.position.set((tr.x + Math.sin(tr.x) * 40) * S, .12, (tr.y + Math.cos(tr.y) * 40) * S);
   }

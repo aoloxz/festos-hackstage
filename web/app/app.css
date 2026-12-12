@@ -1661,3 +1661,34 @@ body.inframe { --safe-t: 50px; --safe-b: 22px; }
 .pf-demo h3 { font-size: 16px; }
 .pf-demo p { font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
 .pf-demo .pi { color: var(--lime, #D6FF54); margin-top: 2px; }
+
+/* ===== Fluiditate pe telefon ===== */
+/* harta: în timpul gesturilor se mută doar imaginea deja desenată (GPU), iar animațiile SVG stau pe loc */
+.map-host { overflow: hidden; background: #0b0812; }
+.map-host.day { background: #e3d2ab; }
+.map2d { transform-origin: 0 0; }
+.map2d.moving { will-change: transform; }
+.map2d.moving *, #map:not(.active) .map2d *, .map-host.hidden .map2d * { animation-play-state: paused !important; }
+.map-host.map-moving .scale-bar { transition: none; }
+/* intrările în pagină: fără blur animat (pe iPhone îl redesenează la fiecare cadru) */
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 18px, 0); } }
+/* aura din hub: gradient radial în loc de filter: blur(80px) */
+.hub-aura i { filter: none; background: radial-gradient(closest-side, currentColor, transparent) !important; will-change: transform; }
+.hub-aura i:nth-child(1) { color: #5b21d6; } .hub-aura i:nth-child(2) { color: #a21caf; } .hub-aura i:nth-child(3) { color: #d6ff54; }
+/* mozaicul și hero-ul pe straturi proprii, ca animația să nu redeseneze pagina */
+.mz-col { will-change: transform; transform: translateZ(0); }
+body:not(.in-hub) .mz-col, body:not(.in-hub) .hub-aura i { animation-play-state: paused; }
+.hm-layer { will-change: opacity; }
+.hm-blur { filter: blur(22px) saturate(1.3) brightness(.55); }
+.hm-layer.on .hm-sharp { will-change: transform; }
+/* pe touch: sticla (backdrop-filter) doar pe bara de taburi, foi și notificări; restul primesc fundal plin */
+@media (hover: none) and (pointer: coarse) {
+  .chip, .seg, .fab, .mini, .label3d, .search-pill, .glass-pill, .fc-live, .fc-soon, .fc-price, .fd-date, .hub-back, .hub .btn.ghost, .np .stage-badge, .glass-btn {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  }
+  .chip, .seg, .fab, .mini, .search-pill { background-color: rgba(24, 18, 34, .94); }
+  .glass-pill, .fc-live, .fc-soon, .np .stage-badge { background-color: rgba(10, 6, 18, .72); }
+  .glass-btn, .hub-back, .fc-price { background-color: rgba(40, 32, 56, .78); }
+  .hub .btn.ghost { background-color: rgba(48, 40, 66, .9); }
+  .label3d { background: rgba(14, 14, 16, .92); }
+}
