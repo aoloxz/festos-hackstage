@@ -95,7 +95,7 @@ function tiltDevices() {
 const story = $('[data-story]'), pin = $('.story-pin', story), hero = $('[data-hero]'), chapters = $$('.chapters li'), bar = $('[data-progress]');
 const fallback = $('[data-fallback]');
 const endLine = $('[data-end]');
-const SCREENS = ['home', 'map', 'queues', 'squad', 'sos', 'play'];
+const SCREENS = ['hub', 'map', 'queues', 'squad', 'sos', 'play'];
 // cadre cheie: p = progres în secțiune; x/y în unități de scenă; ry/rx rotații; s = ecranul afișat
 const CH = [0.24, 0.39, 0.54, 0.69, 0.84];
 const KEYS = [

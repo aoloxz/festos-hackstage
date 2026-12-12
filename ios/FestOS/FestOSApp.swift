@@ -13,7 +13,7 @@ struct FestOSApp: App {
             RootView()
                 .environment(store)
                 .preferredColorScheme(.dark)
-                .tint(.white)
+                .tint(Theme.lime)
                 // invitație: festos://join/ABC234 (din pagina web a invitației)
                 .onOpenURL { url in
                     guard url.scheme == "festos", url.host == "join" else { return }

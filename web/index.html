@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#000000">
   <meta property="og:title" content="FestOS · Festivalul, în buzunar">
   <meta property="og:description" content="Hartă offline, cozi live, prieteni pe hartă, SOS. O singură aplicație pentru tot festivalul.">
-  <meta property="og:image" content="assets/screens/home.jpg">
+  <meta property="og:image" content="assets/screens/hub.jpg">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/img/favicon.png">
   <link rel="apple-touch-icon" href="assets/img/icon-180.png">
@@ -23,6 +23,7 @@
     <a href="#" class="nav-logo" aria-label="FestOS, începutul paginii"><img src="assets/img/logo-white.png" alt="FestOS" width="112" height="27"></a>
     <nav class="nav-links" aria-label="Secțiuni">
       <a href="#aplicatia">Aplicația</a>
+      <a href="#hub">Festivaluri</a>
       <a href="#grup">Grupul tău</a>
       <a href="#siguranta">Siguranță</a>
       <a href="#organizatori">Organizatori</a>
@@ -36,12 +37,12 @@
       <div class="story-pin">
         <div class="glow" aria-hidden="true"></div>
         <canvas class="phone3d" data-phone aria-hidden="true"></canvas>
-        <div class="phone-fallback" data-fallback aria-hidden="true"><img src="assets/screens/home.jpg" alt=""></div>
+        <div class="phone-fallback" data-fallback aria-hidden="true"><img src="assets/screens/hub.jpg" alt=""></div>
 
         <div class="hero-copy" data-hero>
-          <p class="kicker"><span class="dot"></span>Nova Shore 2027 · demo live</p>
+          <p class="kicker"><span class="dot"></span>Un cont · toate festivalurile</p>
           <h1 class="hero-title"><span class="line">Festivalul,</span> <span class="line">în buzunar.</span></h1>
-          <p class="hero-sub">Hartă care merge fără semnal, cozi live, prietenii tăi pe hartă și SOS în două secunde. O singură aplicație.</p>
+          <p class="hero-sub">Adaugi biletul și se deschide aplicația festivalului: hartă fără semnal, plată cu brățara, prietenii pe hartă și SOS în două secunde.</p>
           <div class="ctas">
             <a class="btn" href="app/">Încearcă aplicația</a>
             <a class="btn ghost" href="#grup">Testează cu prietenii</a>
@@ -97,6 +98,27 @@
     </section>
 
     <!-- ============ Grup live ============ -->
+    <!-- ============ Hub: biletul deschide aplicația festivalului ============ -->
+    <section class="hubsec" id="hub">
+      <div class="wrap two">
+        <div class="group-copy">
+          <h2 class="sec-title reveal">Biletul deschide festivalul.</h2>
+          <p class="sec-lead reveal">FestOS e hub-ul: un singur cont pentru toate festivalurile partenere. Fiecare festival primește aplicația lui, cu identitatea lui, pe aceeași platformă.</p>
+          <ol class="steps">
+            <li class="reveal"><b>Îți faci cont FestOS</b><span>Nume și, dacă vrei, o poză. Fără parolă.</span></li>
+            <li class="reveal"><b>Scanezi biletul</b><span>QR-ul de pe email sau codul de sub el. Aplicația festivalului se deblochează pe loc.</span></li>
+            <li class="reveal"><b>Legi contul și încarci brățara</b><span>Contul de la festival sau unul nou, cu poza ta pentru intrare. Sold, top-up și istoric, totul în aplicație.</span></li>
+          </ol>
+          <a class="btn reveal" href="app/">Încearcă cu biletul demo</a>
+        </div>
+        <div class="trio reveal" aria-hidden="true">
+          <div class="device d1"><img src="assets/screens/hub.jpg" alt="" loading="lazy"></div>
+          <div class="device d2"><img src="assets/screens/home.jpg" alt="" loading="lazy"></div>
+          <div class="device d3"><img src="assets/screens/wallet.jpg" alt="" loading="lazy"></div>
+        </div>
+      </div>
+    </section>
+
     <section class="group" id="grup">
       <div class="wrap two">
         <div class="group-copy">

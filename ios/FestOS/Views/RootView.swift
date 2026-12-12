@@ -63,12 +63,12 @@ struct RootView: View {
                         Image(systemName: nav.tab == t && t != .lineup ? t.symbol + ".fill" : t.symbol).font(.system(size: 19, weight: .semibold))
                         Text(t.label).font(Theme.display(11, .bold))
                     }
-                    .foregroundStyle(nav.tab == t ? .white : Theme.mute)
+                    .foregroundStyle(nav.tab == t ? Theme.lime : Theme.mute)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background {
                         if nav.tab == t {
                             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(.white.opacity(0.14))
+                                .fill(Theme.violet.opacity(0.32))
                                 .matchedGeometryEffect(id: "tab", in: ns)
                         }
                     }

@@ -74,6 +74,17 @@ export function stageLogo(stage, size = 64) {
 
 // Iconițe: Lucide (ISC, lucide.dev), linie subțire, stil uniform.
 export const ICONS = {
+  wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  arrowUR: '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+  card: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+  grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  pin: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+  calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  scanFace: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>',
+  play2: '<polygon points="6 3 20 12 6 21 6 3"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
@@ -172,3 +183,15 @@ export const GAMES = {
     <path d="M106 24v16M124 24v16M142 24v16M160 24v16M178 24v16M196 24v16M214 24v16M106 100v16M124 100v16M142 100v16M160 100v16M178 100v16M196 100v16M214 100v16"/>
     <path d="M152 56v28l22-14z" fill="currentColor" fill-opacity=".25"/>`, '0 0 240 140') },
 };
+
+// cod QR stilizat (demo, nu e un QR valid), deterministic după seed
+export function qrSvg(seed, size = 132, fg = '#000', bg = '#fff') {
+  let h = hash(String(seed)), cells = '';
+  for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) {
+    const f = (x < 7 && y < 7) || (x > 17 && y < 7) || (x < 7 && y > 17);
+    const fx = x > 17 ? x - 18 : x, fy = y > 17 ? y - 18 : y;
+    const on = f ? (fx === 0 || fx === 6 || fy === 0 || fy === 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4)) : ((h = (Math.imul(h, 1103515245) + 12345) >>> 0) & 4);
+    if (on) cells += `<rect x="${x}" y="${y}" width="1.02" height="1.02"/>`;
+  }
+  return `<svg class="qr" viewBox="-2 -2 29 29" width="${size}" height="${size}" style="background:${bg};border-radius:16px"><g fill="${fg}">${cells}</g></svg>`;
+}
