@@ -22,6 +22,19 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const meters = u => Math.max(5, Math.round(u * 0.9 / 5) * 5);
 
 export const isNav = () => !!nav;
+// direcția de mers după rută: spre primul punct aflat la peste ~13 m de tine (0° = nord, în sensul acelor de ceas)
+function routeHeading(r) {
+  const me = r.pts[0];
+  const p = r.pts.find(q => dist(q, me) > 14) || r.pts[r.pts.length - 1];
+  return Math.atan2(p[0] - me[0], -(p[1] - me[1])) * 180 / Math.PI;
+}
+// urmărire ca în Waze: harta se rotește cu direcția de mers și se înclină în perspectivă
+function follow(map, r, dur = 450) {
+  const h = sim && state.heading != null ? state.heading : routeHeading(r);
+  map.setHeading(h);
+  map.setRotation(h, { tilt: true });
+  map.flyTo(state.me.x, state.me.y, Math.min(map.view.w, 280), dur, 0.04);
+}
 export function initNav(c) { ctx = c; }
 
 function simplify(pts) {
@@ -63,11 +76,17 @@ export function startNav(dest) {
   map.setNav(true);
   map.select(dest.poiId || null);
   const r = route([state.me.x, state.me.y], nav.to);
+  // comparăm cu drumul cel mai scurt: dacă ocolim mulțimea, spunem de ce
+  const plain = route([state.me.x, state.me.y], nav.to, { avoidCrowd: false });
+  nav.note = plain.nodes.join() !== r.nodes.join() && plain.minutes > r.minutes
+    ? `Ocolești mulțimea de la ${plain.crowdedAt || 'scenă'} · câștigi ${plain.minutes - r.minutes} min`
+    : r.crowdedAt ? `Aglomerat lângă ${r.crowdedAt} · am inclus încetinirea în timp` : '';
   map.showRoute(r, { fit: true });
   render(r);
   haptic(12);
   // întâi vezi tot traseul, apoi camera coboară la tine
-  followT = setTimeout(() => { if (nav && !nav.arrived) { nav.follow = true; map.flyTo(state.me.x, state.me.y, 300, 1000, -0.1); render(); } }, 2400);
+  map.setHeading(routeHeading(r));
+  followT = setTimeout(() => { if (nav && !nav.arrived) { nav.follow = true; follow(map, route([state.me.x, state.me.y], nav.to), 1000); render(); } }, 2400);
 }
 
 export function stopNav() {
@@ -85,7 +104,7 @@ export function stopNav() {
 
 export function onGesture() {
   if (!nav || !nav.follow) return;
-  nav.follow = false;
+  nav.follow = false; nav.panned = true;
   ui().querySelector('.nav-recenter')?.classList.add('on');
 }
 
@@ -96,7 +115,8 @@ export function onMove() {
   const r = route(me, nav.to);
   const map = ctx.map();
   map.showRoute(r, { fit: false });
-  if (nav.follow) map.flyTo(me[0], me[1], map.view.w, sim ? 0 : 450, -0.1);
+  map.setHeading(sim && state.heading != null ? state.heading : routeHeading(r));
+  if (nav.follow) follow(map, r, sim ? 0 : 450);
   render(r);
 }
 
@@ -122,6 +142,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
           <div class="grow">
             <div class="nc-eta"><b></b><span></span></div>
             <p class="nc-dest"><i style="background:${nav.color || '#ff2e97'}"></i>${esc(nav.name)}${nav.sub ? ` <span>· ${esc(nav.sub)}</span>` : ''}</p>
+            ${nav.note ? `<p class="nc-note">${icon('squad', 13)}${esc(nav.note)}</p>` : ''}
           </div>
           <div class="nc-q" hidden><b></b><span>coadă</span></div>
         </div>
@@ -133,8 +154,8 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
     root.querySelector('[data-nend]').onclick = () => { stopNav(); haptic(10); };
     root.querySelector('[data-nsim]').onclick = toggleSim;
     root.querySelector('.nav-recenter').onclick = () => {
-      nav.follow = true; root.querySelector('.nav-recenter').classList.remove('on');
-      ctx.map().flyTo(state.me.x, state.me.y, Math.min(ctx.map().view.w, 340), 700, -0.1);
+      nav.follow = true; nav.panned = false; root.querySelector('.nav-recenter').classList.remove('on');
+      follow(ctx.map(), route([state.me.x, state.me.y], nav.to), 700);
     };
   }
   const set = (sel, html) => { const n = root.querySelector(sel); if (n.innerHTML !== html) n.innerHTML = html; };
@@ -152,7 +173,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
   const sb = root.querySelector('[data-nsim]');
   sb.hidden = state.me.mode !== 'demo';
   set('[data-nsim]', `${icon('walk', 16)}${sim ? 'Oprește' : 'Simulează mersul'}`);
-  root.querySelector('.nav-recenter').classList.toggle('on', !nav.follow);
+  root.querySelector('.nav-recenter').classList.toggle("on", !!nav.panned && !nav.follow);
 }
 
 function arrive() {
@@ -161,6 +182,8 @@ function arrive() {
   haptic([30, 40, 60]);
   const map = ctx.map();
   map.clearRoute();
+  map.setRotation(0, { tilt: false });
+  map.flyTo(nav.to[0], nav.to[1], 340, 900, -0.05);
   const p = nav.poiId ? POIS.find(x => x.id === nav.poiId) : null;
   const extra = ctx.arrivalActions?.(nav, p) || [];
   ui().innerHTML = `
@@ -185,8 +208,8 @@ export function toggleSim() {
   const pts = route([state.me.x, state.me.y], nav.to).pts;
   let i = 1, last = performance.now();
   const speed = 70; // unități de hartă pe secundă (demo accelerat)
-  nav.follow = true;
-  ctx.map().flyTo(state.me.x, state.me.y, Math.min(ctx.map().view.w, 320), 500, -0.1);
+  nav.follow = true; nav.panned = false;
+  follow(ctx.map(), route([state.me.x, state.me.y], nav.to), 500);
   const step = t => {
     if (!nav || nav.arrived) { sim = 0; return; }
     const dt = Math.min(0.05, (t - last) / 1000); last = t;

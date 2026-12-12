@@ -3,12 +3,11 @@
 // - pini cu mărime constantă pe ecran, oricât de mult faci zoom; clădirile cresc/scad cu zoom-ul
 // - nivel de detaliu (LOD): mese, umbrele, cabine și etichete apar doar de aproape
 // - traseu de navigare în stilul GTA 6 (panglică roz cu margine luminoasă)
-import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES } from './data.js';
+import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
 import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById } from './store.js';
 import { portrait, stageLogo, ICONS } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const FACING = { horizon: 90, dome: 0, dune: 180, lagoon: 215, sunset: 10 };
 const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
 const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
 const MINOR_POI = new Set(['wc', 'water', 'charge', 'merch', 'gate']);
@@ -75,7 +74,55 @@ function extrude(parent, base, ht, o = {}) {
   return { g, roofG, top };
 }
 
-export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onGesture }) {
+// Zona comorii: un medalion ornamental în stil maur (inspirat de arcadele aurii cu filigran),
+// în loc de un cerc punctat: inele aurii, o bandă de arce polilobate, stele cu 8 colțuri,
+// o rozetă geometrică (girih) estompată în centru și o gemă care strălucește.
+function star8(cx, cy, R, r) {
+  const pts = [];
+  for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, q = i % 2 ? r : R; pts.push([cx + Math.cos(a) * q, cy + Math.sin(a) * q]); }
+  return P(pts);
+}
+function treasureZone(parent, cx, cy, R) {
+  const g = el('g', { class: 'tz' }, parent);
+  el('circle', { cx, cy, r: R + 10, fill: 'url(#tzglow)' }, g);
+  el('circle', { cx, cy, r: R, class: 'tz-ring' }, g);
+  el('circle', { cx, cy, r: R - 5, class: 'tz-ring thin' }, g);
+  // banda de arce polilobate (ca arcadele maure), se rotește încet
+  const spin = el('g', { class: 'tz-spin', style: `transform-origin:${f1(cx)}px ${f1(cy)}px` }, g);
+  const n = 18, r0 = R - 17;
+  let d = '';
+  for (let i = 0; i < n; i++) {
+    const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2, am = (a0 + a1) / 2;
+    const p0 = [cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0], p1 = [cx + Math.cos(a1) * r0, cy + Math.sin(a1) * r0];
+    const tip = [cx + Math.cos(am) * (R - 7), cy + Math.sin(am) * (R - 7)];
+    // arc în acoladă (ogee): două curbe care se întâlnesc într-un vârf ascuțit
+    const c0 = [cx + Math.cos(a0 + 0.04) * (R - 6), cy + Math.sin(a0 + 0.04) * (R - 6)], c1 = [cx + Math.cos(a1 - 0.04) * (R - 6), cy + Math.sin(a1 - 0.04) * (R - 6)];
+    d += `${i ? '' : `M${f1(p0[0])} ${f1(p0[1])}`} Q${f1(c0[0])} ${f1(c0[1])} ${f1(tip[0])} ${f1(tip[1])} Q${f1(c1[0])} ${f1(c1[1])} ${f1(p1[0])} ${f1(p1[1])}`;
+    const dot = [cx + Math.cos(a0) * (r0 - 4), cy + Math.sin(a0) * (r0 - 4)];
+    el('circle', { cx: f1(dot[0]), cy: f1(dot[1]), r: 1.2, class: 'tz-dot' }, spin);
+  }
+  el('path', { d: d + ' Z', class: 'tz-arches' }, spin);
+  el('circle', { cx, cy, r: r0 - 8, class: 'tz-ring thin faint' }, spin);
+  // perle pe marginea exterioară
+  const pearls = el('g', { class: 'tz-pearls' }, g);
+  for (let i = 0; i < 56; i++) { const a = i / 56 * Math.PI * 2; el('circle', { cx: f1(cx + Math.cos(a) * (R + 6)), cy: f1(cy + Math.sin(a) * (R + 6)), r: i % 7 ? .9 : 1.6 }, pearls); }
+  // stele cu 8 colțuri în punctele cardinale
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.PI / 8; el('path', { d: star8(cx + Math.cos(a) * R, cy + Math.sin(a) * R, i % 2 ? 4.2 : 6.5, i % 2 ? 1.8 : 2.6), class: 'tz-star' }, g); }
+  // rozeta girih din centru: două pătrate rotite + stea
+  const ros = el('g', { class: 'tz-rosette' }, g);
+  el('path', { d: P(box(cx, cy, 44, 44, 0)), class: 'tz-geo' }, ros);
+  el('path', { d: P(box(cx, cy, 44, 44, 45)), class: 'tz-geo' }, ros);
+  el('path', { d: star8(cx, cy, 20, 9), class: 'tz-geo' }, ros);
+  el('circle', { cx, cy, r: 31, class: 'tz-geo' }, ros);
+  // gema de sus (ca lampa din arcadă)
+  const gy = cy - R;
+  el('circle', { cx, cy: gy, r: 11, class: 'tz-gemglow' }, g);
+  el('path', { d: `M${cx} ${gy - 8} L${cx + 5} ${gy - 3} L${cx + 5} ${gy + 3} L${cx} ${gy + 8} L${cx - 5} ${gy + 3} L${cx - 5} ${gy - 3} Z`, class: 'tz-gem' }, g);
+  el('path', { d: `M${cx} ${gy - 8} L${cx} ${gy + 8} M${cx - 5} ${gy - 3} L${cx + 5} ${gy + 3} M${cx + 5} ${gy - 3} L${cx - 5} ${gy + 3}`, class: 'tz-gemfacet' }, g);
+  return g;
+}
+
+export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onLongPress, onGesture }) {
   host.innerHTML = '';
   const svg = el('svg', { class: 'map2d', 'aria-label': 'Harta festivalului', role: 'application' }, host);
   svg.innerHTML = `
@@ -88,6 +135,8 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     <pattern id="deckp" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#352e27"/><rect width="4" height=".6" fill="#2a241f"/></pattern>
     <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <filter id="soft"><feGaussianBlur stdDeviation="18"/></filter>
+    <radialGradient id="tzglow"><stop offset=".55" stop-color="#e9c46a" stop-opacity="0"/><stop offset=".92" stop-color="#e9c46a" stop-opacity=".13"/><stop offset="1" stop-color="#e9c46a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="arrowg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3da0ff"/><stop offset="1" stop-color="#0060df"/></linearGradient>
   </defs>`;
 
   const world = el('g', { class: 'world' }, svg);
@@ -537,7 +586,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       if (!g || g._name !== f.name || g._color !== f.color) {
         if (g) { const i = scaled.indexOf(g._inner); if (i >= 0) scaled.splice(i, 1); g.remove(); }
         const w = pinWrap(friendG, f.x, f.y, { class: 'friend', role: 'button', tabindex: 0, 'aria-label': f.name });
-        g = w.outer; g._inner = w.inner; w.inner.setAttribute('transform', `scale(${kNow})`);
+        g = w.outer; g._inner = w.inner; w.inner.setAttribute('transform', `${rot ? `rotate(${rot.toFixed(2)}) ` : ''}scale(${kNow.toFixed(4)})`);
         el('circle', { r: 17, fill: f.color, opacity: .2, class: 'f-halo' }, w.inner);
         el('circle', { r: 12.5, cy: 1.5, fill: '#000', opacity: .45 }, w.inner);
         el('circle', { r: 12, fill: '#1c1c1e', stroke: f.color, 'stroke-width': 2.5 }, w.inner);
@@ -562,9 +611,16 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const meG = meW.outer;
   const meRot = el('g', {}, meW.inner);
   el('path', { d: 'M0 0 L-15 -42 A 45 45 0 0 1 15 -42 Z', class: 'me-cone' }, meRot);
-  el('circle', { r: 11, cy: 1.5, fill: '#000', opacity: .4 }, meW.inner);
-  el('circle', { r: 10.5, fill: '#fff' }, meW.inner);
-  el('circle', { r: 7.5, fill: '#0A84FF' }, meW.inner);
+  const dotG = el('g', { class: 'me-dot' }, meW.inner);
+  el('circle', { r: 11, cy: 1.5, fill: '#000', opacity: .4 }, dotG);
+  el('circle', { r: 10.5, fill: '#fff' }, dotG);
+  el('circle', { r: 7.5, fill: '#0A84FF' }, dotG);
+  // săgeata de navigare (ca în Waze): apare doar în modul navigare și arată direcția de mers
+  const arrowG = el('g', { class: 'me-arrow' }, meRot);
+  el('ellipse', { cx: 0, cy: 6, rx: 17, ry: 7, fill: '#000', opacity: .35 }, arrowG);
+  el('path', { d: 'M0 -21 L15.5 15 Q0 7.5 -15.5 15 Z', fill: '#fff', stroke: '#fff', 'stroke-width': 5, 'stroke-linejoin': 'round' }, arrowG);
+  el('path', { d: 'M0 -21 L15.5 15 Q0 7.5 -15.5 15 Z', fill: 'url(#arrowg)' }, arrowG);
+  el('path', { d: 'M0 -21 L0 9.5 Q-7.5 11.5 -15.5 15 Z', fill: '#fff', opacity: .18 }, arrowG);
   meG._tap = () => onMe?.();
 
   // scara (ca în Apple Maps, apare cât faci zoom)
@@ -576,7 +632,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
 
   // ================= interacțiune: pan / zoom / tap =================
   const view = { x: 0, y: 0, w: MAP_W, h: MAP_H };
-  let aspect = 1, hostW = 390, kNow = 1, lastW = 0, userZoomed = false, huntLabel = null;
+  let aspect = 1, hostW = 390, kNow = 1, lastW = 0, userZoomed = false, huntLabel = null, rot = 0, pivot = [0, 0], navHeading = null;
   function resize() {
     const r = host.getBoundingClientRect();
     hostW = r.width || 390;
@@ -598,13 +654,17 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     lastW = view.w;
     // k = unități de hartă pe pixel: pinii au aceeași mărime pe ecran la orice zoom (puțin mai mici de departe)
     kNow = (view.w / hostW) * Math.max(0.72, Math.min(1.08, Math.pow(560 / view.w, 0.3)));
-    const tr = `scale(${kNow.toFixed(4)})`;
-    for (const g of scaled) g.setAttribute('transform', tr);
-    huntLabel?.setAttribute('transform', tr);
+    applyPins();
     svg.classList.toggle('near', view.w < 420);
     svg.classList.toggle('far', view.w > 820);
     svg.classList.toggle('zoomed', view.w < 600);
     if (zoomChanged && userZoomed) showScale();
+  }
+  // pinii stau drepți pe ecran și când harta e rotită (heading-up în navigare)
+  function applyPins() {
+    const tr = `${rot ? `rotate(${rot.toFixed(2)}) ` : ''}scale(${kNow.toFixed(4)})`;
+    for (const g of scaled) g.setAttribute('transform', tr);
+    huntLabel?.setAttribute('transform', tr);
   }
   function showScale() {
     const mPerPx = view.w * 0.9 / hostW;
@@ -617,14 +677,22 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   }
   const ptrs = new Map();
   let start = null, moved = 0, anim = null;
-  const toWorld = (cx, cy) => { const r = svg.getBoundingClientRect(); return [view.x + (cx - r.left) / r.width * view.w, view.y + (cy - r.top) / r.height * view.h]; };
+  // coordonate ecran -> viewBox (ecranul) -> lume (inversăm rotația hărții în jurul pivotului)
+  const toView = (cx, cy) => { const r = svg.getBoundingClientRect(); return [view.x + (cx - r.left) / r.width * view.w, view.y + (cy - r.top) / r.height * view.h]; };
+  const rotPt = ([x, y], deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = x - pivot[0], dy = y - pivot[1]; return [pivot[0] + dx * c - dy * s, pivot[1] + dx * s + dy * c]; };
+  const toWorld = (cx, cy) => rotPt(toView(cx, cy), rot);
+  const worldToView = p => rotPt(p, -rot);
+  let longT = 0, longFired = false;
 
   svg.addEventListener('pointerdown', e => {
     cancelAnimationFrame(anim);
     svg.setPointerCapture(e.pointerId);
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    moved = 0;
+    moved = 0; longFired = false;
     start = { view: { ...view }, ptrs: new Map(ptrs), target: e.target };
+    clearTimeout(longT);
+    // apăsare lungă pe hartă (un deget, fără mișcare)
+    if (ptrs.size === 1) longT = setTimeout(() => { if (ptrs.size === 1 && moved < 8) { longFired = true; onLongPress?.(toWorld(e.clientX, e.clientY)); } }, 550);
   });
   svg.addEventListener('pointermove', e => {
     if (!ptrs.has(e.pointerId)) return;
@@ -655,7 +723,8 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const end = e => {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
-    if (ptrs.size === 0 && moved < 8 && start) {
+    clearTimeout(longT);
+    if (ptrs.size === 0 && moved < 8 && start && !longFired) {
       let n = start.target;
       while (n && n !== svg && !n._tap) n = n.parentNode;
       if (n && n._tap) n._tap(); else onBackground?.(toWorld(e.clientX, e.clientY));
@@ -667,7 +736,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   svg.addEventListener('wheel', e => {
     e.preventDefault();
     userZoomed = true; onGesture?.();
-    const [wx, wy] = toWorld(e.clientX, e.clientY);
+    const [wx, wy] = toView(e.clientX, e.clientY);
     const k = Math.exp(e.deltaY * 0.0015);
     const r = svg.getBoundingClientRect();
     view.w *= k; view.h = view.w * aspect;
@@ -679,6 +748,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
 
   function flyTo(x, y, w = view.w, dur = 700, offsetY = 0) {
     cancelAnimationFrame(anim);
+    [x, y] = worldToView([x, y]);
     const from = { ...view };
     const h = w * aspect;
     const to = { x: x - w / 2, y: y - h / 2 + offsetY * h, w };
@@ -730,18 +800,26 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     friendG.classList.toggle('off', !state.buddy);
     meG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
     accG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
-    meRot.setAttribute('transform', `rotate(${state.heading || 0})`);
+    if (rot) setPivot([state.me.x, state.me.y]);
+    meRot.setAttribute('transform', `rotate(${((navHeading ?? state.heading) || 0) - rot})`);
     meG.classList.toggle('gps', state.me.mode === 'gps');
     meAcc.classList.toggle('gps', state.me.mode === 'gps');
     // treasure hunt: o zonă aproximativă, nu punctul exact
     const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
-    huntG.innerHTML = '';
+    if ((tr?.id || '') === huntG.dataset.k) { /* zona nu s-a schimbat: nu o redesenăm (animațiile continuă) */ } else {
+    huntG.dataset.k = tr?.id || '';
+    huntG.innerHTML = ''; huntLabel = null;
     if (tr) {
       const ox = Math.sin(tr.x) * 40, oy = Math.cos(tr.y) * 40;
       el('circle', { cx: tr.x + ox, cy: tr.y + oy, r: 95, class: 'hunt-zone' }, huntG);
-      const lg = el('g', { transform: `translate(${tr.x + ox} ${tr.y + oy - 95})` }, huntG);
-      const t = el('text', { class: 'hunt-label', transform: `scale(${kNow.toFixed(4)})` }, lg); t.textContent = 'Zona comorii';
-      huntLabel = t;
+      treasureZone(huntG, tr.x + ox, tr.y + oy, 95);
+      const lg = el('g', { transform: `translate(${tr.x + ox} ${tr.y + oy - 112})` }, huntG);
+      const t = el('g', { class: 'hunt-label' }, lg);
+      el('rect', { x: -74, y: -14, width: 148, height: 26, rx: 13, class: 'hl-bg' }, t);
+      el('path', { d: 'M-62 -1 l3.5 -5 3.5 5 -3.5 5 z M55 -1 l3.5 -5 3.5 5 -3.5 5 z', class: 'hl-gem' }, t);
+      const tx = el('text', { y: 3.5, class: 'hl-text' }, t); tx.textContent = 'Zona comorii';
+      huntLabel = t; applyPins();
+    }
     }
   }
 
@@ -765,7 +843,26 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   }
   function clearRoute() { routeG.innerHTML = ''; svg.classList.remove('has-route'); destW.outer.setAttribute('transform', 'translate(-999 -999)'); }
   function setLayer(name, on) { svg.classList.toggle(`hide-${name}`, !on); }
-  function setNav(on) { svg.classList.toggle('nav', on); }
+  function setNav(on) { svg.classList.toggle('nav', on); if (!on) { navHeading = null; setRotation(0); host.classList.remove('tilt'); } }
+  // Heading-up + perspectivă (ca în Waze): harta se rotește în jurul poziției tale, săgeata arată în sus
+  function setPivot(p) { pivot = p; world.setAttribute('transform', rot ? `rotate(${(-rot).toFixed(2)} ${f1(p[0])} ${f1(p[1])})` : ''); }
+  let rotAnim = 0;
+  function setRotation(target, { tilt } = {}) {
+    if (tilt != null) host.classList.toggle('tilt', tilt);
+    cancelAnimationFrame(rotAnim);
+    const step = () => {
+      let d = ((target - rot) % 360 + 540) % 360 - 180; // drumul cel mai scurt
+      rot = Math.abs(d) < 0.4 ? target : rot + d * 0.14;
+      rot = ((rot % 360) + 360) % 360; if (rot > 180) rot -= 360;
+      if (Math.abs(rot) < 0.05 && target === 0) rot = 0;
+      setPivot([state.me.x, state.me.y]);
+      applyPins();
+      meRot.setAttribute('transform', `rotate(${((navHeading ?? state.heading) || 0) - rot})`);
+      if (rot !== target && Math.abs(((target - rot) % 360 + 540) % 360 - 180) > 0.05) rotAnim = requestAnimationFrame(step);
+    };
+    rotAnim = requestAnimationFrame(step);
+  }
+  function setHeading(h) { navHeading = h; meRot.setAttribute('transform', `rotate(${(h || 0) - rot})`); }
   function select(id) {
     for (const [k, r] of Object.entries(poiRefs)) r.g.classList.toggle('sel', k === id);
     poiG.classList.toggle('has-sel', !!id);
@@ -777,5 +874,5 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   view.w = 560; view.h = view.w * aspect; view.x = 470 - 280; view.y = 700 - view.h / 2; apply(true);
   userZoomed = false;
   update();
-  return { update, flyTo, fitPoints, showRoute, clearRoute, setLayer, setNav, select, get view() { return view; } };
+  return { update, flyTo, fitPoints, showRoute, clearRoute, setLayer, setNav, setRotation, setHeading, select, get view() { return view; }, get rotation() { return rot; } };
 }
