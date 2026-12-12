@@ -2,6 +2,8 @@
 // (invitații, locații live, SOS, punct de întâlnire), Fit Check, clasamente, cozi raportate și schimb de cartonașe.
 // Fără dependențe externe: rulează cu `node server/server.js` pe Node 20+ (Railway, Render, VPS, laptop).
 import http from 'node:http';
+import net from 'node:net';
+import tls from 'node:tls';
 import { readFile, writeFile, mkdir, rename, unlink, stat } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
 import { randomBytes, randomInt, timingSafeEqual, scryptSync } from 'node:crypto';
@@ -24,11 +26,19 @@ const GEOFENCE = (() => {
   const [lat, lon, r] = v.split(',').map(Number);
   return [lat, lon, r].every(Number.isFinite) ? { lat, lon, r } : null;
 })();
-// Email (verificare cont, resetare parolă) prin Resend: setează RESEND_API_KEY în Railway.
-// Fără domeniu verificat în Resend, expeditorul onboarding@resend.dev trimite doar pe emailul contului Resend.
+// Email (verificare cont, resetare parolă), două variante:
+// 1) SMTP, de ex. Gmail: SMTP_USER = adresa Gmail, SMTP_PASS = parola de aplicație Google (16 litere).
+//    Mailurile pleacă de pe adresa ta către orice adresă. Opțional SMTP_HOST / SMTP_PORT (implicit smtp.gmail.com:465).
+// 2) Resend: RESEND_API_KEY; fără domeniu verificat trimite doar pe emailul contului Resend.
+// Dacă sunt setate amândouă, SMTP are prioritate.
+const SMTP = process.env.SMTP_USER && process.env.SMTP_PASS ? {
+  host: process.env.SMTP_HOST || 'smtp.gmail.com', port: Number(process.env.SMTP_PORT) || 465,
+  user: process.env.SMTP_USER.trim(), pass: process.env.SMTP_PASS.replace(/\s+/g, ''),
+  starttls: process.env.SMTP_TLS !== 'off', // doar pentru teste locale
+} : null;
 const RESEND_KEY = process.env.RESEND_API_KEY || '';
-const MAIL_FROM = process.env.MAIL_FROM || 'FestOS <onboarding@resend.dev>';
-const mailOn = () => !!RESEND_KEY;
+const MAIL_FROM = process.env.MAIL_FROM || (SMTP ? `FestOS <${SMTP.user}>` : 'FestOS <onboarding@resend.dev>');
+const mailOn = () => !!(SMTP || RESEND_KEY);
 const FIT_CATS = ['solo', 'duo', 'grup'];
 const metersBetween = (a, b, c, d) => { const R = 6371000, k = Math.PI / 180, x = (d - b) * k * Math.cos((a + c) / 2 * k), y = (c - a) * k; return Math.hypot(x, y) * R; };
 const VERSION = '2.0.0';
@@ -221,8 +231,61 @@ const checkPw = (pw, stored) => { if (!stored) return false; const [salt, h] = s
 const byEmail = e => Object.values(db.users).find(u => u.email === e);
 const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, verified: !u.verify, mail: mailOn(), demo: !!u.demo, bio: u.bio || '', fests: u.fests || [], going: u.going || null, fest: festView(u, u, true) });
 // ---- emailuri: cod de 6 cifre pentru verificarea contului și pentru parola uitată ----
+// client SMTP minimal (fără dependențe): TLS direct pe 465 sau STARTTLS pe 587, AUTH LOGIN, un destinatar
+function smtpSend({ host, port, user, pass, starttls = true }, from, to, subject, html) {
+  const fromAddr = (/<([^>]+)>/.exec(from) || [, from])[1];
+  const b64 = t => Buffer.from(t, 'utf8').toString('base64');
+  const msg = [
+    `From: ${from.replace(/^([^<]+)</, (m, n) => `=?UTF-8?B?${b64(n.trim())}?= <`)}`, `To: <${to}>`, `Subject: =?UTF-8?B?${b64(subject)}?=`,
+    `Date: ${new Date().toUTCString()}`, `Message-ID: <${randomBytes(12).toString('hex')}@festos>`, 'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(html).replace(/.{76}/g, '$&\r\n'),
+  ].join('\r\n');
+  return new Promise((resolve, reject) => {
+    let sock, buf = '', waiter = null, done = false;
+    const fail = e => { if (done) return; done = true; try { sock?.destroy(); } catch { } reject(e); };
+    const timer = setTimeout(() => fail(new Error('SMTP timeout')), 20000);
+    const onData = d => {
+      buf += d.toString('utf8');
+      // un răspuns complet se termină cu o linie „NNN text” (fără „-” după cod)
+      const lines = buf.split('\r\n'); if (lines.length < 2) return;
+      const last = lines[lines.length - 2];
+      if (!/^\d{3} /.test(last)) return;
+      const res = { code: Number(last.slice(0, 3)), text: buf }; buf = '';
+      const w = waiter; waiter = null; w?.(res);
+    };
+    const next = () => new Promise(r => { waiter = r; });
+    const cmd = async (line, ok) => {
+      const p = next(); if (line != null) sock.write(line + '\r\n');
+      const r = await p; if (!ok.includes(r.code)) throw new Error(`SMTP ${r.code} ${r.text.trim().split('\r\n').pop()}`); return r;
+    };
+    const attach = s => { sock = s; s.on('data', onData); s.on('error', fail); s.setTimeout(20000, () => fail(new Error('SMTP timeout'))); };
+    (async () => {
+      if (port === 465) attach(tls.connect({ host, port, servername: host }));
+      else attach(net.connect({ host, port }));
+      await cmd(null, [220]);
+      await cmd('EHLO festos', [250]);
+      if (port !== 465 && starttls) {
+        await cmd('STARTTLS', [220]);
+        sock.removeListener('data', onData);
+        attach(tls.connect({ socket: sock, servername: host }));
+        await cmd('EHLO festos', [250]);
+      }
+      await cmd('AUTH LOGIN', [334]); await cmd(b64(user), [334]); await cmd(b64(pass), [235]);
+      await cmd(`MAIL FROM:<${fromAddr}>`, [250]); await cmd(`RCPT TO:<${to}>`, [250, 251]);
+      await cmd('DATA', [354]); await cmd(msg.replace(/^\./gm, '..') + '\r\n.', [250]);
+      sock.write('QUIT\r\n'); done = true; clearTimeout(timer); sock.end(); resolve();
+    })().catch(e => { clearTimeout(timer); fail(e); });
+  });
+}
 async function sendMail(to, subject, html) {
   if (!mailOn()) throw new HttpError(503, 'Trimiterea de emailuri nu e configurată pe server.');
+  if (SMTP) {
+    try { await smtpSend(SMTP, MAIL_FROM, to, subject, html); return; }
+    catch (e) {
+      console.error('SMTP', e.message);
+      throw new HttpError(502, /535|534|Username and Password/i.test(e.message) ? 'Serverul de email a refuzat autentificarea (verifică parola de aplicație).' : 'Emailul nu a putut fi trimis. Încearcă din nou.');
+    }
+  }
   let r;
   try {
     r = await fetch(process.env.RESEND_API_URL || 'https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${RESEND_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: MAIL_FROM, to: [to], subject, html }), signal: AbortSignal.timeout(10000) });
