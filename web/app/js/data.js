@@ -138,7 +138,7 @@ export const FRIENDS = [
 
 // Treasure hunt: ghicitori care duc la un loc de pe hartă
 export const TREASURES = [
-  { id: 'tr1', riddle: 'Am ace, dar nu cos. Arăt ora, dar nu vorbesc. Găsește-mă unde se întâlnesc prietenii.', x: 450, y: 780, prize: 'Tricou Nova Shore ediție limitată' },
+  { id: 'tr1', riddle: 'Am ace, dar nu cos. Arăt ora, dar nu vorbesc. Găsește-mă unde se întâlnesc prietenii.', x: 450, y: 780, prize: 'Tricou VYRA ediție limitată' },
   { id: 'tr2', riddle: 'Lumina mea ghidează corăbiile, dar azi ghidează raverii. Caută lângă valuri.', x: 860, y: 1120, prize: 'Bandană FestOS + 2 jetoane de bar' },
   { id: 'tr3', riddle: 'Sub cupola unde basul nu se oprește niciodată, comoara stă la apa rece.', x: 120, y: 760, prize: 'Poster semnat de DJ Halcyon' },
 ];

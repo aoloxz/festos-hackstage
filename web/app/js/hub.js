@@ -1,21 +1,33 @@
 // FestOS Hub: un singur cont FestOS pentru toate festivalurile partenere.
 // Adaugi biletul (scanezi sau scrii codul) → se deschide aplicația festivalului → îți legi contul de la festival
 // (sau îți faci unul cu poza ta) → ai brățară cashless cu sold, top-up și istoric.
-// Totul e demo: plățile sunt simulate, festivalurile în afară de VYRA sunt fictive și „în curând”.
+// Contul de test (test@festos.app) vine gata înscris la VYRA, cu bilet VIP și sold pe brățară.
 import { FESTIVAL, ARTISTS } from './data.js';
 import { state, save, emit } from './store.js';
 import { icon, logoUrl, artistPhoto, qrSvg } from './art.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, toast, haptic } from './ui.js';
-import { liveShow, posterSvg } from './show.js';
 
 export const PARTNERS = [
   { id: 'vyra', name: 'VYRA', full: 'VYRA Music & Arts Festival', dates: '8 – 11 iulie 2027', place: 'Litoral', genres: ['Electronic', 'Hip-hop', 'Pop'], colors: ['#d6ff54', '#7b2cf5', '#ff55bb'], photo: 'kairo', status: 'live', prefix: 'VYRA', from: 649, logo: true },
-  { id: 'aurora', name: 'Aurora Peaks', full: 'Aurora Peaks', dates: '14 – 17 august 2027', place: 'La munte, 1.800 m', genres: ['Electronic', 'Ambient'], colors: ['#5ef2e6', '#3b2bd9', '#b9acff'], status: 'soon', prefix: 'AUR', from: 520 },
-  { id: 'delta', name: 'Delta Bloom', full: 'Delta Bloom', dates: '19 – 21 iunie 2027', place: 'În Deltă, pe plajă', genres: ['Indie', 'World'], colors: ['#ffad25', '#ff3d6e', '#ffd36e'], status: 'soon', prefix: 'DLT', from: 390 },
-  { id: 'harbor', name: 'Harbor Nights', full: 'Harbor Nights', dates: '3 – 6 septembrie 2027', place: 'Port, în oraș', genres: ['Hip-hop', 'Bass'], colors: ['#4f8cff', '#ff2e4d', '#7bf0ff'], status: 'soon', prefix: 'HBR', from: 450 },
+  { id: 'aurora', name: 'Aurora Peaks', full: 'Aurora Peaks', dates: '14 – 17 august 2027', place: 'La munte, 1.800 m', genres: ['Electronic', 'Ambient'], colors: ['#5ef2e6', '#3b2bd9', '#b9acff'], status: 'soon', prefix: 'AUR', from: 520, photo: 'aether', duo: true },
+  { id: 'delta', name: 'Delta Bloom', full: 'Delta Bloom', dates: '19 – 21 iunie 2027', place: 'În Deltă, pe plajă', genres: ['Indie', 'World'], colors: ['#ffad25', '#ff3d6e', '#ffd36e'], status: 'soon', prefix: 'DLT', from: 390, photo: 'paloma', duo: true },
+  { id: 'harbor', name: 'Harbor Nights', full: 'Harbor Nights', dates: '3 – 6 septembrie 2027', place: 'Port, în oraș', genres: ['Hip-hop', 'Bass'], colors: ['#4f8cff', '#ff2e4d', '#7bf0ff'], status: 'soon', prefix: 'HBR', from: 450, photo: 'ricoblanco', duo: true },
 ];
 const byId = Object.fromEntries(PARTNERS.map(p => [p.id, p]));
-const DEMO_CODE = 'VYRA-27-FP-7Q4K';
+// cont de test, gata înscris la VYRA
+export const TEST_ACCOUNT = { email: 'test@festos.app', password: 'Vyra2027' };
+const TEST_PROFILE = () => ({
+  account: { name: 'Andrei Popescu', email: TEST_ACCOUNT.email, photo: null, at: Date.now() },
+  tickets: [{ fest: 'vyra', code: 'VYRA-27-VIP-2K8M', type: 'VIP · 4 zile', at: Date.now() - 86400000 * 40 }],
+  festAccounts: { vyra: { linked: 'link', photo: null, balance: 240, at: Date.now() - 86400000 * 40, tx: [
+    { t: Date.now() - 50 * 60000, amount: -42, what: 'Beach Bar · 2 produse' },
+    { t: Date.now() - 3 * 3600000, amount: -18, what: 'Food Court Central' },
+    { t: Date.now() - 26 * 3600000, amount: 300, what: 'Încărcare Apple Pay' },
+  ] } },
+});
+const USERS = 'festos.users';
+const users = () => JSON.parse(localStorage.getItem(USERS) || '{}');
+const hashPw = (e, pw) => { let h = 2166136261; for (const ch of `${e.toLowerCase()}|${pw}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 const lei = n => `${n.toLocaleString('ro-RO')} lei`;
 
 // ---------------------------------------------------------------- portofel (folosit și de meniu)
@@ -34,6 +46,7 @@ export function charge(amount, what, id) {
 }
 function credit(amount, what, id) {
   const a = festAccount(id);
+  setTimeout(persistUser, 0);
   a.balance = Math.round((a.balance + amount) * 100) / 100;
   a.tx.unshift({ t: Date.now(), amount, what });
   a.tx = a.tx.slice(0, 40); save(); emit('wallet');
@@ -58,7 +71,7 @@ export function openTopUp({ need = 0, then } = {}) {
         <button data-m="card" aria-pressed="${method === 'card'}">${icon('card', 18)}<b>Card •• 4242</b><small>salvat în FestOS</small></button>
       </div>
       <button class="btn block" data-pay style="margin-top:18px">Încarcă ${lei(amt)}</button>
-      <p class="note" style="margin-top:12px">Demo: plata e simulată. Soldul rămas se returnează automat pe card după festival.</p></div>`);
+      <p class="note" style="margin-top:12px">Soldul rămas se returnează automat pe card după festival.</p></div>`);
     const inp = $('[data-amt]', sh);
     inp.oninput = () => { amt = Math.max(0, Math.min(2000, parseInt(inp.value.replace(/\D/g, '') || '0', 10))); $('[data-pay]', sh).textContent = `Încarcă ${lei(amt)}`; $$('[data-v]', sh).forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === amt)); };
     $$('[data-v]', sh).forEach(b => b.onclick = () => { amt = +b.dataset.v; draw(); });
@@ -67,7 +80,7 @@ export function openTopUp({ need = 0, then } = {}) {
       if (amt < 10) { toast('Suma minimă e 10 lei'); return; }
       const b = e.currentTarget; b.disabled = true; b.innerHTML = `<span class="spin"></span>${method === 'apple' ? 'Confirmă cu Face ID…' : 'Se procesează…'}`;
       setTimeout(() => {
-        credit(amt, method === 'apple' ? 'Top-up Apple Pay' : 'Top-up card •• 4242');
+        credit(amt, method === 'apple' ? 'Încărcare Apple Pay' : 'Încărcare card •• 4242');
         haptic([15, 30, 15]);
         b.classList.add('done'); b.innerHTML = `${icon('check', 18)}Sold nou: ${lei(a.balance)}`;
         setTimeout(() => { closeSheet(); toast('Sold încărcat', `+${lei(amt)} pe brățara ${FESTIVAL.name}`); then?.(); }, 850);
@@ -119,13 +132,12 @@ export function openTicket(id = state.activeFest || 'vyra') {
 }
 
 // ---------------------------------------------------------------- grafică festivaluri
-function festArt(p, { tall = false } = {}) {
-  if (p.photo) return `<img class="fa-photo" src="${artistPhoto(p.photo, true)}" alt="" loading="lazy">${posterSvg({ colors: p.colors, seed: 3, w: 400, h: tall ? 520 : 300, overlay: true }).replace('<svg', '<svg class="fa-over"')}`;
-  return posterSvg({ colors: p.colors, seed: p.id.length * 13 + p.name.length, w: 400, h: tall ? 520 : 300 });
+function festArt(p) {
+  return `<span class="fa${p.duo ? ' duo' : ''}" style="--c1:${p.colors[0]};--c2:${p.colors[1]}"><img src="${artistPhoto(p.photo, true)}" alt="" loading="lazy"></span>`;
 }
 
 // ---------------------------------------------------------------- overlay-ul hub
-let root = null, show = null, onEnterFest = null, scanStream = null;
+let root = null, onEnterFest = null, scanStream = null;
 export function initHub({ enter }) { onEnterFest = enter; }
 export const hubOpen = () => !!root;
 
@@ -133,10 +145,9 @@ function mount() {
   if (root) return root;
   root = document.createElement('div');
   root.className = 'hub';
-  root.innerHTML = `<canvas class="hub-bg"></canvas><div class="hub-scroll"></div>`;
+  root.innerHTML = `<div class="hub-aura" aria-hidden="true"><i></i><i></i><i></i></div><div class="hub-scroll"></div>`;
   document.body.appendChild(root);
   document.body.classList.add('in-hub');
-  show = liveShow($('.hub-bg', root), { photo: null, stage: true, colors: ['#ffffff', '#7b2cf5', '#ff55bb'], intensity: 0.7, seed: 11 }).start();
   requestAnimationFrame(() => root.classList.add('in'));
   return root;
 }
@@ -144,7 +155,6 @@ function unmount() {
   stopScan();
   if (!root) return;
   const r = root; root = null;
-  show?.destroy(); show = null;
   r.classList.remove('in'); r.classList.add('out');
   document.body.classList.remove('in-hub');
   setTimeout(() => r.remove(), 600);
@@ -160,44 +170,102 @@ function view(html, cls = '') {
 const hubTop = (left = '') => `<div class="hub-top">${left || `<img class="hub-logo" src="../assets/img/logo-white.png" alt="FestOS">`}${state.account ? `<button class="hub-me" data-me aria-label="Contul meu">${avatarHtml(state.account.photo, state.account.name)}</button>` : ''}</div>`;
 const backBtn = `<button class="hub-back" data-back aria-label="Înapoi">${icon('chev', 20)}</button>`;
 
-// ---- pas 1: bun venit + cont FestOS
+// ---- pas 1: bun venit (mozaic de artiști care curge lent) + cont FestOS
+function mosaic() {
+  const ids = ARTISTS.map(a => a.id).filter(id => artistPhoto(id));
+  const col = (k) => { const l = ids.filter((_, i) => i % 3 === k); return `<div class="mz-col" style="--d:${48 + k * 9}s;--dir:${k % 2 ? 'reverse' : 'normal'}">${[...l, ...l].map(id => `<img src="${artistPhoto(id)}" alt="" loading="lazy">`).join('')}</div>`; };
+  return `<div class="mosaic" aria-hidden="true">${col(0)}${col(1)}${col(2)}</div>`;
+}
 function welcome() {
-  const sc = view(`
+  const sc = view(`${mosaic()}
     <div class="hub-welcome stagger">
       <img class="hub-logo xl" src="../assets/img/logo-white.png" alt="FestOS">
       <div class="grow"></div>
-      <p class="hw-kicker">Un cont · toate festivalurile</p>
-      <h1 class="hw-title">Biletul tău<br>deschide<br><span>festivalul.</span></h1>
-      <p class="hw-sub">Adaugi biletul și primești aplicația festivalului: hartă offline, prietenii pe hartă, plată cu brățara și SOS.</p>
-      <button class="btn block" data-create>Creează cont FestOS</button>
-      <button class="btn block ghost" data-demo style="margin-top:10px">Intră direct cu biletul demo</button>
-      <p class="hw-legal">Demo Hackstage · festivaluri și date fictive</p>
+      <h1 class="hw-title">Toate festivalurile tale.<br><span>O singură aplicație.</span></h1>
+      <p class="hw-sub">Biletul, harta, prietenii și brățara cashless pentru fiecare festival la care mergi.</p>
+      <button class="btn block" data-create>Creează cont</button>
+      <button class="btn block ghost" data-login style="margin-top:10px">Am deja cont</button>
+      <p class="hw-legal">Continuând, ești de acord cu <u>Termenii</u> și <u>Politica de confidențialitate</u> FestOS.</p>
     </div>`, 'welcome');
   $('[data-create]', sc).onclick = () => signup();
-  $('[data-demo]', sc).onclick = () => { createAccount({ name: 'Participant demo' }); addTicket(DEMO_CODE, { quick: true }); };
+  $('[data-login]', sc).onclick = () => login();
+}
+
+function pwField(label = 'Parolă', ph = 'minim 6 caractere', ac = 'current-password') {
+  return `<label class="field pw"><span>${label}</span><input data-pw type="password" autocomplete="${ac}" placeholder="${ph}"><button type="button" class="pw-eye" data-eye aria-label="Arată parola">${icon('eye', 18)}</button></label>`;
+}
+function bindEye(sc) { const i = $('[data-pw]', sc), b = $('[data-eye]', sc); b.onclick = () => { i.type = i.type === 'password' ? 'text' : 'password'; b.innerHTML = icon(i.type === 'password' ? 'eye' : 'eyeOff', 18); }; }
+
+function login(prefill = '') {
+  const sc = view(`${hubTop(backBtn)}
+    <form class="hub-form stagger" novalidate>
+      <h1 class="hub-h">Bine ai revenit</h1>
+      <p class="mute">Intră în contul FestOS ca să-ți vezi biletele și festivalurile.</p>
+      <label class="field"><span>Email</span><input data-email type="email" autocomplete="username" inputmode="email" placeholder="nume@email.com" value="${esc(prefill)}"></label>
+      ${pwField()}
+      <p class="form-err" data-err hidden></p>
+      <button class="btn block" data-next type="submit">Intră</button>
+      <button type="button" class="link-btn" data-forgot>Ai uitat parola?</button>
+    </form>`, 'form');
+  bindEye(sc);
+  $('[data-back]', sc).onclick = welcome;
+  $('[data-forgot]', sc).onclick = () => { const e = $('[data-email]', sc).value.trim(); toast('Verifică emailul', e ? `Ți-am trimis un link de resetare pe ${e}.` : 'Scrie emailul și îți trimitem un link de resetare.'); };
+  $('form', sc).onsubmit = ev => {
+    ev.preventDefault();
+    const email = $('[data-email]', sc).value.trim().toLowerCase(), pw = $('[data-pw]', sc).value, err = $('[data-err]', sc), btn = $('[data-next]', sc);
+    const fail = m => { err.textContent = m; err.hidden = false; $('form', sc).classList.remove('shake'); void sc.offsetWidth; $('form', sc).classList.add('shake'); haptic([20, 40, 20]); };
+    if (!email || !pw) return fail('Scrie emailul și parola.');
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Se conectează…';
+    setTimeout(() => {
+      btn.disabled = false; btn.textContent = 'Intră';
+      if (email === TEST_ACCOUNT.email && pw === TEST_ACCOUNT.password) { Object.assign(state, TEST_PROFILE(), { activeFest: null }); save(); home(); toast('Salut, Andrei', 'Biletul VIP pentru VYRA e în portofel.'); return; }
+      const u = users()[email];
+      if (!u || u.hash !== hashPw(email, pw)) return fail('Email sau parolă greșite.');
+      Object.assign(state, u.data || {}, { account: u.account, activeFest: null }); save(); home();
+    }, 700);
+  };
+  setTimeout(() => $(prefill ? '[data-pw]' : '[data-email]', sc).focus(), 450);
 }
 
 function signup() {
   let photo = null;
   const sc = view(`${hubTop(backBtn)}
-    <div class="hub-form stagger">
-      <h1 class="hub-h">Contul tău FestOS</h1>
-      <p class="mute">Îl folosești la toate festivalurile partenere. Fără parolă: intri cu Face ID sau cu un cod pe email.</p>
-      <button class="photo-pick" data-photo aria-label="Adaugă o poză"><span class="pp-ring">${icon('camera', 26)}</span><span><b>Adaugă o poză</b><small>Opțional. Festivalurile o pot folosi la intrare și la plata cu brățara, doar dacă le dai voie.</small></span></button>
+    <form class="hub-form stagger" novalidate>
+      <h1 class="hub-h">Creează cont</h1>
+      <p class="mute">Un singur cont pentru toate festivalurile partenere FestOS.</p>
+      <button type="button" class="photo-pick" data-photo aria-label="Adaugă o poză"><span class="pp-ring">${icon('camera', 26)}</span><span><b>Adaugă o poză</b><small>Opțional. Festivalurile o folosesc la intrare și la plata cu brățara, doar dacă le dai voie.</small></span></button>
       <input type="file" accept="image/*" capture="user" data-file hidden>
-      <label class="field"><span>Nume</span><input data-name autocomplete="name" placeholder="Cum te strigă prietenii" maxlength="40"></label>
-      <label class="field"><span>Email</span><input data-email type="email" autocomplete="email" placeholder="pentru bilete și chitanțe" maxlength="80"></label>
-      <button class="btn block" data-next disabled>Continuă</button>
-      <p class="hw-legal">Datele rămân pe telefon în demo. Le ștergi oricând din Setări.</p>
-    </div>`, 'form');
-  const name = $('[data-name]', sc), go = $('[data-next]', sc);
-  name.oninput = () => go.disabled = name.value.trim().length < 2;
+      <label class="field"><span>Nume</span><input data-name autocomplete="name" placeholder="Prenume și nume" maxlength="40"></label>
+      <label class="field"><span>Email</span><input data-email type="email" autocomplete="email" inputmode="email" placeholder="nume@email.com" maxlength="80"></label>
+      ${pwField('Parolă', 'minim 6 caractere', 'new-password')}
+      <p class="form-err" data-err hidden></p>
+      <button class="btn block" data-next type="submit">Continuă</button>
+      <p class="hw-legal">Îți poți șterge contul oricând din profil.</p>
+    </form>`, 'form');
+  bindEye(sc);
   $('[data-back]', sc).onclick = welcome;
   bindPhoto(sc, p => { photo = p; });
-  go.onclick = () => { createAccount({ name: name.value.trim(), email: $('[data-email]', sc).value.trim(), photo }); home(); toast(`Bun venit, ${name.value.trim().split(' ')[0]}`, 'Adaugă biletul și se deschide aplicația festivalului.'); };
-  setTimeout(() => name.focus(), 450);
+  $('form', sc).onsubmit = ev => {
+    ev.preventDefault();
+    const name = $('[data-name]', sc).value.trim(), email = $('[data-email]', sc).value.trim().toLowerCase(), pw = $('[data-pw]', sc).value, err = $('[data-err]', sc);
+    const fail = m => { err.textContent = m; err.hidden = false; haptic([20, 40, 20]); };
+    if (name.length < 2) return fail('Scrie-ți numele.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('Emailul nu pare corect.');
+    if (pw.length < 6) return fail('Parola are nevoie de minim 6 caractere.');
+    if (email === TEST_ACCOUNT.email || users()[email]) return fail('Există deja un cont cu emailul ăsta. Intră în cont.');
+    createAccount({ name, email, photo });
+    const all = users(); all[email] = { hash: hashPw(email, pw), account: state.account }; localStorage.setItem(USERS, JSON.stringify(all));
+    home(); toast(`Bun venit, ${name.split(' ')[0]}`, 'Adaugă biletul și se deschide aplicația festivalului.');
+  };
+  setTimeout(() => $('[data-name]', sc).focus(), 450);
 }
-function createAccount(a) { state.account = { name: a.name, email: a.email || '', photo: a.photo || null, at: Date.now() }; save(); }
+function createAccount(a) { state.account = { name: a.name, email: a.email || '', photo: a.photo || null, at: Date.now() }; state.tickets = []; state.festAccounts = {}; state.activeFest = null; save(); }
+// păstrăm datele contului (bilete, sold) ca să le regăsești după ce ieși și intri din nou
+function persistUser() {
+  const e = state.account?.email; if (!e || e === TEST_ACCOUNT.email) return;
+  const all = users(); if (!all[e]) return;
+  all[e].account = state.account; all[e].data = { tickets: state.tickets, festAccounts: state.festAccounts }; localStorage.setItem(USERS, JSON.stringify(all));
+}
 
 function bindPhoto(sc, set) {
   const file = $('[data-file]', sc), btn = $('[data-photo]', sc);
@@ -235,7 +303,7 @@ export function home() {
       <div class="hub-sec-head"><h2>Festivaluri partenere</h2></div>
       <div class="genre-chips">${genres.map(g => `<button class="gchip" data-g="${g}" aria-pressed="${g === genre}">${g}</button>`).join('')}</div>
       <div class="fest-list">${list.map(p => festCard(p)).join('')}</div>
-      <p class="hw-legal" style="margin-top:22px">Organizezi un festival? Aplicația ta, cu hartă offline, cashless și SOS, pe FestOS.</p>
+      <div class="org-cta"><b>Organizezi un festival?</b><span>Aplicația ta, cu hartă offline, cashless și SOS, pe FestOS.</span></div>
     </div>`, 'home');
   $$('[data-add]', sc).forEach(b => b.onclick = () => addTicketView());
   $$('[data-g]', sc).forEach(b => b.onclick = () => { genre = b.dataset.g; home(); });
@@ -297,13 +365,11 @@ function addTicketView(hint) {
         <button class="sc-start" data-scan>${icon('camera', 22)}<b>Pornește camera</b><small>Folosim camera doar cât scanezi.</small></button></div>
       <label class="field code"><span>Codul biletului</span><input data-code placeholder="ex. VYRA-27-FP-7Q4K" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="24"></label>
       <button class="btn block" data-check disabled>Verifică biletul</button>
-      <button class="demo-code" data-demo>Folosește biletul demo <code>${DEMO_CODE}</code></button>
     </div>`, 'form');
   const inp = $('[data-code]', sc), chk = $('[data-check]', sc);
   inp.oninput = () => { inp.value = inp.value.toUpperCase(); chk.disabled = inp.value.replace(/\W/g, '').length < 6; };
   $('[data-back]', sc).onclick = () => { stopScan(); hint ? festDetail(hint) : home(); };
   chk.onclick = () => { stopScan(); addTicket(inp.value.trim()); };
-  $('[data-demo]', sc).onclick = () => { inp.value = DEMO_CODE; inp.oninput(); stopScan(); setTimeout(() => addTicket(DEMO_CODE), 250); };
   $('[data-scan]', sc).onclick = () => startScan(sc, code => { inp.value = code.toUpperCase(); inp.oninput(); addTicket(inp.value); });
 }
 async function startScan(sc, found) {
@@ -357,22 +423,23 @@ function connect(p, quick) {
           ${state.account?.email ? `<div class="kv"><span>Email</span><b>${esc(state.account.email)}</b></div>` : ''}`
         : `
           <label class="field"><span>Emailul contului ${p.name}</span><input data-lemail type="email" placeholder="email@exemplu.ro" value="${esc(state.account?.email || '')}"></label>
-          ${sent ? `<label class="field code"><span>Codul primit pe email</span><input data-otp inputmode="numeric" maxlength="6" placeholder="6 cifre"></label><p class="note">Demo: orice 6 cifre merg.</p>` : ''}`}
+          ${sent ? `<label class="field code"><span>Codul primit pe email</span><input data-otp inputmode="numeric" maxlength="6" placeholder="6 cifre"></label><p class="note">Codul expiră în 10 minute. <button type="button" class="link-btn inline" data-resend>Retrimite</button></p>` : ''}`}
         <label class="consent"><input type="checkbox" data-ok checked><span>Îi dau voie FestOS să trimită festivalului ${p.name} numele${mode === 'new' ? ', poza' : ''} și biletul meu. Nimic altceva.</span></label>
         <button class="btn block" data-next>${mode === 'link' && !sent ? 'Trimite cod pe email' : mode === 'link' ? 'Leagă contul' : `Creează contul ${p.name}`}</button>
       </div>`, 'form');
     $('[data-back]', sc).onclick = home;
+    const rs = $('[data-resend]', sc); if (rs) rs.onclick = () => toast('Cod retrimis', 'Verifică și folderul Spam.');
     $$('[data-mode]', sc).forEach(b => b.onclick = () => { mode = b.dataset.mode; sent = false; draw(); });
     if (mode === 'new') bindPhoto(sc, ph => { photo = ph; });
     const ok = $('[data-ok]', sc), go = $('[data-next]', sc);
     ok.onchange = () => go.disabled = !ok.checked;
     go.onclick = () => {
-      if (mode === 'link' && !sent) { const e = $('[data-lemail]', sc).value.trim(); if (!/.+@.+\..+/.test(e)) { toast('Scrie emailul contului'); return; } sent = true; draw(); toast('Ți-am trimis un cod', `Pe ${e} (demo).`); return; }
+      if (mode === 'link' && !sent) { const e = $('[data-lemail]', sc).value.trim(); if (!/.+@.+\..+/.test(e)) { toast('Scrie emailul contului'); return; } sent = true; draw(); toast('Ți-am trimis un cod', `Verifică ${e}.`); return; }
       if (mode === 'link' && !/^\d{6}$/.test($('[data-otp]', sc).value)) { toast('Codul are 6 cifre'); return; }
       const fa = festAccount(p.id);
       fa.linked = mode; fa.photo = mode === 'new' ? photo : null; fa.at = Date.now();
       if (mode === 'link') { fa.balance = 35; fa.tx.unshift({ t: Date.now(), amount: 35, what: `Sold adus din contul ${p.name}` }); }
-      save();
+      save(); persistUser();
       success(p);
     };
   };
@@ -410,8 +477,10 @@ function accountSheet() {
       <div><span class="grow"><h3>Bilete</h3><p class="mute" style="font-size:13px">${state.tickets.length} în portofel</p></span></div>
       <div><span class="grow"><h3>Festivaluri legate</h3><p class="mute" style="font-size:13px">${Object.entries(state.festAccounts).filter(([, v]) => v.linked).map(([k]) => byId[k]?.name).join(', ') || 'niciunul'}</p></span></div>
     </div>
-    <button class="btn block ghost" data-out style="margin-top:16px">${icon('logout', 18)}Ieși din cont și șterge datele</button>`);
-  $('[data-out]', sh).onclick = () => { localStorage.clear(); location.reload(); };
+    <button class="btn block ghost" data-out style="margin-top:16px">${icon('logout', 18)}Ieși din cont</button>
+    <button class="link-btn danger" data-del style="margin-top:10px;width:100%">Șterge contul și datele</button>`);
+  $('[data-out]', sh).onclick = () => { persistUser(); Object.assign(state, { account: null, tickets: [], festAccounts: {}, activeFest: null }); save(); closeSheet(); welcome(); };
+  $('[data-del]', sh).onclick = () => { if (!confirm('Ștergi contul FestOS și toate datele de pe telefon?')) return; localStorage.clear(); location.reload(); };
 }
 
 // intrarea în hub: bun venit (fără cont) sau lista de festivaluri

@@ -114,8 +114,9 @@ function quiz() {
 
 // ============== FIT CHECK ==============
 function fitArt(f) {
-  return `<svg viewBox="0 0 160 205" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="fa${f.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${f.hue} 80% 55%)"/><stop offset="1" stop-color="hsl(${f.hue + 50} 70% 18%)"/></linearGradient></defs>
-  <rect width="160" height="205" fill="url(#fa${f.id})"/><circle cx="80" cy="46" r="20" fill="#0b0820" opacity=".85"/><path d="M48 205l6-90c2-24 14-38 26-38s24 14 26 38l6 90z" fill="#0b0820" opacity=".85"/><path d="M54 110h52l-4 30H58z" fill="hsl(${f.hue + 180} 90% 70%)" opacity=".8"/><rect x="66" y="42" width="28" height="7" rx="3" fill="hsl(${f.hue + 120} 100% 70%)"/></svg>`;
+  const pool = ARTISTS.map(a => a.id).filter(id => artistPhoto(id)).reverse();
+  const id = pool[(parseInt(String(f.id).replace(/\D/g, ''), 10) || 0) % pool.length];
+  return `<img src="${artistPhoto(id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;object-position:50% 30%">`;
 }
 function loadMyFits() { try { return JSON.parse(localStorage.getItem('festos.fits') || '[]'); } catch { return []; } }
 function fitCheck() {
@@ -132,10 +133,10 @@ function fitCheck() {
     const all = [...live.sort((a, b) => b.votes - a.votes), ...demo.sort((a, b) => b.votes - a.votes)]; // fit-urile reale primele
     body.innerHTML = `<p class="mute">Postează-ți ținuta, votează-le pe ale altora. Top 3 la 23:59 câștigă premii.</p>
       ${net.ok && !net.user ? '<p class="note section">Ca să postezi și să votezi live, intră mai întâi într-un grup din Social (îți alegi un nume).</p>' : ''}
-      ${online() ? `<p class="mute section" style="font-size:12px"><span class="live-dot"></span>Live · ${live.length} ${live.length === 1 ? 'fit postat' : 'fit-uri postate'} de participanți, plus exemple demo</p>` : ''}
+      ${online() ? `<p class="mute section" style="font-size:12px"><span class="live-dot"></span>Live · ${live.length} ${live.length === 1 ? 'fit postat' : 'fit-uri postate'} de participanți</p>` : ''}
       <label class="btn block section" style="margin-bottom:16px">${icon('camera', 18)}Postează fit-ul meu<input type="file" accept="image/*" capture="user" hidden data-up></label>
       <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
-        <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}${f.remote ? '' : ' · demo'}</span>${f.remote && f.mine ? `<span class="pill">${icon('heart', 12)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${f.remote ? f.voted : !!state.fitVotes[f.id]}">${icon('heart', 14, (f.remote ? f.voted : state.fitVotes[f.id]) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button>` : ''}</div>`).join('')}</div>
+        <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span>${f.remote && f.mine ? `<span class="pill">${icon('heart', 12)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${f.remote ? f.voted : !!state.fitVotes[f.id]}">${icon('heart', 14, (f.remote ? f.voted : state.fitVotes[f.id]) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button>` : ''}</div>`).join('')}</div>
       <p class="note section">Moderare: pozele trec printr-un filtru automat și pot fi raportate. Le ștergi oricând; după festival dispar.</p>`;
     $$('[data-vote]', body).forEach(b => b.onclick = async () => {
       const id = b.dataset.vote; haptic(12);
@@ -152,7 +153,7 @@ function fitCheck() {
       }
       const mine = loadMyFits(); mine.unshift({ id: 'me' + Date.now(), user: 'tu', votes: 0, img });
       localStorage.setItem('festos.fits', JSON.stringify(mine.slice(0, 3)));
-      toast('Fit postat!', 'Salvat pe telefon (mod demo, fără server).'); draw();
+      toast('Fit postat!', 'Salvat pe telefon.'); draw();
     };
   };
   draw(); load();
@@ -192,7 +193,7 @@ function hunt(ctx) {
       <h2 style="margin:8px 0 12px;font-size:20px;line-height:1.3">„${tr.riddle}”</h2>
       <div class="row"><span class="pill" style="color:#FDE047">${warmth}</span></div>
       <p class="mute" style="font-size:13px;margin-top:10px">Premiu: ${tr.prize}</p>
-      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-sim>Simulează: mergi acolo</button></div></div>`
+      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-sim>Mergi acolo</button></div></div>`
       : `<div class="card">Ai găsit toate comorile de azi. Revino mâine pentru ghicitori noi.</div>`}
     <div class="section"><h3 style="margin-bottom:8px">Comori găsite</h3>${found.length ? found.map(t => `<div class="card row" style="margin-bottom:10px">${qr(t.id)}<div class="grow"><b>${t.prize}</b><p class="mute" style="font-size:13px;margin-top:6px">Arată codul la Merch Store ca să-ți ridici premiul.</p></div></div>`).join('') : '<p class="mute">Încă nimic. Ghicitorile vin ca notificări în timpul festivalului.</p>'}</div>
     <p class="note">Locul exact nu apare pe hartă: vezi doar o zonă aproximativă. Comoara se deblochează când ajungi fizic acolo (GPS).</p>`);
@@ -241,13 +242,13 @@ function cards() {
     const have = Object.fromEntries(state.cards.map(c => [c.artist, c.rarity]));
     body.innerHTML = `<p class="mute">Primești cartonașul doar dacă ai fost la set. Tot setul = rar. După ora 2 = legendar. Le schimbi cu prietenii prin Bluetooth.</p>
       <div class="section row" style="gap:10px"><span class="pill">${state.cards.length}/${ARTISTS.length}</span><span class="pill" style="color:var(--sky)">${state.cards.filter(c => c.rarity === 'rare').length} rare</span><span class="pill" style="color:var(--amber)">${state.cards.filter(c => c.rarity === 'legend').length} legendare</span></div>
-      <div class="btn-row section"><button class="btn small" data-trade>${icon('bt', 16)}Schimbă cu cineva</button><button class="btn small ghost" data-demo>Demo: am fost la set</button></div>
+      <div class="btn-row section"><button class="btn small" data-trade>${icon('bt', 16)}Schimbă cu cineva</button><button class="btn small ghost" data-demo>Am fost la set</button></div>
       <div class="cards section">${ARTISTS.map(a => { const r = have[a.id]; return `<div class="tcard ${r ? (r === 'legend' ? 'legend' : r === 'rare' ? 'rare' : '') : 'locked'} ${flip === a.id ? 'flip-in' : ''}"><div class="face">${portrait(a)}</div>${r ? `<span class="rar">${RAR[r]}</span><span class="nm">${a.name}</span>` : ''}</div>`; }).join('')}</div>`;
     $('[data-demo]', body).onclick = () => {
       const t = now();
       const live = STAGES.map(s => playing(s.id, t)).filter(Boolean);
       const pick = live.find(s => !have[s.artist]) || live[0];
-      if (!pick) { toast('Nimeni nu cântă acum', 'Mută ceasul demo din Social → Permisiuni și date.'); return; }
+      if (!pick) { toast('Nimeni nu cântă acum', 'Revino când începe următorul set.'); return; }
       const rarity = t >= 26 * 60 ? 'legend' : setProgress(pick, t) > .5 ? 'rare' : 'common';
       if (!award(pick.artist, rarity)) award(pick.artist, rarity === 'common' ? 'rare' : 'legend');
       draw(pick.artist);
@@ -263,7 +264,7 @@ function trade(done) {
 }
 // schimb real: trimiți unul dintre cartonașele tale unui prieten din grup; îl primește instant
 function tradeLive(people, done) {
-  if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Demo: am fost la set”).'); return; }
+  if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Am fost la set”).'); return; }
   let to = people[0].id;
   const sh = openSheet(`<h2>Trimite un cartonaș</h2><p class="mute" style="margin:6px 0 12px">Alege prietenul, apoi cartonașul. Îl primește instant în aplicație și iese din colecția ta.</p>
     <div class="chips" style="flex-wrap:wrap;margin-bottom:12px">${people.map((p, i) => `<button class="chip" data-to="${p.id}" aria-pressed="${i === 0}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</button>`).join('')}</div>
@@ -296,7 +297,7 @@ function tradeDemo(done) {
     const give = missing[Math.floor(Math.random() * missing.length)];
     const f = $('[data-found]', sh); if (!f || !give) return;
     f.innerHTML = `<div class="card row enter-pop"><span class="avatar round" style="display:grid;place-items:center;background:#22D3EE33;color:#22D3EE;font:800 18px var(--display)">R</span><div class="grow"><b>Radu</b> îți oferă<br><span class="mute">${give.name} · Comun</span></div><button class="btn small" data-acc>Acceptă</button></div>
-      <p class="note" style="margin-top:12px">În aplicația iOS schimbul merge real prin Bluetooth/Wi-Fi direct (MultipeerConnectivity). În browser e simulat.</p>`;
+      <p class="note" style="margin-top:12px">În aplicația iOS schimbul merge real prin Bluetooth/Wi-Fi direct (MultipeerConnectivity). </p>`;
     $('[data-acc]', f).onclick = () => { state.cards.push({ artist: give.id, rarity: 'common', at: Date.now(), traded: true }); save(); closeSheet(); toast('Schimb reușit', `${give.name} e acum în colecția ta.`); done(); };
   }, 1800);
 }
@@ -407,7 +408,7 @@ function crowdPulse() {
     <div class="section card" style="border-color:rgba(255,255,255,.3)"><h3>Recomandare pentru 2028</h3>
       <p style="margin-top:8px">Publicul stă cel mai mult la <b>${top}</b>. Un headliner ${top} anunțat primul ar aduce, estimat, <b>+${(18 + genres.length).toFixed(0)}%</b> bilete early-bird în prima săptămână.</p>
       <p class="mute" style="font-size:13px;margin-top:8px">Fanii de drum & bass vin din ${['UK', 'Belgia', 'Ungaria'].join(', ')}: anunță Tidewalker pe piețele externe ca să atragi turiști.</p></div>
-    <div class="section card"><h3 style="margin-bottom:10px">Simulează un anunț</h3>
+    <div class="section card"><h3 style="margin-bottom:10px">Testează un anunț</h3>
       <div class="chips" style="flex-wrap:wrap">${GENRES.slice(0, 8).map(g => `<button class="chip" data-g="${g}">${g}</button>`).join('')}</div><p data-sim class="mute" style="margin-top:12px;font-size:14px">Alege un gen ca să vezi impactul estimat.</p></div>
     <p class="note section">Date agregate și anonime, doar de la cei care au acceptat CrowdPulse. Nicio poziție individuală nu ajunge la organizator.</p>`);
   $$('[data-g]', body).forEach(b => b.onclick = () => {

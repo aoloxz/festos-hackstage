@@ -186,7 +186,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
   if (q) { const b = qe.querySelector('b'); b.className = `q-${q.min <= 5 ? 'low' : q.min <= 12 ? 'mid' : 'high'}`; b.textContent = `${q.min}′`; }
   const sb = root.querySelector('[data-nsim]');
   sb.hidden = state.me.mode !== 'demo';
-  set('[data-nsim]', `${icon('walk', 16)}${sim ? 'Oprește' : 'Simulează mersul'}`);
+  set('[data-nsim]', `${icon('walk', 16)}${sim ? 'Oprește' : 'Parcurge traseul'}`);
   root.querySelector('.nav-recenter').classList.toggle("on", !!nav.panned && !nav.follow);
 }
 
