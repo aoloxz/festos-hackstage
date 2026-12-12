@@ -114,7 +114,54 @@ try {
   const t = (await call('/api/auth/login', { method: 'POST', body: { email: 'test@festos.app', password: 'Vyra2027' } })).user;
   assert.ok((await call('/api/friends', { token: t.token })).friends.length >= 4); ok('contul de test are prieteni');
   await assert.rejects(call('/api/me', { token: t.token, method: 'DELETE' }), e => e.status === 403); ok('contul de test nu se poate șterge');
+  // grupuri multiple, punct de întâlnire cu confirmări, locație temporară
+  const g2 = await call('/api/squads', { token: u1.token, method: 'POST', body: { name: 'Cortul' } });
+  const g3 = await call('/api/squads', { token: u1.token, method: 'POST', body: { name: 'Familia' } });
+  assert.equal(g3.squads.length, 2); assert.notEqual(g3.squads[0].color, g3.squads[1].color); assert.equal(g3.squad.name, 'Familia'); ok('mai multe grupuri, fiecare cu culoarea lui');
+  await call('/api/squads/join', { token: u2.token, method: 'POST', body: { code: g2.squad.code } });
+  assert.equal((await call('/api/squads/active', { token: u1.token, method: 'POST', body: { code: g2.squad.code } })).squad.name, 'Cortul'); ok('grup activ schimbat');
+  await call('/api/meet', { token: u1.token, method: 'POST', body: { code: g2.squad.code, name: 'Turnul cu ceas', poi: 'mp1', x: 450, y: 780, time: '23:30' } });
+  const rs = await call('/api/meet/rsvp', { token: u2.token, method: 'POST', body: { code: g2.squad.code, answer: 'yes' } });
+  assert.equal(rs.squad.meet.yes.length, 2); assert.equal(rs.squad.meet.time, '23:30'); ok('punct de întâlnire cu oră și confirmări');
+  await call('/api/location', { token: u2.token, method: 'POST', body: { x: 500, y: 600, until: Date.now() + 150 } });
+  assert.ok((await call('/api/squad', { token: u1.token })).squads.find(q => q.name === 'Cortul').members.find(m => m.handle === 'bob_t').loc);
+  await new Promise(r => setTimeout(r, 250));
+  assert.equal((await call('/api/squad', { token: u1.token })).squads.find(q => q.name === 'Cortul').members.find(m => m.handle === 'bob_t').loc, null); ok('locația temporară expiră singură');
+  await call('/api/squads/leave', { token: u1.token, method: 'POST', body: { code: g3.squad.code } });
+  assert.equal((await call('/api/squads', { token: u1.token })).squads.length, 1); ok('ieșire dintr-un singur grup');
+
+  // chat: grup, 1:1 doar între prieteni, canale cu slow mode, carduri, raportare
+  const s1 = listen(u1.token), s2 = listen(u2.token); await s1.wait('hello'); await s2.wait('hello');
+  const gc = 'g.' + g2.squad.code;
+  await call(`/api/chats/${gc}`, { token: u1.token, method: 'POST', body: { card: { type: 'meet', name: 'Turnul cu ceas', x: 450, y: 780, time: '23:30' } } });
+  const got = await s2.wait('msg'); assert.equal(got.chat, gc); assert.equal(got.msg.card.type, 'meet'); ok('card „Ne vedem la…” în chatul grupului');
+  const inbox = await call('/api/chats', { token: u2.token }); assert.equal(inbox.chats.find(c => c.id === gc).unread, 1); assert.ok(inbox.unread >= 1);
+  await call(`/api/chats/${gc}`, { token: u2.token }); assert.equal((await call('/api/chats', { token: u2.token })).chats.find(c => c.id === gc).unread, 0); ok('necitite și marcare ca citit');
+  const dm = (await call('/api/chats', { token: u1.token })).chats.find(c => c.kind === 'dm' && c.handle === 'bob_t');
+  await call(`/api/chats/${dm.id}`, { token: u1.token, method: 'POST', body: { text: 'Salut!' } });
+  assert.equal((await s2.wait('msg')).msg.text, 'Salut!'); ok('mesaj 1:1 între prieteni');
+  const stranger = (await call('/api/auth/signup', { method: 'POST', body: { name: 'Străin', email: 'x@t.ro', password: 'parola3', handle: 'strain' } })).user;
+  await assert.rejects(call(`/api/chats/d.${[stranger.id, u2.id].sort().join('.')}`, { token: stranger.token, method: 'POST', body: { text: 'hei' } }), e => e.status === 403); ok('1:1 blocat fără prietenie');
+  await call('/api/chats/c.general', { token: u1.token, method: 'POST', body: { text: 'Salut festival' } });
+  await assert.rejects(call('/api/chats/c.general', { token: u1.token, method: 'POST', body: { text: 'iar' } }), e => e.status === 429); ok('canal public cu slow mode');
+  const pub = (await call('/api/chats/c.general', { token: stranger.token })).msgs.find(m => m.text === 'Salut festival');
+  for (const tk of [stranger.token, u2.token, t.token]) await call(`/api/chats/c.general/${pub.id}/report`, { token: tk, method: 'POST', body: {} });
+  assert.ok(!(await call('/api/chats/c.general', { token: stranger.token })).msgs.some(m => m.id === pub.id)); ok('mesaj raportat de 3 ori e ascuns');
+
+  // profil de festival și Descoperă
+  await assert.rejects(call('/api/me/fest', { token: stranger.token, method: 'PATCH', body: { discover: true } }), e => e.status === 400); ok('Descoperă cere confirmarea vârstei');
+  const me2 = (await call('/api/me/fest', { token: stranger.token, method: 'PATCH', body: { adult: true, discover: true, artists: ['kairo', 'amaraa', 'nu-exista'], editions: 2, photo: png } })).user;
+  assert.deepEqual(me2.fest.artists, ['kairo', 'amaraa']); assert.ok(me2.photo?.startsWith('/media/')); ok('profil de festival: artiști din line-up, poză');
+  const disc = (await call('/api/discover', { token: stranger.token })).people;
+  assert.ok(disc.length > 3); assert.ok(disc[0].common.length >= 1); assert.ok(disc.every(p => !('loc' in p))); ok(`Descoperă: ${disc.length} oameni, sortați după artiști comuni, fără locație`);
+  const only = (await call('/api/discover?any=halcyon', { token: stranger.token })).people; assert.ok(only.every(p => p.artists.includes('halcyon'))); ok('filtru după artist');
+  assert.equal((await call(`/api/friends/${disc[0].handle}`, { token: stranger.token, method: 'POST' })).status, 'friends'); ok('cerere din Descoperă');
+  await call(`/api/block/${disc[1].handle}`, { token: stranger.token, method: 'POST' });
+  assert.ok(!(await call('/api/discover', { token: stranger.token })).people.some(p => p.handle === disc[1].handle)); ok('blocare');
+  const going = await call('/api/going/kairo', { token: stranger.token }); assert.ok(going.count >= 3); ok(`${going.count} persoane merg la KAIRO`);
+  const tg = await call('/api/squads', { token: t.token }); assert.ok(tg.squads.length >= 2 && tg.squads[0].meet); ok('contul de test are grupuri demo și punct de întâlnire');
+  s1.close(); s2.close();
   sa.close(); sb.close();
   console.log('\nToate testele au trecut.');
 } catch (e) { console.error('\n✗', e); process.exitCode = 1; }
-finally { srv.kill(); rmSync(DATA, { recursive: true, force: true }); }
+finally { srv.kill(); await new Promise(r => srv.once("exit", r)); rmSync(DATA, { recursive: true, force: true }); }

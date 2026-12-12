@@ -141,7 +141,7 @@ const tierOf = p => (TIER2_TYPES.has(p.type) || TIER2_IDS.has(p.id) ? 2 : 3);
 const catOf = p => (p.type === 'meet' || p.type === 'gate' ? 'repere' : ['food', 'bar', 'water', 'wc', 'medic'].includes(p.type) ? p.type : 'other');
 const BOUNDS = { x0: 30, y0: 100, x1: 905, y1: 1340 };
 
-export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onLongPress, onGesture, insets }) {
+export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onLongPress, onGesture, insets, getMeet }) {
   host.innerHTML = '';
   const svg = el('svg', { class: 'map2d', 'aria-label': 'Harta festivalului', role: 'application' }, host);
   svg.innerHTML = `
@@ -609,6 +609,28 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     }
   }
 
+  // ---- punctul de întâlnire al grupului: steguleț distinct, în culoarea grupului ----
+  const meetW = pinWrap(pinsG, -999, -999, { class: 'meet-flag', role: 'button', tabindex: 0, 'aria-label': 'Punct de întâlnire' });
+  el('ellipse', { rx: 7, ry: 2.6, fill: '#000', opacity: .45 }, meetW.inner);
+  el('path', { d: 'M0 0 V-34', stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round' }, meetW.inner);
+  const meetCloth = el('path', { d: 'M1 -34 q 9 -4 18 0 t 18 0 v 14 q -9 -4 -18 0 t -18 0 z', class: 'mf-cloth', stroke: '#0b0612', 'stroke-width': 1.2 }, meetW.inner);
+  const meetLab = el('g', { class: 'mf-label' }, meetW.inner);
+  const meetBg = el('rect', { y: 6, height: 20, rx: 10, class: 'pl-bg' }, meetLab);
+  const meetTx = el('text', { y: 19.6, class: 'pl-tx', 'text-anchor': 'middle' }, meetLab);
+  let meetKey = '';
+  function syncMeet() {
+    const m = getMeet?.();
+    const key = m ? `${m.x},${m.y},${m.name},${m.time},${m.color}` : '';
+    if (key === meetKey) return; meetKey = key;
+    if (!m || m.x == null) { meetW.outer.setAttribute('transform', 'translate(-999 -999)'); return; }
+    meetW.outer.setAttribute('transform', `translate(${m.x} ${m.y})`);
+    meetCloth.setAttribute('fill', m.color || '#D6FF54');
+    meetTx.textContent = `${m.name}${m.time ? ` · ${m.time}` : ''}`;
+    const w = (meetTx.getComputedTextLength?.() || meetTx.textContent.length * 6) + 22;
+    meetBg.setAttribute('x', -w / 2); meetBg.setAttribute('width', w);
+    meetW.outer._tap = () => m.onTap?.();
+  }
+
   // ---- destinația navigării (waypoint stil GTA) ----
   const destW = pinWrap(pinsG, -999, -999, { class: 'nav-dest' });
   el('circle', { r: 16, class: 'dest-pulse' }, destW.inner);
@@ -935,7 +957,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       ref.badge.querySelector('text').textContent = `${q.min} min`;
       ref.badge.setAttribute('class', `qbadge q-${queueLevel(q.min)}`);
     }
-    syncFriends();
+    syncFriends(); syncMeet();
     friendG.classList.toggle('off', !state.buddy);
     meG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
     accG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
@@ -990,6 +1012,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     svg.classList.toggle('filtering', !!filter);
     for (const r of Object.values(poiRefs)) r.g.classList.toggle('match', catOf(r.p) === filter);
     stageG.classList.toggle('match', filter === 'scene');
+    friendG.classList.toggle('match', filter === 'friends');
     scheduleDeclutter();
   }
   function setNav(on) { svg.classList.toggle('nav', on); if (!on) { navHeading = null; setRotation(0); host.classList.remove('tilt'); } }

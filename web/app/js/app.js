@@ -14,6 +14,7 @@ import { setlistsFor, fmtDate } from './setlists.js';
 import * as Nav from './nav.js';
 import * as play from './play.js';
 import * as N from './net.js';
+import { initSocial, renderSocial, artistSocial, updateBadges, syncArtists, openConversation, ava as sxAva } from './social.js';
 const { net } = N;
 
 const TABS = [
@@ -167,6 +168,7 @@ function renderHome() {
       <div class="row"><div class="grow"><p class="mute" style="font-size:13px">Siguranță · hidratare</p>
         <div class="row" style="gap:10px;margin-top:4px"><span class="temp">${temp}°C</span><p style="font-size:14px">${sinceWater == null ? 'Nu ai înregistrat apă azi.' : `Ultima apă acum ${sinceWater} min.`}<br><span class="mute">Cea mai apropiată apă gratuită: ${water.name}, ${water.r.minutes} min pe jos</span></p></div></div></div>
       <div class="btn-row" style="margin-top:14px"><button class="btn small" data-route-poi="${water.id}">${icon('route', 16)}Du-mă la apă</button><button class="btn small ghost" data-act="drank">${icon('water', 16)}Am băut apă</button></div>
+      <p class="mute hyd-auto">${icon('bell', 14)}Siguranță automată: după temperatură și ultima apă cumpărată cu brățara, primești notificare cu cea mai apropiată apă gratuită. <button data-act="sim-heat">Testează alerta</button></p>
     </div>
 
     <div class="section">
@@ -243,6 +245,7 @@ function ensureMap() {
     <div class="map-top">
       <button class="search-pill" data-act="search">${icon('search', 18)}<span>Caută în ${FESTIVAL.name}</span></button>
       <div class="map-chips" role="toolbar" aria-label="Filtrează harta">${MAP_CATS.map(c => `<button class="mchip" data-cat="${c.id}" aria-pressed="false" style="--c:${c.color}"><span class="mc-pin">${c.glyph === 'wc' ? '<b>WC</b>' : icon(c.glyph, 12)}</span>${c.label}</button>`).join('')}</div>
+      <div class="map-groups" hidden></div>
     </div>
     <div class="fabs ctrl" role="group" aria-label="Controale hartă">
       <button class="fab" data-act="view" aria-label="Treci pe harta 3D"><b>3D</b></button>
@@ -257,6 +260,8 @@ function ensureMap() {
     <div class="nav-ui"></div>`;
   map2d = createMap2D($('#m2'), {
     onStage: openStage, onPoi: openPoi, onFriend: openFriend,
+    // punctul de întâlnire al grupului activ (steguleț pe hartă)
+    getMeet: () => { const q = net.squad, m = q?.meet; return m && m.x != null ? { ...m, color: q.color, onTap: () => toast(`Ne vedem la ${m.name}${m.time ? ` · ${m.time}` : ''}`, `${m.yes.length}/${q.members.length} vin · ${q.name}`) } : null; },
     onMe: () => toast('Tu ești aici', state.me.mode === 'gps' ? 'Poziție din GPS.' : 'Ține apăsat pe hartă ca să-ți alegi poziția.'),
     // o atingere pe un loc gol doar închide selecția; poziția ta nu se mai schimbă din greșeală
     onBackground: () => { if (!Nav.isNav()) map2d.select(null); },
@@ -302,6 +307,7 @@ function ensureMap() {
 // Categoriile pentru filtrele rapide și legendă (aceleași iconițe ca pinii de pe hartă)
 const MAP_CATS = [
   { id: 'scene', label: 'Scene', color: '#D6FF54', glyph: 'music' },
+  { id: 'friends', label: 'Prieteni', color: '#F472B6', glyph: 'users' },
   { id: 'food', label: 'Mâncare', color: POI_TYPES.food.color, glyph: 'food' },
   { id: 'bar', label: 'Bar', color: POI_TYPES.bar.color, glyph: 'martini' },
   { id: 'water', label: 'Apă', color: POI_TYPES.water.color, glyph: 'water' },
@@ -310,16 +316,30 @@ const MAP_CATS = [
   { id: 'repere', label: 'Repere', color: POI_TYPES.meet.color, glyph: 'flag' },
 ];
 export const poiCat = p => (p.type === 'meet' || p.type === 'gate' ? 'repere' : ['food', 'bar', 'water', 'wc', 'medic'].includes(p.type) ? p.type : 'other');
-const catCount = id => (id === 'scene' ? STAGES.length : POIS.filter(p => poiCat(p) === id).length);
+const catCount = id => (id === 'scene' ? STAGES.length : id === 'friends' ? friends().length : POIS.filter(p => poiCat(p) === id).length);
 let mapFilter = null;
 function setMapFilter(cat) {
   mapFilter = cat;
   // categoria aleasă trebuie să fie vizibilă chiar dacă stratul ei era oprit
   const need = { food: 'food', bar: 'food', water: 'water', wc: 'services', medic: 'services', repere: 'services' }[cat];
   if (need && !layers[need]) setLayerOn(need, true);
+  if (cat === 'friends') {
+    if (!layers.friends) setLayerOn('friends', true);
+    if (!state.buddy) toast('Buddy mode e oprit', 'Pornește-l din Social ca să-ți vezi prietenii pe hartă.');
+  }
   map2d?.setFilter(cat); map3d?.setFilter?.(cat);
   $$('#map [data-cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cat === cat));
+  drawMapGroups();
   haptic(6);
+}
+// selector rapid de grup pe hartă (apare cu filtrul „Prieteni”, dacă ai mai multe grupuri)
+function drawMapGroups() {
+  const box = $('#map .map-groups'); if (!box) return;
+  const show = mapFilter === 'friends' && net.squads.length > 1;
+  box.hidden = !show;
+  if (!show) { if (net.mapGroup !== 'all') N.setMapGroup('all'); return; }
+  box.innerHTML = [{ code: 'all', name: 'Toate grupurile', color: '#fff' }, ...net.squads].map(q => `<button data-mg="${q.code}" aria-pressed="${net.mapGroup === q.code}" style="--g:${q.color}"><i></i>${esc(q.name)}</button>`).join('');
+  $$('[data-mg]', box).forEach(b => b.onclick = () => { N.setMapGroup(b.dataset.mg); drawMapGroups(); map2d?.update(); haptic(5); });
 }
 // banda cu artiști: închisă = un singur rând („Acum pe scene · 5 live”), ca harta să ocupe aproape tot ecranul
 function setSheet(open) {
@@ -467,9 +487,10 @@ function openFriend(id) {
     <div class="grow"><h2>${esc(f.name)}</h2><p class="mute" style="font-size:13px">Văzut ${f.seen}${f.battery !== '–' ? ` · baterie ${f.battery}%` : ''}</p></div></div>
     <div class="stats"><div class="stat"><b>${r.minutes} min</b><span>${r.meters} m</span></div><div class="stat"><b>${f.battery}${f.battery !== '–' ? '%' : ''}</b><span>baterie</span></div><div class="stat"><b>${f.live ? 'Live' : 'OK'}</b><span>${f.live ? 'prin server' : 'status'}</span></div></div>
     ${f.live ? `<div class="chips" style="margin-bottom:12px">${[['where', 'Unde ești?'], ['coming', 'Vin spre tine'], ['stage', 'Ne vedem la scenă']].map(([k, l]) => `<button class="chip" data-fping="${k}">${l}</button>`).join('')}</div>` : ''}
-    <button class="btn block" data-nav>${icon('route', 18)}Mergi la ${esc(f.name)}</button>`);
+    <div class="btn-row"><button class="btn" data-nav>${icon('route', 18)}Mergi la ${esc(f.name)}</button>${f.live && net.ok ? `<button class="btn ghost" data-fmsg>${icon('chat', 18)}Mesaj</button>` : ''}</div>`);
   $$('[data-fping]', sh).forEach(b => b.onclick = async () => { try { await N.sendPing(b.dataset.fping, f.id); toast('Trimis', `${f.name} a primit „${b.textContent}”.`); } catch (e) { toast('Nu a mers', e.message); } });
   sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [f.x, f.y], color: f.color, dest: { name: f.name, sub: 'prieten' } }); };
+  sh.querySelector('[data-fmsg]')?.addEventListener('click', () => { closeSheet(); go('squad'); const fr = net.friends.find(x => x.id === f.id); const q = N.groupOf(f.id); openConversation(fr ? N.dmWith(f.id) : q ? 'g.' + q.code : null); });
 }
 
 export function openArtist(id) {
@@ -484,8 +505,10 @@ export function openArtist(id) {
     <div class="stats"><div class="stat"><b>${fmt(slot.start)}</b><span>început</span></div><div class="stat"><b>${slot.end - slot.start} min</b><span>durată set</span></div><div class="stat"><b>${has ? has.rarity : '—'}</b><span>cartonaș</span></div></div>
     <p class="mute" style="font-size:14px;margin-bottom:14px">${a.tier === 'headliner' ? 'Headliner' : a.tier === 'main' ? 'Pe afiș' : 'Artist în ascensiune'} · ${a.genre}, ${a.origin}. Setul începe la ${fmt(slot.start)} pe ${st.name}.</p>
     <div class="btn-row"><button class="btn ghost fav-star" data-fav="${id}" aria-pressed="${fav}">${icon('star', 18, fav ? 'fill="currentColor"' : '')}${fav ? 'În plan' : 'Adaugă în plan'}</button><button class="btn" data-nav>${icon('route', 18)}Spre scenă</button></div>
+    <div class="sx-going" data-going></div>
     ${setlistSection(id)}`);
   bindSetlists(sh, id);
+  artistSocial(sh.querySelector('[data-going]'), a);
   sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [st.x, st.y], color: st.color, dest: { name: st.name, sub: `scena lui ${a.name}` } }); };
   bindCommon(sh);
 }
@@ -516,82 +539,13 @@ function bindSetlists(root, id) {
 }
 
 // ======================= SQUAD =======================
-function squadCard() {
-  if (!net.ok) return '';
-  const s = net.squad;
-  if (!s) return `<div class="section card squad-live">
-      <div class="row"><span class="pi" style="color:var(--ok)">${icon('squad', 20)}</span><div class="grow"><h3>Grup real cu prietenii</h3><p class="mute" style="font-size:13px;margin-top:3px">Creezi un grup, trimiți linkul, iar ei apar pe hartă din telefonul lor. ${net.user ? `Ești <b>${esc(net.user.name)}</b>.` : ''}</p></div></div>
-      <div class="btn-row" style="margin-top:12px"><button class="btn small" data-act="sq-create">Creează grup</button><button class="btn small ghost" data-act="sq-join">Am un cod</button></div>
-    </div>`;
-  const ms = s.members;
-  return `<div class="section card squad-live">
-      <div class="row"><div class="grow"><p class="mute" style="font-size:12px">${net.live ? '<span class="live-dot"></span>Conectat live' : 'Se reconectează…'}</p><h3 style="margin-top:2px">${esc(s.name)}</h3></div>
-        <button class="code-pill" data-act="sq-copy" aria-label="Copiază codul">${s.code}</button></div>
-      <button class="btn block" style="margin-top:12px" data-act="sq-invite">${icon('squad', 18)}Invită prieteni</button>
-      <div class="list" style="margin-top:10px">${ms.map(m => {
-        const r = m.loc && !m.me ? route([state.me.x, state.me.y], [m.loc.x, m.loc.y]) : null;
-        const st = m.me ? (state.buddy ? 'tu · îți partajezi locația' : 'tu · locația ta e ascunsă')
-          : m.loc ? `${r.meters} m · ${r.minutes} min de mers${m.loc.battery != null ? ` · ${m.loc.battery}%` : ''}`
-          : m.online ? 'online · nu partajează locația' : 'offline';
-        return `<button ${m.loc && !m.me ? `data-friend="${m.id}"` : 'disabled'}><span class="avatar round" style="display:grid;place-items:center;background:${m.color}26;color:${m.color};font:800 17px var(--display)">${esc((m.name[0] || '?').toUpperCase())}</span><span class="grow"><h3>${esc(m.name)}${m.id === s.owner ? ' <span class="mute" style="font-weight:500;font-size:12px">· admin</span>' : ''}</h3><p class="mute" style="font-size:13px">${st}</p></span>${m.online ? '<span class="live-dot"></span>' : ''}</button>`;
-      }).join('')}</div>
-      ${ms.length > 1 ? `<div class="chips" style="margin-top:12px">${[['where', 'Unde ești?'], ['coming', 'Vin spre tine'], ['ok', 'Sunt OK'], ['water', 'Mergem la apă?']].map(([k, l]) => `<button class="chip" data-ping="${k}">${l}</button>`).join('')}</div>` : '<p class="note" style="margin-top:12px">Ești singur în grup. Trimite linkul; când intră cineva, primești notificare.</p>'}
-      <button class="btn ghost small" style="margin-top:12px" data-act="sq-leave">Părăsește grupul</button>
-    </div>`;
-}
-
 // prietenul pe hartă: prietenii se văd doar cu buddy mode pornit (consimțământ de ambele părți)
 function showFriendAt(f) {
   const go2 = () => goMap({ focus: [f.loc.x, f.loc.y], layer: 'friends' });
   if (!f?.loc) return;
   if (state.buddy) go2(); else { go('squad'); setTimeout(() => toggleBuddy(go2), 300); }
 }
-// prietenii FestOS (după @handle) care vin la festivalul ăsta
-function festFriendsCard() {
-  if (!net.ok || !net.user || !state.account) return '';
-  const here = net.friends.filter(f => f.going === (state.activeFest || 'vyra') || f.loc);
-  const others = net.friends.length - here.length;
-  return `<div class="section card ff-card">
-    <div class="row"><div class="grow"><h3>Prieteni la ${esc(FESTIVAL.name)}</h3><p class="mute" style="font-size:13px;margin-top:3px">${here.length ? `${here.length} ${here.length === 1 ? 'prieten vine' : 'prieteni vin'} și ${here.length === 1 ? 'el' : 'ei'}` : 'Niciun prieten nu a anunțat încă că vine.'}</p></div>
-      <button class="btn small ghost" data-act="friends-all">${icon('users', 16)}Toți</button></div>
-    ${here.length ? `<div class="list" style="margin-top:8px">${here.map(f => `<button ${f.loc ? `data-ff="${f.id}"` : 'data-act="friends-all"'}><span class="avatar round" style="display:grid;place-items:center;background:${f.color};color:#0b0612;font:800 17px var(--display)">${esc(f.name[0])}</span><span class="grow"><h3>${esc(f.name)}</h3><p class="mute" style="font-size:12.5px">@${esc(f.handle)} · ${f.loc ? '<span style="color:var(--lime)">aici acum, vezi pe hartă</span>' : 'are bilet'}</p></span>${f.loc ? icon('map', 18) : ''}</button>`).join('')}</div>` : ''}
-    ${others > 0 ? `<p class="mute" style="font-size:12.5px;margin-top:10px">Încă ${others} ${others === 1 ? 'prieten merge' : 'prieteni merg'} la alte festivaluri.</p>` : ''}
-  </div>`;
-}
-function renderSquad() {
-  const el = $('#squad');
-  const fr = friends();
-  const liveSquad = net.ok && net.squad;
-  el.innerHTML = `${topbar()}
-    <h1>Social</h1><p class="mute" style="margin-top:6px">${liveSquad ? `${net.squad.members.length} ${net.squad.members.length === 1 ? 'persoană' : 'persoane'} în grup` : net.friends.length ? `${net.friends.length} ${net.friends.length === 1 ? 'prieten' : 'prieteni'} pe FestOS` : `Grupul tău: ${fr.length + 1} persoane`}</p>
-    ${squadCard()}
-    ${festFriendsCard()}
-    <div class="section card">
-      <div class="row"><div class="grow"><h3>Buddy mode</h3><p class="mute" style="font-size:13px;margin-top:3px">Vă vedeți pe hartă doar cât e pornit, doar cu acordul fiecăruia.</p></div>
-        <button class="switch" role="switch" aria-checked="${state.buddy}" data-act="buddy" aria-label="Buddy mode"></button></div>
-      ${state.buddy && !liveSquad ? `<div class="list" style="margin-top:8px">${fr.map(f => {
-        const r = route([state.me.x, state.me.y], [f.x, f.y]);
-        return `<button data-friend="${f.id}"><span class="avatar round" style="display:grid;place-items:center;background:${f.color}26;color:${f.color};font:800 17px var(--display)">${f.name[0]}</span><span class="grow"><h3>${esc(f.name)}</h3><p class="mute" style="font-size:13px">${r.meters} m · ${f.seen} · ${icon('check', 12, 'style="display:inline;vertical-align:-1px;color:var(--ok)"')} a acceptat</p></span><span class="pill">${f.battery}%</span></button>`;
-      }).join('')}</div>
-      ` : ''}${state.buddy && fr.length ? `<button class="btn block" style="margin-top:12px" data-act="meet">${icon('meet', 18)}Găsește punct de întâlnire</button>` : ''}
-    </div>
-    <div class="section card" style="text-align:center">
-      <h3>SOS</h3><p class="mute" style="font-size:13px;margin-top:4px">Ține apăsat 2 secunde. Trimite locația ta echipei medicale a festivalului și grupului.</p>
-      <div class="sos-big" data-act="sos-hold" role="button" aria-label="Ține apăsat pentru SOS"><svg class="ring" viewBox="0 0 190 190"><circle cx="95" cy="95" r="91"/></svg>SOS<small>ține apăsat</small></div>
-      <a class="btn ghost small" href="tel:112">Sună direct la 112</a>
-    </div>
-    <div class="section card">
-      <h3>Siguranță automată</h3>
-      <p class="mute" style="font-size:13px;margin:4px 0 12px">Pe baza temperaturii și a ultimei achiziții de apă cu brățara, primești notificare cu cea mai apropiată apă gratuită.</p>
-      <div class="btn-row"><button class="btn small ghost" data-act="sim-heat">${icon('sun', 16)}Testează alerta</button><button class="btn small ghost" data-act="drank">${icon('water', 16)}Am băut apă</button></div>
-    </div>
-    <div class="section note">${net.ok ? 'Cu semnal, grupul se sincronizează prin serverul FestOS: locația pleacă doar la membrii grupului, doar cât e pornit buddy mode, și nu se salvează. Fără semnal, aplicația iOS trimite pozițiile direct telefon la telefon prin Bluetooth și Wi-Fi.' : 'Serverul FestOS nu e disponibil aici, deci prietenii sunt simulați. Pe serverul FestOS (ex. Railway) creezi grupuri reale cu invitație. Offline, aplicația iOS folosește Bluetooth și Wi-Fi direct.'}</div>
-    <div class="section"><button class="btn ghost block" data-act="settings">${icon('settings', 18)}Permisiuni și date</button></div>`;
-  bindCommon(el);
-  $$('[data-ff]', el).forEach(b => b.onclick = () => showFriendAt(net.friends.find(x => x.id === b.dataset.ff)));
-  $$('[data-act="friends-all"]', el).forEach(b => b.onclick = () => { heroRun(false); openProfile(); });
-  bindSos($('[data-act="sos-hold"]', el));
-}
+function renderSquad() { renderSocial($('#squad')); }
 
 function bindSos(btn) {
   if (!btn) return;
@@ -665,7 +619,7 @@ function bindCommon(root) {
   $$('[data-fav]', root).forEach(b => b.onclick = e => {
     e.stopPropagation();
     const id = b.dataset.fav; const i = state.favorites.indexOf(id);
-    i >= 0 ? state.favorites.splice(i, 1) : state.favorites.push(id); save(); haptic(10);
+    i >= 0 ? state.favorites.splice(i, 1) : state.favorites.push(id); save(); haptic(10); syncArtists();
     if (root.classList.contains('sheet')) { closeSheet(); openArtist(id); }
     if (current === 'lineup') renderLineup();
   });
@@ -679,11 +633,12 @@ function bindCommon(root) {
     if (a === 'meet') b.onclick = meetUp;
     if (a === 'sim-heat') b.onclick = () => { state.lastWaterAt = Date.now() - 4.2 * 3600000; heatCheck(true); };
     if (a === 'settings') b.onclick = openSettings;
-    if (a === 'sq-create') b.onclick = () => askName(async () => { await N.createSquad(); toast('Grup creat', 'Acum trimite linkul prietenilor.'); renderSquad(); });
+    if (a === 'sq-create') b.onclick = () => askName(createGroup);
+    if (a === 'friends-all') b.onclick = () => { heroRun(false); openProfile(); };
     if (a === 'sq-join') b.onclick = () => joinFlow();
     if (a === 'sq-invite') b.onclick = invite;
     if (a === 'sq-copy') b.onclick = () => copy(net.squad.code, 'Cod copiat');
-    if (a === 'sq-leave') b.onclick = async () => { if (!confirm('Ieși din grup? Prietenii nu te mai văd pe hartă.')) return; try { await N.leaveSquad(); renderSquad(); map2d?.update(); } catch (e) { toast('Nu a mers', e.message); } };
+    if (a === 'sq-leave') b.onclick = async () => { const q = net.squad; if (!q || !confirm(`Ieși din „${q.name}”? Membrii lui nu te mai văd pe hartă.`)) return; try { await N.leaveSquad(q.code); renderSquad(); map2d?.update(); } catch (e) { toast('Nu a mers', e.message); } };
   });
   $$('[data-ping]', root).forEach(b => {
     b.onclick = async () => { try { await N.sendPing(b.dataset.ping); haptic(12); toast('Trimis', `„${b.textContent}” a ajuns la grup.`); } catch (e) { toast('Nu a mers', e.message); } };
@@ -691,6 +646,19 @@ function bindCommon(root) {
 }
 
 let pendingJoin = null;
+// grup nou: un nume (Gașca, Cortul, Familia…) și o culoare automată, diferită de a celorlalte grupuri
+function createGroup() {
+  const sh = openSheet(`<h2>Grup nou</h2><p class="mute" style="margin:6px 0 12px">Fiecare grup are culoarea lui pe hartă și chatul lui.</p>
+    <div class="chips">${['Gașca', 'Cortul', 'Familia', 'Colegii'].map(n => `<button class="chip" data-gn="${n}">${n}</button>`).join('')}</div>
+    <label class="field" style="margin-top:12px"><span>Nume</span><input data-name maxlength="30" placeholder="ex. Gașca"></label>
+    <button class="btn block" style="margin-top:14px" data-ok>Creează</button>`);
+  const inp = $('[data-name]', sh);
+  $$('[data-gn]', sh).forEach(b => b.onclick = () => { inp.value = b.dataset.gn; });
+  $('[data-ok]', sh).onclick = async () => {
+    try { const q = await N.createSquad(inp.value.trim()); closeSheet(); state.socialTab = 'groups'; save(); toast(`„${q.name}” e gata`, 'Acum trimite linkul prietenilor.'); renderSquad(); }
+    catch (e) { toast('Nu a mers', e.message); }
+  };
+}
 function copy(text, title) {
   (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => toast(title, text)).catch(() => prompt('Copiază:', text));
 }
@@ -724,10 +692,10 @@ async function joinFlow(code) {
   }
   let pv;
   try { pv = await N.previewSquad(code); } catch (e) { toast('Cod invalid', e.message); return; }
-  if (net.squad?.code === code) { go('squad'); toast('Ești deja în grup', pv.name); return; }
+  if (net.squads.some(q => q.code === code)) { go('squad'); toast('Ești deja în grup', pv.name); return; }
   const sh = openSheet(`<p class="mute">Invitație</p><h2 style="margin-top:4px">${esc(pv.name)}</h2>
     <p class="mute" style="margin:6px 0 14px">${pv.members} ${pv.members === 1 ? 'persoană' : 'persoane'} în grup${pv.owner ? `, creat de ${esc(pv.owner)}` : ''}. Membrii își văd locația doar cât au pornit buddy mode.</p>
-    ${net.squad ? `<p class="note" style="margin-bottom:12px">Vei ieși din grupul „${esc(net.squad.name)}”.</p>` : ''}
+    ${net.squads.length ? `<p class="note" style="margin-bottom:12px">Grupurile tale de acum rămân; „${esc(pv.name)}” se adaugă lângă ele.</p>` : ''}
     <button class="btn block" data-ok>Intră în grup</button>
     ${/iPhone|iPad/.test(navigator.userAgent) ? `<a class="btn ghost block" style="margin-top:10px" href="festos://join/${code}">Am aplicația FestOS pe iPhone</a>` : ''}`);
   $('[data-ok]', sh).onclick = () => { closeSheet(); askName(async () => { await N.joinSquad(code); go('squad'); toast('Ai intrat în grup', `Pornește buddy mode ca să vă vedeți pe hartă.`); }); };
@@ -735,18 +703,21 @@ async function joinFlow(code) {
 
 // evenimente live de la grup
 const nameOf = d => d?.from?.name || d?.user?.name || d?.by?.name || 'Cineva';
-on('net', () => { if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
+on('net', () => { map2d?.update(); drawMapGroups(); if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('net:friends', () => { if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
-on('friends', () => { map2d?.update(); if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
+on('friends', () => { map2d?.update(); if (current === 'squad' && state.socialTab === 'groups' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('queues', () => map2d?.update());
 on('wallet', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
 on('orders', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
 on('net:joined', d => { notify(`${nameOf(d)} a intrat în grup`, 'Vă vedeți pe hartă când pornește buddy mode.', { tag: 'squad' }); });
 on('net:ping', d => { haptic(30); notify(`${nameOf(d)}: ${d.text}`, 'Atinge ca să vezi unde e pe hartă.', { tag: 'ping-' + d.from.id }); });
 on('net:meet', d => {
-  notify(`Punct de întâlnire: ${d.name}`, `Propus de ${nameOf(d)}. Ruta e pe hartă.`, { tag: 'meet' });
-  goMap({ routeTo: [d.x, d.y], color: '#FDE047', layer: 'friends', dest: { name: d.name, sub: 'punct de întâlnire' } });
+  if (!d) return;
+  notify(`Punct de întâlnire: ${d.name}${d.time ? ` · ${d.time}` : ''}`, `Propus de ${nameOf(d.by ? { from: d.by } : d)} în „${d.squad || 'grup'}”. Confirmă în Social.`, { tag: 'meet' });
+  map2d?.update();
 });
+on('net:chats', () => updateBadges());
+on('net:msg', d => { if (d.msg.mine || (current === 'squad' && state.socialTab === 'chat')) return; const c = net.chats.find(x => x.id === d.chat); if (c?.kind === 'channel') return; notify(`${d.msg.from.name.split(' ')[0]}${c?.kind === 'squad' ? ` · ${c.title}` : ''}`, d.msg.text || N.cardText(d.msg.card || {}), { tag: 'msg-' + d.chat }); });
 on('net:sos', d => {
   if (!d.active) { notify(`${nameOf(d)} e OK`, 'Alerta SOS a fost anulată.', { tag: 'sos-' + d.user.id }); return; }
   haptic([200, 80, 200, 80, 400]);
@@ -765,7 +736,7 @@ function toggleBuddy(after) {
       <div class="note" style="margin-bottom:14px">Fără semnal, aplicația iOS trimite pozițiile direct între telefoane prin Bluetooth/Wi-Fi.</div>
       <button class="btn block" data-yes>Accept și pornesc</button>`);
     $('.sheet [data-yes]').onclick = () => { state.buddy = true; save(); closeSheet(); renderSquad(); map2d?.update(); N.shareNow(); toast('Buddy mode pornit', net.squad || net.friends.length ? 'Prietenii îți văd poziția cât e pornit. Fiecare își pornește separat buddy mode.' : 'Radu, Ana, Vlad și Ioana au acceptat.'); after?.(); };
-  } else { state.buddy = false; save(); N.shareTick(); renderSquad(); map2d?.update(); }
+  } else { state.buddy = false; state.shareUntil = null; state.shareFor = null; save(); N.shareTick(); renderSquad(); map2d?.update(); }
 }
 
 function openSettings() {
@@ -777,6 +748,8 @@ function openSettings() {
     ${row('camera', 'Cameră', 'Fit Check și after-movie.')}
     ${row('nearby', 'Dispozitive din apropiere', 'Prieteni offline și schimb de cartonașe (iOS).')}
     ${row('analytics', 'CrowdPulse anonim', 'Prezența ta la scene, agregată, fără nume.')}
+    <div class="section card"><h3>Cum se partajează locația</h3>
+      <p class="mute" style="font-size:13px;margin-top:4px">Cu semnal, grupurile se sincronizează prin serverul FestOS: locația ta pleacă doar la membrii grupurilor tale și la prietenii acceptați, doar cât e pornit buddy mode (sau până expiră partajarea temporară), și nu se salvează pe disc. În Descoperă nu apare niciodată. Fără semnal, aplicația iOS trimite pozițiile direct telefon la telefon prin Bluetooth și Wi-Fi.</p></div>
     <div class="section card"><h3>Server FestOS</h3>
       <p class="mute" style="font-size:13px;margin:4px 0 10px">${net.ok ? `Conectat${net.base ? ` la ${esc(net.base.replace(/^https?:\/\//, ''))}` : ''}. ${net.user ? `Numele tău în grup: <b>${esc(net.user.name)}</b>.` : 'Nu ai încă un profil (se creează când intri într-un grup).'}` : 'Nu sunt conectat. Aplicația merge offline.'}</p>
       <label class="field"><span>Adresa serverului (gol = acest site)</span><input data-srv placeholder="https://festos.up.railway.app" value="${esc(net.base)}" inputmode="url" autocomplete="off"></label>
@@ -921,6 +894,7 @@ initSearch({ openPoiOnMap, openStageOnMap, openArtist, openMenu });
 
 // ======================= start =======================
 const start = (location.hash || '#home').slice(1);
+initSocial({ goMap, go, openArtist, toggleBuddy, triggerSos, askName, joinFlow, invite, copy, topbar, bindCommon, openSettings });
 go(TABS.some(t => t.id === start) ? start : 'home');
 requestAnimationFrame(placeIndicator);
 setInterval(tick, 1000);
