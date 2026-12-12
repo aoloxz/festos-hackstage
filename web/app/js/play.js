@@ -114,8 +114,9 @@ function quiz() {
 
 // ============== FIT CHECK ==============
 function fitArt(f) {
-  return `<svg viewBox="0 0 160 205" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="fa${f.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${f.hue} 80% 55%)"/><stop offset="1" stop-color="hsl(${f.hue + 50} 70% 18%)"/></linearGradient></defs>
-  <rect width="160" height="205" fill="url(#fa${f.id})"/><circle cx="80" cy="46" r="20" fill="#0b0820" opacity=".85"/><path d="M48 205l6-90c2-24 14-38 26-38s24 14 26 38l6 90z" fill="#0b0820" opacity=".85"/><path d="M54 110h52l-4 30H58z" fill="hsl(${f.hue + 180} 90% 70%)" opacity=".8"/><rect x="66" y="42" width="28" height="7" rx="3" fill="hsl(${f.hue + 120} 100% 70%)"/></svg>`;
+  const pool = ARTISTS.map(a => a.id).filter(id => artistPhoto(id)).reverse();
+  const id = pool[(parseInt(String(f.id).replace(/\D/g, ''), 10) || 0) % pool.length];
+  return `<img src="${artistPhoto(id)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;object-position:50% 30%">`;
 }
 function loadMyFits() { try { return JSON.parse(localStorage.getItem('festos.fits') || '[]'); } catch { return []; } }
 function fitCheck() {
@@ -192,7 +193,7 @@ function hunt(ctx) {
       <h2 style="margin:8px 0 12px;font-size:20px;line-height:1.3">„${tr.riddle}”</h2>
       <div class="row"><span class="pill" style="color:#FDE047">${warmth}</span></div>
       <p class="mute" style="font-size:13px;margin-top:10px">Premiu: ${tr.prize}</p>
-      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-sim>Simulează: mergi acolo</button></div></div>`
+      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-sim>Mergi acolo</button></div></div>`
       : `<div class="card">Ai găsit toate comorile de azi. Revino mâine pentru ghicitori noi.</div>`}
     <div class="section"><h3 style="margin-bottom:8px">Comori găsite</h3>${found.length ? found.map(t => `<div class="card row" style="margin-bottom:10px">${qr(t.id)}<div class="grow"><b>${t.prize}</b><p class="mute" style="font-size:13px;margin-top:6px">Arată codul la Merch Store ca să-ți ridici premiul.</p></div></div>`).join('') : '<p class="mute">Încă nimic. Ghicitorile vin ca notificări în timpul festivalului.</p>'}</div>
     <p class="note">Locul exact nu apare pe hartă: vezi doar o zonă aproximativă. Comoara se deblochează când ajungi fizic acolo (GPS).</p>`);
@@ -296,7 +297,7 @@ function tradeDemo(done) {
     const give = missing[Math.floor(Math.random() * missing.length)];
     const f = $('[data-found]', sh); if (!f || !give) return;
     f.innerHTML = `<div class="card row enter-pop"><span class="avatar round" style="display:grid;place-items:center;background:#22D3EE33;color:#22D3EE;font:800 18px var(--display)">R</span><div class="grow"><b>Radu</b> îți oferă<br><span class="mute">${give.name} · Comun</span></div><button class="btn small" data-acc>Acceptă</button></div>
-      <p class="note" style="margin-top:12px">În aplicația iOS schimbul merge real prin Bluetooth/Wi-Fi direct (MultipeerConnectivity). În browser e simulat.</p>`;
+      <p class="note" style="margin-top:12px">În aplicația iOS schimbul merge real prin Bluetooth/Wi-Fi direct (MultipeerConnectivity). </p>`;
     $('[data-acc]', f).onclick = () => { state.cards.push({ artist: give.id, rarity: 'common', at: Date.now(), traded: true }); save(); closeSheet(); toast('Schimb reușit', `${give.name} e acum în colecția ta.`); done(); };
   }, 1800);
 }
@@ -407,7 +408,7 @@ function crowdPulse() {
     <div class="section card" style="border-color:rgba(255,255,255,.3)"><h3>Recomandare pentru 2028</h3>
       <p style="margin-top:8px">Publicul stă cel mai mult la <b>${top}</b>. Un headliner ${top} anunțat primul ar aduce, estimat, <b>+${(18 + genres.length).toFixed(0)}%</b> bilete early-bird în prima săptămână.</p>
       <p class="mute" style="font-size:13px;margin-top:8px">Fanii de drum & bass vin din ${['UK', 'Belgia', 'Ungaria'].join(', ')}: anunță Tidewalker pe piețele externe ca să atragi turiști.</p></div>
-    <div class="section card"><h3 style="margin-bottom:10px">Simulează un anunț</h3>
+    <div class="section card"><h3 style="margin-bottom:10px">Testează un anunț</h3>
       <div class="chips" style="flex-wrap:wrap">${GENRES.slice(0, 8).map(g => `<button class="chip" data-g="${g}">${g}</button>`).join('')}</div><p data-sim class="mute" style="margin-top:12px;font-size:14px">Alege un gen ca să vezi impactul estimat.</p></div>
     <p class="note section">Date agregate și anonime, doar de la cei care au acceptat CrowdPulse. Nicio poziție individuală nu ajunge la organizator.</p>`);
   $$('[data-g]', body).forEach(b => b.onclick = () => {

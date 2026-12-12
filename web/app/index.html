@@ -53,6 +53,8 @@
         + '</div>';
       var t = function () { var d = new Date(); document.querySelector('[data-ps-time]').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
       t(); setInterval(t, 10000);
+      var fit = function () { document.querySelector('.ps-phone').style.setProperty('--ps', Math.min(1, (innerHeight - 40) / 898)); };
+      fit(); addEventListener('resize', fit);
     }
   </script>
 </body>

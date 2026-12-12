@@ -504,7 +504,7 @@ function renderSquad() {
     <div class="section card">
       <h3>Siguranță automată</h3>
       <p class="mute" style="font-size:13px;margin:4px 0 12px">Pe baza temperaturii și a ultimei achiziții de apă cu brățara, primești notificare cu cea mai apropiată apă gratuită.</p>
-      <div class="btn-row"><button class="btn small ghost" data-act="sim-heat">${icon('sun', 16)}Simulează caniculă</button><button class="btn small ghost" data-act="drank">${icon('water', 16)}Am băut apă</button></div>
+      <div class="btn-row"><button class="btn small ghost" data-act="sim-heat">${icon('sun', 16)}Testează alerta</button><button class="btn small ghost" data-act="drank">${icon('water', 16)}Am băut apă</button></div>
     </div>
     <div class="section note">${net.ok ? 'Cu semnal, grupul se sincronizează prin serverul FestOS: locația pleacă doar la membrii grupului, doar cât e pornit buddy mode, și nu se salvează. Fără semnal, aplicația iOS trimite pozițiile direct telefon la telefon prin Bluetooth și Wi-Fi.' : 'Serverul FestOS nu e disponibil aici, deci prietenii sunt simulați. Pe serverul FestOS (ex. Railway) creezi grupuri reale cu invitație. Offline, aplicația iOS folosește Bluetooth și Wi-Fi direct.'}</div>
     <div class="section"><button class="btn ghost block" data-act="settings">${icon('settings', 18)}Permisiuni și date</button></div>`;
@@ -766,7 +766,7 @@ function onboarding() {
       <div style="margin-top:18px">${perms.map(([k, ic, t, d]) => `<div class="perm"><span class="pi">${icon(ic, 20)}</span><div class="grow"><h3>${t}</h3><p>${d}</p>
         <div class="state">${state.consent[k] ? `<span class="ok-tag">${icon('check', 14)}Permis</span>` : denied.has(k) ? `<span class="no-tag">Refuzat. Poți activa din Setări.</span><button class="btn small ghost" data-p="${k}">Încearcă din nou</button>` : `<button class="btn small" data-p="${k}">Permite</button><span class="no-tag">sau mai târziu</span>`}</div></div></div>`).join('')}</div>
       <div style="flex:1;min-height:20px"></div>
-      <button class="btn block" data-done style="margin-top:20px">Intră în festival</button>`;
+      <div class="ob-foot"><button class="btn block" data-done>Intră în festival</button></div>`;
     $$('[data-p]', o).forEach(b => b.onclick = async () => { b.disabled = true; b.innerHTML = '<span class="spin"></span>Se cere…'; const ok = await requestPermission(b.dataset.p); haptic(ok ? 12 : [20, 40, 20]); render(); });
     $('[data-done]', o).onclick = () => { state.onboarded = true; save(); o.style.transition = 'opacity .4s, transform .5s var(--out)'; o.style.opacity = 0; o.style.transform = 'scale(1.03)'; setTimeout(() => o.remove(), 450); startDemoMoments(); if (pendingJoin) { const f = pendingJoin; pendingJoin = null; setTimeout(f, 500); } };
   };
