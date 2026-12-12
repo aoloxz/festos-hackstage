@@ -1284,3 +1284,59 @@ body.inframe { --safe-t: 50px; --safe-b: 22px; }
 .map-host.day .scale-bar i { border-color: #1d1630; box-shadow: none; }
 .map-host { transition: background .4s; }
 .map2d.day .stage ellipse { opacity: .12; } /* umbra logo-urilor, discretă pe teren deschis */
+
+/* ---- harta: filtre rapide, controale compacte, bandă colapsabilă cu artiști ---- */
+#map .map-top { padding-bottom: 6px; }
+#map .map-top .search-pill { width: 100%; }
+.map-chips { display: flex; gap: 7px; overflow-x: auto; margin: 8px -14px 0; padding: 2px 14px 4px; scrollbar-width: none; }
+.map-chips::-webkit-scrollbar { display: none; }
+.mchip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 5px; border-radius: 99px; font: 700 12.5px/1 var(--display); color: #f4f0ff; background: rgba(26, 16, 42, .86); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .18), 0 8px 20px -12px #000; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: background .2s, color .2s; }
+.mc-pin, .lg-pin { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--c); color: #fff; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9); }
+.mc-pin b, .lg-pin b { font: 800 8px/1 var(--display); letter-spacing: -.02em; }
+.mc-pin .ic, .lg-pin .ic { stroke-width: 2.4; }
+.mchip[data-cat="scene"] .mc-pin, .lg-row[data-lg="scene"] .lg-pin { color: #0b0612; }
+.mchip[aria-pressed="true"] { background: var(--c); color: #0b0612; box-shadow: 0 8px 20px -10px var(--c); }
+.mchip[aria-pressed="true"] .mc-pin { background: rgba(0, 0, 0, .18); color: #0b0612; box-shadow: none; }
+
+/* coloana de controale: un singur grup, aliniat sub filtre (ca în Apple Maps) */
+#map .fabs.ctrl { top: calc(var(--safe-t) + 112px); bottom: auto; right: 12px; gap: 0; border-radius: 14px; overflow: hidden; background: rgba(26, 16, 42, .88); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .18), 0 12px 30px -16px #000; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: opacity .3s; }
+#map .fabs.ctrl .fab { width: 42px; height: 42px; border-radius: 0; background: none; box-shadow: none; border: 0; color: #f4f0ff; }
+#map .fabs.ctrl .fab + .fab { border-top: .5px solid rgba(196, 168, 255, .18); }
+#map .fabs.ctrl .fab b { font: 800 12.5px/1 var(--display); letter-spacing: -.02em; }
+#map .fabs.ctrl .fab.on { color: var(--sky); }
+#map.navigating .fabs.ctrl { opacity: 0; pointer-events: none; }
+
+/* banda „Acum pe scene”: închisă e un singur rând, deschisă arată cardurile */
+.map-sheet { position: absolute; left: 10px; right: 10px; z-index: 10; bottom: calc(var(--tabbar) + var(--safe-b) + 10px); border-radius: 22px; background: rgba(20, 12, 34, .9); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .18), 0 14px 34px -14px #000; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); transition: opacity .3s, transform .4s var(--out); }
+.ms-handle { position: relative; width: 100%; height: 46px; display: flex; align-items: center; gap: 10px; padding: 6px 14px 0; font: 600 13.5px/1 var(--display); color: #f4f0ff; text-align: left; touch-action: none; }
+.ms-handle .grab { position: absolute; top: 5px; left: 50%; width: 34px; height: 4px; margin-left: -17px; border-radius: 4px; background: rgba(255, 255, 255, .22); }
+.ms-handle .ms-title { flex: 1; }
+.ms-handle .ms-title b { color: var(--lime); font-weight: 800; }
+.ms-handle > .ic { color: rgba(255, 255, 255, .6); transform: rotate(-90deg); transition: transform .3s var(--out); }
+.map-sheet[data-open="true"] .ms-handle > .ic { transform: rotate(90deg); }
+.ms-avs { display: flex; }
+.ms-avs span { width: 24px; height: 24px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px rgba(20, 12, 34, 1); }
+.ms-avs span + span { margin-left: -7px; }
+.ms-avs img, .ms-avs svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.map-sheet .map-rail { position: static; display: flex; padding: 0 10px; max-height: 0; overflow-y: hidden; opacity: 0; transition: max-height .35s var(--out), opacity .25s, padding .35s var(--out); }
+.map-sheet[data-open="true"] .map-rail { max-height: 120px; opacity: 1; padding: 2px 10px 10px; }
+.map-sheet .mini { background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .14); }
+#map.navigating .map-sheet { opacity: 0; pointer-events: none; transform: translateY(8px); }
+
+/* filtrul rapid pe 2D: categoria aleasă rămâne plină, restul se estompează */
+.map2d.filtering .poi:not(.match) { opacity: .22; }
+.map2d.filtering .poi:not(.match) .qbadge { display: none; }
+.map2d.filtering .stages:not(.match) { opacity: .45; }
+.map2d.filtering .poi.match .pin-body { transform: scale(1.05); }
+.map2d.filtering .poi.match .pin-glyph { display: inline; }
+.map2d .poi, .map2d .stages { transition: opacity .25s; }
+
+/* legenda din Straturi */
+.legend { display: grid; gap: 2px; }
+.lg-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 14px; font: 600 15px/1.2 var(--display); text-align: left; }
+.lg-row .lg-pin { width: 28px; height: 28px; }
+.lg-row .lg-pin b { font-size: 9.5px; }
+.lg-n { font: 700 13px/1 var(--display); color: rgba(255, 255, 255, .55); min-width: 30px; text-align: right; }
+.lg-row[aria-pressed="true"] { background: rgba(214, 255, 84, .12); box-shadow: inset 0 0 0 1px rgba(214, 255, 84, .35); }
+.lg-all { width: 100%; margin-top: 8px; height: 42px; }
+.lg-all:disabled { opacity: .4; }
