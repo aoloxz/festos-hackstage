@@ -101,7 +101,25 @@ enum FestData {
     POI(id: "mp1", type: .meet, name: "Turnul cu ceas", x: 450, y: 780, baseQueue: nil),
     POI(id: "mp2", type: .meet, name: "Roata mare", x: 160, y: 900, baseQueue: nil),
     POI(id: "mp3", type: .meet, name: "Steagul FestOS", x: 610, y: 450, baseQueue: nil),
-    POI(id: "mp4", type: .meet, name: "Farul de pe plajă", x: 860, y: 1120, baseQueue: nil)
+    POI(id: "mp4", type: .meet, name: "Farul de pe plajă", x: 860, y: 1120, baseQueue: nil),
+    POI(id: "f4", type: .food, name: "Langoși & Gogoși", x: 420, y: 495, baseQueue: 6),
+    POI(id: "f5", type: .food, name: "Shaormeria Plajă", x: 720, y: 825, baseQueue: 5),
+    POI(id: "f6", type: .food, name: "Vegan Corner", x: 90, y: 960, baseQueue: 3),
+    POI(id: "f7", type: .food, name: "Burger Truck", x: 315, y: 1110, baseQueue: 8),
+    POI(id: "f8", type: .food, name: "Gelato & Churros", x: 390, y: 1155, baseQueue: 4),
+    POI(id: "f9", type: .food, name: "Wok Station", x: 525, y: 1215, baseQueue: 6),
+    POI(id: "f10", type: .food, name: "Cafenea Camping", x: 135, y: 375, baseQueue: 4),
+    POI(id: "f11", type: .food, name: "Coffee & Clătite", x: 180, y: 1275, baseQueue: 3),
+    POI(id: "b5", type: .bar, name: "Cocktail Lab", x: 735, y: 345, baseQueue: 7),
+    POI(id: "b6", type: .bar, name: "Craft Beer Garden", x: 285, y: 750, baseQueue: 5),
+    POI(id: "b7", type: .bar, name: "Shot Bar", x: 105, y: 1155, baseQueue: 2),
+    POI(id: "b8", type: .bar, name: "Garden Bar", x: 705, y: 1170, baseQueue: 4),
+    POI(id: "b9", type: .bar, name: "Lounge Wave", x: 600, y: 930, baseQueue: 6),
+    POI(id: "t4", type: .wc, name: "Toalete Camping", x: 225, y: 360, baseQueue: 4),
+    POI(id: "t5", type: .wc, name: "Toalete Est", x: 540, y: 1035, baseQueue: 3),
+    POI(id: "w6", type: .water, name: "Apă · Parc", x: 75, y: 1050, baseQueue: nil),
+    POI(id: "w7", type: .water, name: "Apă · Solar Vest", x: 255, y: 825, baseQueue: nil),
+    POI(id: "c2", type: .charge, name: "Încărcare · Intrare Sud", x: 420, y: 1230, baseQueue: nil)
   ]
   static let demoFriends: [DemoFriend] = [
     DemoFriend(id: "radu", name: "Radu", color: Color(hex: "#22D3EE"), x: 610, y: 760),

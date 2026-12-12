@@ -127,6 +127,25 @@ export const POIS = [
   { id: 'mp2', type: 'meet', name: 'Roata mare', x: 160, y: 900 },
   { id: 'mp3', type: 'meet', name: 'Steagul FestOS', x: 610, y: 450 },
   { id: 'mp4', type: 'meet', name: 'Farul de pe plajă', x: 860, y: 1120 },
+  // spații adăugate ca festivalul să pară plin: mâncare, baruri și utilități pe toată suprafața
+  { id: 'f4', type: 'food', name: 'Langoși & Gogoși', x: 420, y: 495, q: 6, menu: 'langos', icon: 'food' },
+  { id: 'f5', type: 'food', name: 'Shaormeria Plajă', x: 720, y: 825, q: 5, menu: 'street', icon: 'burger' },
+  { id: 'f6', type: 'food', name: 'Vegan Corner', x: 90, y: 960, q: 3, menu: 'wok', icon: 'leaf' },
+  { id: 'f7', type: 'food', name: 'Burger Truck', x: 315, y: 1110, q: 8, menu: 'street', icon: 'burger' },
+  { id: 'f8', type: 'food', name: 'Gelato & Churros', x: 390, y: 1155, q: 4, menu: 'sweets', icon: 'icecream' },
+  { id: 'f9', type: 'food', name: 'Wok Station', x: 525, y: 1215, q: 6, menu: 'wok', icon: 'soup' },
+  { id: 'f10', type: 'food', name: 'Cafenea Camping', x: 135, y: 375, q: 4, menu: 'coffee', icon: 'coffee' },
+  { id: 'f11', type: 'food', name: 'Coffee & Clătite', x: 180, y: 1275, q: 3, menu: 'coffee', icon: 'coffee' },
+  { id: 'b5', type: 'bar', name: 'Cocktail Lab', x: 735, y: 345, q: 7, menu: 'bar' },
+  { id: 'b6', type: 'bar', name: 'Craft Beer Garden', x: 285, y: 750, q: 5, menu: 'bar', icon: 'beer' },
+  { id: 'b7', type: 'bar', name: 'Shot Bar', x: 105, y: 1155, q: 2, menu: 'bar' },
+  { id: 'b8', type: 'bar', name: 'Garden Bar', x: 705, y: 1170, q: 4, menu: 'bar', icon: 'beer' },
+  { id: 'b9', type: 'bar', name: 'Lounge Wave', x: 600, y: 930, q: 6, menu: 'bar' },
+  { id: 't4', type: 'wc', name: 'Toalete Camping', x: 225, y: 360, q: 4 },
+  { id: 't5', type: 'wc', name: 'Toalete Est', x: 540, y: 1035, q: 3 },
+  { id: 'w6', type: 'water', name: 'Apă · Parc', x: 75, y: 1050 },
+  { id: 'w7', type: 'water', name: 'Apă · Solar Vest', x: 255, y: 825 },
+  { id: 'c2', type: 'charge', name: 'Încărcare · Intrare Sud', x: 420, y: 1230 },
 ];
 
 export const FRIENDS = [
