@@ -724,4 +724,21 @@ export function openHub() {
   closeSheet();
   if (!state.account) welcome(); else home();
 }
+// sesiunea de pe server a expirat (ex. serverul a pornit cu date noi): contul de test se reconectează singur,
+// celelalte conturi ajung la login cu emailul completat, ca prietenii și locația să meargă din nou
+let relogging = false;
+export async function sessionExpired() {
+  const a = state.account; if (!a?.email || relogging || N.net.user) return;
+  relogging = true;
+  try {
+    if (a.email === TEST_ACCOUNT.email) {
+      try { await N.serverLogin(TEST_ACCOUNT.email, TEST_ACCOUNT.password); N.loadFriends?.().catch(() => { }); return; } catch { }
+    }
+    persistUser();
+    Object.assign(state, { account: null, tickets: [], festAccounts: {}, activeFest: null }); save();
+    document.querySelector('.page.open')?.classList.remove('open'); closeSheet();
+    login(a.email);
+    toast('Intră din nou în cont', 'Sesiunea a expirat. Scrie parola și îți revin prietenii și locația live.');
+  } finally { relogging = false; }
+}
 export function openProfile() { document.querySelector('.page.open')?.classList.remove('open'); closeSheet(); profile(); }
