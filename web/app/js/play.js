@@ -307,8 +307,8 @@ function fitCheck(ctx, focus = null, onClose = null) {
       <div class="fit-cats section">${FIT_CATS.map(c => `<button class="fit-cat ${fitCat && fitCat !== c.id ? 'dim' : ''}" data-cat="${c.id}" aria-pressed="${fitCat === c.id}">
         ${categoryArt(c.id)}<span class="fc-txt"><b>${c.label}</b><small>${c.sub}</small><em>${count(c.id)} fit-uri</em></span></button>`).join('')}</div>
       ${cat ? `<div class="section enter-pop">
-        <div class="fit-rule">${icon('pin', 18)}<p><b>Doar poze din festival.</b> Fă poza cu camera din aplicație sau alege una din galerie. Când postezi, locația GPS trebuie să fie în interiorul festivalului, iar pozele din galerie trebuie să fie din ultimele 24 de ore.</p></div>
-        <button class="btn block" style="margin:14px 0 16px" data-shoot>${icon('camera', 18)}Postează fit-ul · ${cat.label}</button>
+        <div class="fit-rule">${icon('pin', 18)}<p><b>Doar poze din festival.</b> Fă poza cu camera din aplicație sau alege una din galerie. Când postezi, locația GPS trebuie să fie în interiorul festivalului. Pozele din galerie trebuie să fie din ultimele 24 de ore și, dacă au locație salvată, făcute în festival.</p></div>
+        <div class="fit-actions"><button class="btn" data-shoot>${icon('camera', 18)}Fă poza · ${cat.label}</button><button class="btn ghost" data-shoot-gal>${icon('image', 18)}Din galerie</button></div>
         ${live() ? `<p class="mute" style="font-size:12px;margin-bottom:10px"><span class="live-dot"></span>Live · ${inCat(liveFits).length} ${inCat(liveFits).length === 1 ? 'fit postat' : 'fit-uri postate'} în ${cat.label}, plus exemple demo</p>` : ''}
         <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" data-fit="${esc(f.id)}" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" loading="lazy" decoding="async">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
           <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span>${f.remote && f.mine ? `<span class="vote" aria-disabled="true">${icon('heart', 15)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${liked(f)}" aria-label="${liked(f) ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 15, liked(f) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button><button class="del share" data-share="${f.id}" aria-label="Distribuie">${icon('send', 13)}</button>` : ''}</div>`).join('') || '<p class="mute">Încă nu e niciun fit aici. Fii primul.</p>'}</div>
@@ -323,7 +323,8 @@ function fitCheck(ctx, focus = null, onClose = null) {
       const f = remote?.find(x => x.id === b.dataset.share) || (focus?.fit.id === b.dataset.share ? focus.fit : null); if (!f) return;
       shareFitSheet({ id: f.id, img: N.media(f.img), user: f.user, handle: f.handle || net.user?.handle, category: catLabel(f.category) });
     });
-    const sh = $('[data-shoot]', body); if (sh) sh.onclick = () => fitCamera(fitCat, post);
+    const sh = $('[data-shoot]', body); if (sh) sh.onclick = () => fitCamera(fitCat, post, { geofence });
+    const sg = $('[data-shoot-gal]', body); if (sg) sg.onclick = () => fitCamera(fitCat, post, { geofence, gallery: true });
   };
 
   // zoom pe un fit: poza crește din card pe tot ecranul, dedesubt inima cu like-urile.
@@ -432,7 +433,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
 
 // camera din aplicație: vizor live, declanșator, apoi confirmare. Din galerie se poate alege o poză după acordul utilizatorului.
 // GPS-ul pornește odată cu camera, ca locația să fie cea din momentul pozei.
-async function fitCamera(category, onPost) {
+async function fitCamera(category, onPost, opts = {}) {
   const cat = FIT_CATS.find(c => c.id === category);
   const o = document.createElement('div'); o.className = 'fitcam';
   o.innerHTML = `<div class="fc-frame"><video playsinline autoplay muted></video><img hidden alt=""></div><canvas hidden></canvas>
@@ -480,10 +481,13 @@ async function fitCamera(category, onPost) {
   galIn.onchange = async () => {
     const file = galIn.files?.[0]; if (!file) return;
     try {
-      const takenAt = await exifDate(file);
+      const { takenAt, lat: exifLat, lon: exifLon } = await exifInfo(file);
       if (takenAt && Date.now() - takenAt > 24 * 3600_000) throw new Error('Poza e mai veche de 24 de ore. Alege una făcută în festival.');
+      // dacă telefonul a păstrat locația în poză, trebuie să fie din perimetrul festivalului
+      const g = opts.geofence?.();
+      if (g && exifLat != null && metersBetween(exifLat, exifLon, g.lat, g.lon) > g.r + 150) throw new Error('Locația din poză e în afara festivalului. Alege o poză făcută aici.');
       const pic = await loadImage(file);
-      shot = { image: crop34(canvas, pic, pic.naturalWidth, pic.naturalHeight, false), takenAt, source: 'gallery' };
+      shot = { image: crop34(canvas, pic, pic.naturalWidth, pic.naturalHeight, false), takenAt, source: 'gallery', ...(exifLat != null ? { exifLat, exifLon } : {}) };
       preview();
     } catch (e) { toast('Poza nu se poate folosi', e.message); }
   };
@@ -497,6 +501,13 @@ async function fitCamera(category, onPost) {
     } catch (e) { toast('Fit-ul nu a fost postat', e.message); b.disabled = false; b.innerHTML = `${icon('send', 18)}Postează în ${cat.label}`; }
     busy = false;
   };
+  if (opts.gallery) {
+    // direct din galerie: fără cameră, selectorul de poze se deschide imediat
+    o.classList.add('fc-galmode'); $('[data-snap]', o).hidden = true; $('[data-flip]', o).hidden = true;
+    $('[data-retake]', o).onclick = () => { shot = null; img.hidden = true; $('[data-snap]', o).parentElement.hidden = false; $('[data-confirm]', o).hidden = true; $('[data-gal]', o).click(); };
+    $('[data-gal]', o).click();
+    return;
+  }
   if (!navigator.mediaDevices?.getUserMedia) { close(); toast('Camera nu e disponibilă', 'Deschide aplicația pe telefon (HTTPS) ca să faci poza.'); return; }
   start();
 }
@@ -517,11 +528,12 @@ function loadImage(file) {
     im.src = url;
   });
 }
-// data la care a fost făcută poza (EXIF DateTimeOriginal din JPEG); null dacă telefonul n-a trimis-o
-async function exifDate(file) {
+// din EXIF (JPEG): data pozei și, dacă telefonul a păstrat-o, locația GPS. Câmpurile lipsă rămân null.
+async function exifInfo(file) {
+  const out = { takenAt: null, lat: null, lon: null };
   try {
     const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
-    if (v.getUint16(0) !== 0xFFD8) return null;
+    if (v.getUint16(0) !== 0xFFD8) return out;
     let p = 2;
     while (p + 4 < v.byteLength) {
       const mk = v.getUint16(p), len = v.getUint16(p + 2);
@@ -529,18 +541,28 @@ async function exifDate(file) {
         const t = p + 10, le = v.getUint16(t) === 0x4949;
         const u16 = o => v.getUint16(t + o, le), u32 = o => v.getUint32(t + o, le);
         const find = (ifd, tag) => { const n = u16(ifd); for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; if (u16(e) === tag) return e; } return null; };
-        const str = e => { let s = ''; for (let i = 0, o = u32(e + 8); i < 19; i++) s += String.fromCharCode(v.getUint8(t + o + i)); return s; };
+        const str = (e, n) => { let s = ''; const o = u32(e + 4) * 1 <= 4 ? e + 8 : u32(e + 8); for (let i = 0; i < n; i++) s += String.fromCharCode(v.getUint8(t + o + i)); return s; };
         const ifd0 = u32(4), sub = find(ifd0, 0x8769);
         const e = (sub && find(u32(sub + 8), 0x9003)) || find(ifd0, 0x0132);
-        const m = e && /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(str(e));
-        return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : null;
+        const m = e && /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(str(e, 19));
+        if (m) out.takenAt = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+        const gps = find(ifd0, 0x8825);
+        if (gps) {
+          const g = u32(gps + 8);
+          const deg = tag => { const x = find(g, tag); if (!x) return null; const o = u32(x + 8); const r = k => u32(o + k * 8) / (u32(o + k * 8 + 4) || 1); return r(0) + r(1) / 60 + r(2) / 3600; };
+          const ref = tag => { const x = find(g, tag); return x ? String.fromCharCode(v.getUint8(t + x + 8)) : ''; };
+          const la = deg(2), lo = deg(4);
+          if (la != null && lo != null && (la || lo)) { out.lat = ref(1) === 'S' ? -la : la; out.lon = ref(3) === 'W' ? -lo : lo; }
+        }
+        return out;
       }
-      if ((mk & 0xFF00) !== 0xFF00 || mk === 0xFFDA) return null;
+      if ((mk & 0xFF00) !== 0xFF00 || mk === 0xFFDA) return out;
       p += 2 + len;
     }
   } catch { }
-  return null;
+  return out;
 }
+const exifDate = async file => (await exifInfo(file)).takenAt;
 // actualizări live când altcineva postează/votează
 function onFits(fn) { let t = 0; return on('net:fits', () => { clearTimeout(t); t = setTimeout(fn, 400); }); }
 
@@ -767,86 +789,164 @@ function tradeDemo(done) {
 }
 
 // ============== AFTER-MOVIE ==============
-function movie() {
-  const media = [];
-  const body = openPage('After-movie', `
-    <p class="mute">Adaugă poze și clipuri din festival. Le montăm pe ritm, cu scenele și orele, într-un video vertical de împărtășit.</p>
-    <div class="btn-row section"><label class="btn small">${icon('camera', 16)}Adaugă din galerie<input type="file" accept="image/*,video/*" multiple hidden data-in></label><button class="btn small ghost" data-make>Generează montajul</button></div>
-    <div class="thumbs" data-th></div>
-    <div class="movie section"><canvas width="720" height="1280"></canvas></div>
-    <div class="btn-row section"><button class="btn small ghost" data-play>${icon('film', 16)}Redă</button><button class="btn small ghost" data-rec>Salvează video</button></div>
-    <p class="note">Fără poze proprii, montajul folosește artiștii la care ai fost. Totul se generează pe telefon; nimic nu se încarcă pe server.</p>`, { onClose: () => cancelAnimationFrame(raf) });
-  const cv = $('canvas', body), g = cv.getContext('2d');
-  let raf = 0, frames = [];
-  $('[data-in]', body).onchange = e => {
-    for (const f of e.target.files) {
-      const url = URL.createObjectURL(f);
-      if (f.type.startsWith('video')) { const v = document.createElement('video'); v.src = url; v.muted = true; v.playsInline = true; v.loop = true; media.push({ v }); $('[data-th]', body).appendChild(v); }
-      else { const im = new Image(); im.src = url; media.push({ im }); $('[data-th]', body).appendChild(im.cloneNode()); }
+// After-movie: video vertical real (MP4/WebM, 720×1280, cu muzică generată pe ritm), făcut pe telefon din pozele și clipurile tale
+const BPM = 124, BEAT = 60 / BPM, CUT = BEAT * 4; // fiecare amintire = o măsură
+function movieMusic(ac, dest, t0, dur) {
+  // beat house simplu: kick pe fiecare timp, clap pe 2 și 4, hi-hat pe contratimp, bas pe optimi (la minor: A F C G)
+  const master = ac.createGain(); master.gain.value = .8; master.connect(dest);
+  const comp = ac.createDynamicsCompressor(); comp.connect(master);
+  const noise = ac.createBuffer(1, ac.sampleRate * .3, ac.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const roots = [55, 43.65, 65.41, 49];
+  const beats = Math.ceil(dur / BEAT);
+  for (let b = 0; b < beats; b++) {
+    const t = t0 + b * BEAT, fade = Math.min(1, (dur - b * BEAT) / 2);
+    // kick
+    const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .12);
+    g.gain.setValueAtTime(.9 * fade, t); g.gain.exponentialRampToValueAtTime(.001, t + .35); o.connect(g).connect(comp); o.start(t); o.stop(t + .36);
+    // hi-hat pe contratimp
+    const h = ac.createBufferSource(), hf = ac.createBiquadFilter(), hg = ac.createGain(); h.buffer = noise; hf.type = 'highpass'; hf.frequency.value = 7000;
+    hg.gain.setValueAtTime(.22 * fade, t + BEAT / 2); hg.gain.exponentialRampToValueAtTime(.001, t + BEAT / 2 + .06); h.connect(hf).connect(hg).connect(comp); h.start(t + BEAT / 2); h.stop(t + BEAT / 2 + .08);
+    // clap pe 2 și 4
+    if (b % 2 === 1) { const c = ac.createBufferSource(), cf = ac.createBiquadFilter(), cg = ac.createGain(); c.buffer = noise; cf.type = 'bandpass'; cf.frequency.value = 1500; cg.gain.setValueAtTime(.35 * fade, t); cg.gain.exponentialRampToValueAtTime(.001, t + .18); c.connect(cf).connect(cg).connect(comp); c.start(t); c.stop(t + .2); }
+    // bas pe optimi
+    const root = roots[Math.floor(b / 4) % 4];
+    for (const off of [0, BEAT / 2]) {
+      const bo = ac.createOscillator(), bf = ac.createBiquadFilter(), bg = ac.createGain(); bo.type = 'sawtooth'; bo.frequency.value = root * (off ? 2 : 1);
+      bf.type = 'lowpass'; bf.frequency.value = 420; bg.gain.setValueAtTime(.0001, t + off); bg.gain.linearRampToValueAtTime(.22 * fade, t + off + .01); bg.gain.exponentialRampToValueAtTime(.001, t + off + BEAT / 2 - .02);
+      bo.connect(bf).connect(bg).connect(comp); bo.start(t + off); bo.stop(t + off + BEAT / 2);
     }
-    toast('Adăugat', `${media.length} amintiri în montaj.`);
+  }
+}
+const DAYS = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă'];
+const capOf = ts => { if (!ts) return ''; const d = new Date(ts); return `${DAYS[d.getDay()]} · ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function movie() {
+  const media = []; // { im | v, at, url }
+  let result = null, busy = false, raf = 0;
+  const body = openPage('After-movie', `
+    <p class="mute">Alege pozele și clipurile din festival. Facem din ele un video vertical, tăiat pe ritmul unei piese, cu brandul ${FESTIVAL.name} și ora fiecărei amintiri. Totul se face pe telefon.</p>
+    <div class="mv-pick section"><label class="btn block">${icon('camera', 18)}Alege poze și clipuri<input type="file" accept="image/*,video/*" multiple hidden data-in></label></div>
+    <div class="mv-thumbs" data-th></div>
+    <div class="movie section" data-stage><canvas width="720" height="1280"></canvas><div class="mv-prog" data-prog hidden><i></i><span>Se creează video-ul…</span></div></div>
+    <div class="section" data-out></div>
+    <button class="btn block section" data-make>${icon('film', 18)}Creează after-movie</button>
+    <p class="note">Fără poze proprii, video-ul folosește artiștii pe care i-ai văzut. Nimic nu se încarcă pe server.</p>`, { onClose: () => { cancelAnimationFrame(raf); media.forEach(m => URL.revokeObjectURL(m.url)); } });
+  const cv = $('canvas', body), g = cv.getContext('2d');
+  const thumbs = () => {
+    $('[data-th]', body).innerHTML = media.map((m, i) => `<div class="mv-th">${m.v ? `<video src="${m.url}" muted playsinline></video><i>${icon('film', 12)}</i>` : `<img src="${m.url}" alt="">`}<button data-rm="${i}" aria-label="Scoate">${icon('x', 12)}</button></div>`).join('');
+    $$('[data-rm]', body).forEach(b => b.onclick = () => { const [m] = media.splice(+b.dataset.rm, 1); URL.revokeObjectURL(m.url); thumbs(); });
+    $('[data-make]', body).innerHTML = `${icon('film', 18)}Creează after-movie${media.length ? ` (${media.length})` : ''}`;
   };
-  async function build() {
-    frames = [];
-    if (media.length) frames = media.map((m, i) => ({ ...m, cap: `${STAGES.map(s => s.name)[i % 5]} · ${fmt(20 * 60 + i * 37)}` }));
-    else {
-      const seen = state.cards.length ? state.cards.map(c => artistById[c.artist]) : ARTISTS.filter(a => a.tier === 'headliner');
-      for (const a of seen.slice(0, 6)) {
-        // poza artistului (o imagine SVG cu <image> extern nu s-ar desena pe canvas)
-        const im = new Image(); im.src = artistPhoto(a.id) || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(portrait(a).replace('<svg ', '<svg width="720" height="720" '));
-        await im.decode().catch(() => { });
-        frames.push({ im, cap: `${a.name} · ${stageById[a.stage].name}` });
+  $('[data-in]', body).onchange = async e => {
+    for (const f of [...e.target.files].slice(0, 24 - media.length)) {
+      const url = URL.createObjectURL(f);
+      if (f.type.startsWith('video')) {
+        const v = document.createElement('video'); v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto';
+        await new Promise(r => { v.onloadeddata = r; v.onerror = r; setTimeout(r, 4000); });
+        media.push({ v, url, at: f.lastModified });
+      } else {
+        const im = new Image(); im.src = url; await im.decode().catch(() => { });
+        media.push({ im, url, at: (await exifInfo(f)).takenAt || f.lastModified });
       }
     }
+    e.target.value = '';
+    media.sort((a, b) => a.at - b.at); thumbs(); preview();
+  };
+  const logo = new Image(); logo.src = '../assets/vyra/vyra.webp';
+  async function scenes() {
+    if (media.length) return media.map(m => ({ ...m, cap: capOf(m.at) }));
+    const seen = state.cards.length ? state.cards.map(c => artistById[c.artist]) : ARTISTS.filter(a => a.tier === 'headliner');
+    const out = [];
+    for (const a of seen.slice(0, 8)) {
+      const im = new Image(); im.src = artistPhoto(a.id) || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(portrait(a).replace('<svg ', '<svg width="720" height="720" '));
+      await im.decode().catch(() => { });
+      out.push({ im, cap: `${a.name} · ${stageById[a.stage].name}` });
+    }
+    return out;
   }
-  const D = 2200, X = 500;
-  function drawAt(t) {
-    const total = frames.length * D + 2 * D;
-    g.fillStyle = '#000'; g.fillRect(0, 0, 720, 1280);
-    if (t < D || t > total - D) { // titlu / final
-      const k = t < D ? t / D : (total - t) / D;
-      const gr = g.createLinearGradient(0, 0, 720, 1280); gr.addColorStop(0, '#1c1c1e'); gr.addColorStop(1, '#000');
-      g.globalAlpha = Math.min(1, k * 2); g.fillStyle = gr; g.fillRect(0, 0, 720, 1280);
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 84px Montserrat, sans-serif';
-      g.fillText(t < D ? FESTIVAL.name : 'Ne vedem', 360, 600); g.font = '700 54px Montserrat, sans-serif'; g.fillText(t < D ? '2027 · amintirile mele' : 'la anul! · FestOS', 360, 690);
+  const INTRO = BEAT * 4, OUTRO = BEAT * 6;
+  const total = n => INTRO + n * CUT + OUTRO;
+  const handle = () => net.user?.handle ? '@' + net.user.handle : state.account?.handle ? '@' + state.account.handle : '';
+  function cover(src, sw, sh, z, dx) { const sc = Math.max(720 / sw, 1280 / sh) * z; g.drawImage(src, 360 - sw * sc / 2 + dx, 640 - sh * sc / 2, sw * sc, sh * sc); }
+  function logoAt(x, y, w, a = 1) { if (!logo.naturalWidth) return; g.globalAlpha = a; g.drawImage(logo, x, y, w, w * logo.naturalHeight / logo.naturalWidth); g.globalAlpha = 1; }
+  function drawAt(list, t) {
+    const T = total(list.length);
+    g.fillStyle = '#05020a'; g.fillRect(0, 0, 720, 1280);
+    const beatK = (t % BEAT) / BEAT; // 0 la fiecare bătaie
+    if (t < INTRO || t > T - OUTRO) {
+      const intro = t < INTRO, k = intro ? t / INTRO : (T - t) / OUTRO;
+      const gr = g.createRadialGradient(360, 520, 40, 360, 640, 900); gr.addColorStop(0, '#3a0c66'); gr.addColorStop(1, '#05020a');
+      g.fillStyle = gr; g.fillRect(0, 0, 720, 1280);
+      const pulse = 1 + (1 - beatK) * .04;
+      const w = 520 * pulse; logoAt(360 - w / 2, 430 - (w * .43) / 2, w, Math.min(1, k * 3));
+      g.globalAlpha = Math.min(1, k * 3); g.fillStyle = '#fff'; g.textAlign = 'center';
+      g.font = '800 46px Montserrat, sans-serif'; g.fillText(intro ? 'After-movie' : 'Ne vedem la anul', 360, 690);
+      g.fillStyle = '#d6ff54'; g.font = '700 32px Montserrat, sans-serif'; g.fillText(intro ? (handle() || FESTIVAL.dates) : `${FESTIVAL.name} ${FESTIVAL.edition} · powered by ${FESTIVAL.poweredBy}`, 360, 744);
       g.globalAlpha = 1; return;
     }
-    const lt = t - D, i = Math.floor(lt / D), p = (lt % D) / D;
-    const draw = (f, alpha, pp) => {
-      if (!f) return;
-      const src = f.v || f.im; const sw = f.v ? f.v.videoWidth : f.im.naturalWidth, sh = f.v ? f.v.videoHeight : f.im.naturalHeight;
-      if (!sw) return;
-      const z = 1.08 + pp * 0.12; const sc = Math.max(720 / sw, 1280 / sh) * z;
-      g.globalAlpha = alpha; g.drawImage(src, 360 - sw * sc / 2 + (pp - .5) * 40, 640 - sh * sc / 2, sw * sc, sh * sc); g.globalAlpha = 1;
+    const lt = t - INTRO, i = Math.min(list.length - 1, Math.floor(lt / CUT)), p = (lt % CUT) / CUT, f = list[i];
+    const src = f.v || f.im, sw = f.v ? f.v.videoWidth : f.im.naturalWidth, sh = f.v ? f.v.videoHeight : f.im.naturalHeight;
+    if (sw) cover(src, sw, sh, 1.04 + p * .1 + (1 - beatK) * .012, (i % 2 ? 1 : -1) * (p - .5) * 50);
+    // flash scurt la fiecare tăietură
+    if (p < .06) { g.fillStyle = `rgba(255,255,255,${(1 - p / .06) * .55})`; g.fillRect(0, 0, 720, 1280); }
+    const grd = g.createLinearGradient(0, 940, 0, 1280); grd.addColorStop(0, 'rgba(5,2,10,0)'); grd.addColorStop(1, 'rgba(5,2,10,.85)');
+    g.fillStyle = grd; g.fillRect(0, 940, 720, 340);
+    logoAt(40, 48, 150, .95);
+    if (f.cap) { g.fillStyle = '#d6ff54'; g.fillRect(48, 1150, 10, 56); g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = '800 44px Montserrat, sans-serif'; g.fillText(f.cap, 74, 1194); }
+    // bara de progres
+    g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(48, 1240, 624, 5); g.fillStyle = '#d6ff54'; g.fillRect(48, 1240, 624 * (lt / (list.length * CUT)), 5);
+  }
+  let previewList = null;
+  async function preview() { previewList = await scenes(); drawAt(previewList, INTRO + CUT * .3); }
+  const pickType = () => ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t));
+  $('[data-make]', body).onclick = async () => {
+    if (busy) return;
+    const type = pickType();
+    if (!cv.captureStream || !type) { toast('Telefonul nu poate crea video aici', 'Actualizează iOS sau deschide aplicația într-un browser recent.'); return; }
+    busy = true; haptic(15);
+    const btn = $('[data-make]', body); btn.disabled = true; $('[data-out]', body).innerHTML = '';
+    const list = await scenes(); const T = total(list.length);
+    await document.fonts?.load('800 44px Montserrat').catch(() => { });
+    const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
+    const dest = ac.createMediaStreamDestination();
+    const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 5_000_000 }); const chunks = [];
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const prog = $('[data-prog]', body); prog.hidden = false;
+    const t0a = ac.currentTime + .15; movieMusic(ac, dest, t0a, T);
+    rec.start(250);
+    const startAt = performance.now() + 150; let lastI = -1;
+    const loop = () => {
+      const t = Math.max(0, (performance.now() - startAt) / 1000);
+      // clipurile pornesc când le vine rândul și se opresc după
+      const i = t < INTRO ? -1 : Math.floor((t - INTRO) / CUT);
+      if (i !== lastI) { list[lastI]?.v?.pause(); const v = list[i]?.v; if (v) { v.currentTime = Math.min(1, (v.duration || 2) / 4); v.play().catch(() => { }); } lastI = i; }
+      drawAt(list, Math.min(t, T));
+      $('i', prog).style.width = `${Math.min(100, t / T * 100)}%`; $('span', prog).textContent = `Se creează video-ul… ${Math.min(100, Math.round(t / T * 100))}%`;
+      if (t < T && body.isConnected) raf = requestAnimationFrame(loop); else finish();
     };
-    draw(frames[i], 1, p);
-    if (lt % D > D - X && frames[i + 1]) draw(frames[i + 1], (lt % D - (D - X)) / X, 0);
-    const grd = g.createLinearGradient(0, 900, 0, 1280); grd.addColorStop(0, 'rgba(7,5,26,0)'); grd.addColorStop(1, 'rgba(7,5,26,.9)');
-    g.fillStyle = grd; g.fillRect(0, 900, 720, 380);
-    g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = '800 46px Montserrat, sans-serif'; g.fillText(frames[i]?.cap || '', 48, 1200);
-    // beat flash
-    const beat = (t / 470) % 1; if (beat < .08) { g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, 720, 1280); }
-  }
-  function playIt(onEnd) {
-    cancelAnimationFrame(raf);
-    frames.forEach(f => f.v?.play());
-    const t0 = performance.now(), total = frames.length * D + 2 * D;
-    const loop = () => { const t = performance.now() - t0; drawAt(Math.min(t, total)); if (t < total) raf = requestAnimationFrame(loop); else { frames.forEach(f => f.v?.pause()); onEnd?.(); } };
+    const finish = () => {
+      list.forEach(f => f.v?.pause());
+      rec.onstop = () => {
+        ac.close(); prog.hidden = true; busy = false; btn.disabled = false;
+        if (!body.isConnected) return;
+        result = new Blob(chunks, { type: type.split(';')[0] });
+        const ext = type.includes('mp4') ? 'mp4' : 'webm', url = URL.createObjectURL(result);
+        $('[data-out]', body).innerHTML = `<video class="mv-result" src="${url}" controls playsinline></video>
+          <div class="btn-row" style="margin-top:12px"><button class="btn" data-share>${icon('share', 18)}Distribuie</button><a class="btn ghost" href="${url}" download="${FESTIVAL.name.toLowerCase()}-aftermovie.${ext}">Salvează</a></div>
+          <p class="mute" style="font-size:12px;margin-top:8px">${Math.round(T)} secunde · ${(result.size / 1048576).toFixed(1)} MB · ${ext.toUpperCase()}</p>`;
+        $('[data-share]', body).onclick = async () => {
+          const file = new File([result], `${FESTIVAL.name.toLowerCase()}-aftermovie.${ext}`, { type: result.type });
+          if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { } }
+          else toast('Folosește „Salvează”', 'Telefonul nu permite share direct pentru video aici.');
+        };
+        haptic([20, 40, 20]); toast('After-movie gata', 'Îl poți reda, salva sau distribui.');
+        $('[data-out]', body).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      rec.stop();
+    };
     raf = requestAnimationFrame(loop);
-  }
-  $('[data-make]', body).onclick = async () => { await build(); playIt(); haptic(15); };
-  $('[data-play]', body).onclick = async () => { if (!frames.length) await build(); playIt(); };
-  $('[data-rec]', body).onclick = async () => {
-    if (!frames.length) await build();
-    if (!cv.captureStream || !window.MediaRecorder) { toast('Browserul nu poate salva video', 'Folosește aplicația iOS sau un browser recent.'); return; }
-    const type = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
-    const rec = new MediaRecorder(cv.captureStream(30), { mimeType: type }); const chunks = [];
-    rec.ondataavailable = e => chunks.push(e.data);
-    rec.onstop = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(chunks, { type })); a.download = `nova-shore-aftermovie.${type.includes('mp4') ? 'mp4' : 'webm'}`; a.click(); toast('After-movie salvat', 'Îl găsești în descărcări.'); };
-    rec.start(); toast('Se înregistrează…', 'Durează cât montajul.');
-    playIt(() => rec.stop());
   };
-  build().then(() => drawAt(D * 1.5));
+  logo.onload = () => preview(); preview();
 }
 
 // ============== CROWDPULSE ==============

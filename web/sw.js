@@ -1,9 +1,9 @@
 // FestOS service worker: tot ce e necesar pentru hartă și aplicație e păstrat local, ca să meargă fără semnal.
-const VERSION = 'festos-v26';
+const VERSION = 'festos-v27';
 const CORE = [
   './site.css', './site.js', './manifest.webmanifest',
   './app/', './app/index.html', './app/app.css',
-  './app/js/app.js', './app/js/data.js', './app/js/store.js', './app/js/art.js', './app/js/ui.js', './app/js/map2d.js', './app/js/map3d.js', './app/js/play.js', './app/js/net.js', './app/js/social.js', './app/js/menu.js', './app/js/nav.js', './app/js/search.js', './app/js/setlists.js', './app/js/hub.js', './app/js/fitart.js', './app/js/fitshare.js',
+  './app/js/app.js', './app/js/data.js', './app/js/store.js', './app/js/art.js', './app/js/ui.js', './app/js/map2d.js', './app/js/map3d.js', './app/js/play.js', './app/js/net.js', './app/js/social.js', './app/js/menu.js', './app/js/nav.js', './app/js/search.js', './app/js/setlists.js', './app/js/hub.js', './app/js/fitart.js', './app/js/fitshare.js', './app/js/badwords.js',
   './vendor/three.bundle.min.js', './vendor/three.site.min.js', './vendor/lenis.min.mjs', './vendor/lenis.css', './vendor/jsqr.js', './vendor/qrcode.js',
   './assets/fonts/montserrat-var.woff', './assets/vyra/vyra.webp', './assets/vyra/main.webp', './assets/vyra/pulse.webp', './assets/vyra/eclipse.webp', './assets/vyra/wave.webp', './assets/vyra/solar.webp', './assets/fonts/inter-latin-var.woff2', './assets/fonts/inter-latin-ext-var.woff2',
   './assets/img/logo-white.png', './assets/img/logo-black.png', './assets/img/os-white.png',

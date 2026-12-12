@@ -3,6 +3,7 @@
 // (sau îți faci unul cu poza ta) → ai brățară cashless cu sold, top-up și istoric.
 // Contul de test (test@festos.app) vine gata înscris la VYRA, cu bilet VIP și sold pe brățară.
 import { FESTIVAL, ARTISTS } from './data.js';
+import { badWord } from './badwords.js';
 import { state, save, emit, on, setClock } from './store.js';
 import * as N from './net.js';
 import { icon, logoUrl, artistPhoto, qrSvg } from './art.js';
@@ -357,6 +358,7 @@ function signup() {
     clearTimeout(checkT);
     if (!h) return setH('', '', 'Prietenii te găsesc după handle. Litere mici, cifre, punct sau _.');
     if (!HANDLE_RE.test(h)) return setH('bad', icon('close', 15), 'Între 3 și 20 de caractere: litere mici, cifre, punct sau _ (nu la început sau la final).');
+    if (badWord(h)) return setH('bad', icon('close', 15), 'Handle-ul ăsta nu e permis. Alege altul, fără cuvinte urâte.');
     setH('wait', '<span class="spin"></span>', 'Verificăm dacă e liber…');
     checkT = setTimeout(async () => {
       let free;
@@ -376,6 +378,8 @@ function signup() {
     err.hidden = true;
     if (name.length < 2) return fail('Scrie-ți numele.');
     if (!HANDLE_RE.test(handle)) return fail('Alege un handle: 3–20 caractere, litere mici, cifre, punct sau _.');
+    if (badWord(handle)) return fail('Handle-ul ăsta nu e permis. Alege altul, fără cuvinte urâte.');
+    if (badWord(name)) return fail('Numele ăsta nu e permis. Alege altul, fără cuvinte urâte.');
     if (!handleOk) return fail(`@${handle} nu e disponibil.`);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('Emailul nu pare corect.');
     if (pw.length < 6) return fail('Parola are nevoie de minim 6 caractere.');
@@ -784,7 +788,7 @@ function editProfile() {
   hIn.oninput = () => {
     const h = hIn.value.trim().toLowerCase().replace(/^@/, ''); hIn.value = h; clearTimeout(t);
     if (h === a.handle) { ok = true; hs.className = 'h-state'; hs.innerHTML = ''; return; }
-    ok = false; if (!HANDLE_RE.test(h)) { hs.className = 'h-state bad'; hs.innerHTML = icon('close', 15); return; }
+    ok = false; if (!HANDLE_RE.test(h) || badWord(h)) { hs.className = 'h-state bad'; hs.innerHTML = icon('close', 15); return; }
     hs.className = 'h-state wait'; hs.innerHTML = '<span class="spin"></span>';
     t = setTimeout(async () => { let free = true; if (N.net.ok) { try { free = (await N.checkHandle(h)).available; } catch { } } ok = free; hs.className = `h-state ${free ? 'ok' : 'bad'}`; hs.innerHTML = icon(free ? 'check' : 'close', 15); }, 350);
   };

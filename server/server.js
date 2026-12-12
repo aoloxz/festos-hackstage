@@ -10,6 +10,7 @@ import { randomBytes, randomInt, timingSafeEqual, scryptSync } from 'node:crypto
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ARTISTS } from '../web/app/js/data.js';
+import { badWord } from '../web/app/js/badwords.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(ROOT, 'web');
@@ -86,6 +87,7 @@ const cleanFests = a => Array.isArray(a) ? [...new Set(a.map(x => clean(x, 20)).
 function claimHandle(u, raw) {
   const h = normHandle(raw);
   if (!HANDLE_RE.test(h)) throw new HttpError(400, 'Handle-ul are 3–20 caractere: litere mici, cifre, punct sau _.');
+  if (badWord(h)) throw new HttpError(400, 'Handle-ul ăsta nu e permis. Alege altul, fără cuvinte urâte.');
   const other = byHandle(h);
   if (other && other.id !== u.id) throw new HttpError(409, `@${h} e deja folosit.`);
   u.handle = h;
@@ -190,6 +192,7 @@ api('GET', '/api/health', () => ({ ok: true, name: 'FestOS', version: VERSION, u
 
 api('POST', '/api/users', async ({ body }) => {
   const name = cleanName(body.name, 24) || 'Raver';
+  if (badWord(name)) throw new HttpError(400, 'Numele ăsta nu e permis. Alege altul, fără cuvinte urâte.');
   const u = { id: id(6), token: id(24), name, color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, squads: [], friends: [], reqIn: [] };
   if (body.handle) claimHandle(u, body.handle);
   if (body.fests) u.fests = cleanFests(body.fests);
@@ -200,7 +203,7 @@ api('POST', '/api/users', async ({ body }) => {
 });
 api('GET', '/api/me', ({ user }) => ({ user: { ...meView(user), token: undefined }, squad: squadView(db.squads[user.squad], user), squads: squadsView(user) }));
 api('PATCH', '/api/me', async ({ user, body }) => {
-  if (body.name !== undefined) { const n = cleanName(body.name, 40); if (n.length < 2) throw new HttpError(400, 'Numele poate avea doar litere, spații, punct, apostrof sau cratimă.'); user.name = n; }
+  if (body.name !== undefined) { const n = cleanName(body.name, 40); if (n.length < 2) throw new HttpError(400, 'Numele poate avea doar litere, spații, punct, apostrof sau cratimă.'); if (badWord(n)) throw new HttpError(400, 'Numele ăsta nu e permis. Alege altul, fără cuvinte urâte.'); user.name = n; }
   if (body.photo !== undefined) { if (body.photo) await savePhoto(user, body.photo); else if (user.photo) { unlink(path.join(MEDIA, path.basename(user.photo))).catch(() => {}); user.photo = null; } }
   if (body.handle !== undefined) claimHandle(user, body.handle);
   if (body.bio !== undefined) user.bio = clean(body.bio, 120);
@@ -320,6 +323,7 @@ async function sendVerify(u) {
 api('POST', '/api/auth/signup', async ({ body }) => {
   const email = clean(body.email, 80).toLowerCase(), name = cleanName(body.name, 40);
   if (name.length < 2) throw new HttpError(400, 'Scrie-ți numele: doar litere, spații, punct, apostrof sau cratimă.');
+  if (badWord(name)) throw new HttpError(400, 'Numele ăsta nu e permis. Alege altul, fără cuvinte urâte.');
   if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Emailul nu pare corect.');
   if (String(body.password || '').length < 6) throw new HttpError(400, 'Parola are nevoie de minim 6 caractere.');
   if (byEmail(email)) throw new HttpError(409, 'Există deja un cont cu emailul ăsta. Intră în cont.');
@@ -390,7 +394,8 @@ const friendTarget = (user, params) => {
 };
 api('GET', '/api/handles/:handle', ({ params }) => {
   const h = normHandle(decodeURIComponent(params.handle));
-  return { handle: h, valid: HANDLE_RE.test(h), available: HANDLE_RE.test(h) && !byHandle(h) };
+  const bad = badWord(h);
+  return { handle: h, valid: HANDLE_RE.test(h) && !bad, bad, available: HANDLE_RE.test(h) && !bad && !byHandle(h) };
 });
 api('GET', '/api/people', ({ user, url }) => {
   const q = normHandle(url.searchParams.get('q')).slice(0, 30);
@@ -444,7 +449,7 @@ function addToSquad(u, s) {
 const reply = u => ({ squad: squadView(db.squads[u.squad], u), squads: squadsView(u) });
 api('POST', '/api/squads', ({ user, body }) => {
   const code = newCode();
-  const s = db.squads[code] = { code, name: cleanGroup(body.name, 30) || `Gașca lui ${user.name.split(' ')[0]}`, owner: user.id, members: [], created: Date.now(), color: pickColor(user) };
+  const s = db.squads[code] = { code, name: (badWord(body.name || '') ? '' : cleanGroup(body.name, 30)) || `Gașca lui ${user.name.split(' ')[0]}`, owner: user.id, members: [], created: Date.now(), color: pickColor(user) };
   try { addToSquad(user, s); } catch (e) { delete db.squads[code]; throw e; }
   persist();
   return reply(user);
@@ -454,6 +459,7 @@ api('POST', '/api/squads/join', ({ user, body }) => {
   const s = db.squads[code];
   if (!s) throw new HttpError(404, 'Nu există un grup cu acest cod.');
   if (s.members.length >= 12 && !s.members.includes(user.id)) throw new HttpError(409, 'Grupul e plin (maxim 12).');
+  if ((s.banned || []).includes(user.id)) throw new HttpError(403, 'Ai fost scos din grupul ăsta. Cere-i creatorului o invitație nouă.');
   const fresh = !s.members.includes(user.id);
   addToSquad(user, s);
   persist();
@@ -474,9 +480,37 @@ api('POST', '/api/squads/active', ({ user, body }) => {
 api('PATCH', '/api/squads/:code', ({ user, params, body }) => {
   const s = db.squads[clean(params.code, 12).toUpperCase()];
   if (!s?.members.includes(user.id)) throw new HttpError(404, 'Nu ești în acest grup.');
-  if (body.name) s.name = cleanGroup(body.name, 30) || s.name;
+  if (body.name) { if (badWord(body.name)) throw new HttpError(400, 'Numele ăsta nu e permis.'); s.name = cleanGroup(body.name, 30) || s.name; }
   if (GROUP_COLORS.includes(body.color)) s.color = body.color;
   persist(); toSquad(s, 'squad', null, user.id); return reply(user);
+});
+// creatorul grupului scoate pe cineva (ex. a intrat cu codul din greșeală); nu mai poate reintra cu același cod
+api('POST', '/api/squads/:code/kick', ({ user, params, body }) => {
+  const s = db.squads[clean(params.code, 12).toUpperCase()];
+  if (!s?.members.includes(user.id)) throw new HttpError(404, 'Nu ești în acest grup.');
+  if (s.owner !== user.id) throw new HttpError(403, 'Doar cine a creat grupul poate scoate membri.');
+  const o = db.users[body.id];
+  if (!o || !s.members.includes(o.id) || o.id === user.id) throw new HttpError(404, 'Persoana nu e în grup.');
+  leaveSquad(o, s.code);
+  s.banned = [...new Set([...(s.banned || []), o.id])];
+  s.kickedAt = { ...(s.kickedAt || {}), [o.id]: Date.now() };
+  persist(); push(o.id, 'kicked', { code: s.code, name: s.name, by: publicUser(user) }); push(o.id, 'squad', null);
+  return reply(user);
+});
+// creatorul poate primi înapoi pe cineva scos din greșeală: după asta intră din nou cu codul
+api('POST', '/api/squads/:code/unban', ({ user, params, body }) => {
+  const s = db.squads[clean(params.code, 12).toUpperCase()];
+  if (!s || s.owner !== user.id) throw new HttpError(403, 'Doar cine a creat grupul poate face asta.');
+  s.banned = (s.banned || []).filter(x => x !== body.id);
+  // scos din greșeală în ultimele 2 minute: revine direct în grup, fără cod nou
+  const o = db.users[body.id], at = s.kickedAt?.[body.id];
+  if (s.kickedAt) delete s.kickedAt[body.id];
+  if (body.restore && o && at && Date.now() - at < 120_000 && !s.members.includes(o.id) && s.members.length < 12) {
+    const prev = o.squad;
+    try { addToSquad(o, s); if (prev && db.squads[prev]) o.squad = prev; toSquad(s, 'squad', null); push(o.id, 'squad', null); } catch { /* are deja numărul maxim de grupuri: intră singur cu codul */ }
+  }
+  persist();
+  return reply(user);
 });
 api('GET', '/api/squad', ({ user }) => reply(user));
 api('GET', '/api/squads', ({ user }) => reply(user));
@@ -842,6 +876,12 @@ function checkFitOrigin(body) {
     if (body.takenAt != null) {
       const taken = Number(body.takenAt);
       if (!Number.isFinite(taken) || Date.now() - taken > 24 * 3600_000 || taken - Date.now() > 60_000) throw new HttpError(422, 'Poza din galerie trebuie să fie făcută în ultimele 24 de ore.');
+    }
+    // locația salvată în poză (EXIF GPS), când telefonul o păstrează: trebuie să fie în perimetrul festivalului
+    if (body.exifLat != null && GEOFENCE) {
+      const el = Number(body.exifLat), eo = Number(body.exifLon);
+      if (!Number.isFinite(el) || !Number.isFinite(eo) || Math.abs(el) > 90 || Math.abs(eo) > 180) throw new HttpError(422, 'Locația din poză nu e validă.');
+      if (metersBetween(el, eo, GEOFENCE.lat, GEOFENCE.lon) > GEOFENCE.r + 150) throw new HttpError(403, 'Locația din poză e în afara festivalului. Alege o poză făcută aici.');
     }
   } else if (body.source === 'camera') {
     const taken = Number(body.takenAt);
