@@ -129,7 +129,33 @@ const POOLS = {
     I('Pălincă de prune', 'De Bihor, dublu distilată', [16, 20], '40 ml', '', 'vegan fg', [0, 0, 0], 50),
     I('Shot de fistic', 'Lichior cremos de fistic', [17, 21], '40 ml', 'lapte nuci', 'fg', [0, 9, 2], 17),
   ],
+  langosi: [
+    I('Langoș cu brânză și smântână', 'Aluat pufos prăjit, brânză telemea, smântână, mărar', [22, 27], '300 g', 'gluten lapte', 'veg', [16, 70, 30]),
+    I('Langoș cu usturoi', 'Ulei cu usturoi, sare de mare, pătrunjel', [17, 21], '250 g', 'gluten', 'vegan', [9, 64, 20]),
+    I('Langoș cu cașcaval și șuncă', 'Cașcaval topit, șuncă afumată, ketchup', [25, 30], '330 g', 'gluten lapte', '', [22, 68, 32]),
+    I('Langoș cu Nutella', 'Cremă de alune, zahăr pudră', [21, 25], '280 g', 'gluten lapte nuci soia', 'veg', [10, 82, 30]),
+  ],
+  gogosi: [
+    I('Gogoși cu zahăr pudră', 'Gogoși calde, zahăr pudră cu vanilie', [14, 17], '4 buc.', 'gluten lapte oua', 'veg', [8, 60, 18]),
+    I('Gogoși cu gem de caise', 'Umplute cu gem de caise de casă', [16, 19], '4 buc.', 'gluten lapte oua', 'veg', [8, 72, 18]),
+    I('Papanași', 'Brânză dulce, smântână și dulceață de afine', [24, 28], '2 buc.', 'gluten lapte oua', 'veg', [18, 70, 26]),
+  ],
+  wok: [
+    I('Pad thai cu pui', 'Tăiței de orez, pui, ou, arahide, lime, sos tamarind', [34, 39], '400 g', 'arahide oua soia peste', '', [32, 74, 20]),
+    I('Noodles cu legume', 'Tăiței de grâu, legume crocante, sos de soia și ghimbir', [28, 33], '380 g', 'gluten soia susan', 'vegan', [14, 78, 14]),
+    I('Orez prăjit cu creveți', 'Orez iasomie, creveți, mazăre, ou, ceapă verde', [36, 41], '380 g', 'crustacee oua soia', '', [24, 70, 16]),
+    I('Curry verde cu tofu', 'Lapte de cocos, tofu, legume, orez', [31, 36], '400 g', 'soia', 'vegan picant fg', [18, 62, 22]),
+    I('Gyoza', 'Colțunași cu legume și sos ponzu', [22, 26], '6 buc.', 'gluten soia susan', 'vegan', [10, 34, 10]),
+  ],
+  coffee: [
+    I('Espresso', 'Boabe de specialitate, prăjite local', [9, 11], '30 ml', '', 'vegan fg', [0, 0, 0]),
+    I('Flat white', 'Espresso dublu, lapte catifelat', [15, 18], '200 ml', 'lapte', 'veg fg', [7, 10, 7]),
+    I('Cappuccino', 'Espresso, lapte spumat, cacao', [14, 17], '250 ml', 'lapte', 'veg fg', [7, 10, 7]),
+    I('Iced latte', 'Espresso, lapte rece, gheață', [16, 19], '350 ml', 'lapte', 'veg fg', [8, 12, 8]),
+    I('Matcha latte', 'Matcha ceremonial, lapte de ovăz', [18, 21], '350 ml', 'gluten', 'vegan', [3, 22, 5]),
+  ],
   mocktails: [
+
     I('Virgin Mojito', 'Lime, mentă, zahăr brun, sifon', [19, 23], '400 ml', '', 'vegan fg', [0, 26, 0]),
     I('Sunset Mocktail', 'Fructul pasiunii, portocale, grenadină, sifon', [20, 24], '400 ml', '', 'vegan fg', [0, 34, 0]),
     I('Ginger Fizz', 'Ghimbir proaspăt, lămâie, miere, apă tonică', [19, 22], '350 ml', '', 'veg fg', [0, 28, 0]),
@@ -148,6 +174,10 @@ const PROFILES = {
   street: { label: 'Street food', hours: '16:00 – 05:00', sections: [['Tacos & wraps', 'tacos', [4, 5]], ['Bowls', 'bowls', [2, 3]], ['Garnituri', 'sides', [2, 3]], ['Băuturi', SOFT, [3, 4], .95, 1]] },
   pizza: { label: 'Pizzerie napoletană', hours: '16:00 – 04:00', sections: [['Pizza napoletană', 'pizza', [5, 6]], ['Focaccia & antipasti', 'focaccia', [3, 4]], ['Desert', 'dessert', [2, 3], .62], ['Băuturi', [...SOFT, ...BEER.slice(0, 2)], [4, 5], .9, 1]] },
   bar: { label: 'Bar', hours: '18:00 – 06:00', sections: [['Cocktailuri', 'cocktails', [5, 7], .95, 1], ['Bere & cidru', BEER, [3, 5], .2, 1], ['Shots', 'shots', [3, 4], .9, 1], ['Fără alcool', [...POOLS.mocktails, ...SOFT], [4, 5], .95, 1]] },
+  langos: { label: 'Langoși & gogoși', hours: '15:00 – 05:00', sections: [['Langoși', 'langosi', [4, 4]], ['Gogoși', 'gogosi', [2, 3], .62], ['Băuturi', SOFT, [3, 4], .95, 1]] },
+  wok: { label: 'Asian street food', hours: '16:00 – 04:00', sections: [['Wok & bowls', [...POOLS.wok, ...POOLS.bowls], [5, 6]], ['Băuturi', SOFT, [3, 4], .95, 1]] },
+  sweets: { label: 'Deserturi', hours: '14:00 – 04:00', sections: [['Înghețată & deserturi', 'dessert', [4, 5], .62], ['Băuturi', [...SOFT, ...POOLS.coffee], [4, 5], .9, 1]] },
+  coffee: { label: 'Cafenea', hours: '08:00 – 04:00', sections: [['Cafea', 'coffee', [4, 5], .5, 1], ['Clătite & dulce', 'dessert', [2, 3], .62], ['Răcoritoare', SOFT, [3, 4], .95, 1]] },
   beach: { label: 'Beach bar', hours: '12:00 – 06:00', sections: [['Cocktailuri tropicale', 'tropical', [5, 6], .95, 1], ['Spritz & vin', 'wine', [2, 3], .9, 1], ['Bere', BEER, [3, 4], .2, 1], ['Gustări', 'beachsnacks', [3, 4]], ['Fără alcool', [...POOLS.mocktails, ...SOFT], [3, 4], .95, 1]] },
 };
 
