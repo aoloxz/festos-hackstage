@@ -117,11 +117,6 @@ export function friends(t = now()) {
 
 // ---------- drumuri pe hartă & rutare (Dijkstra) ----------
 const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-function nearestNode(p) {
-  let best, bd = Infinity;
-  for (const [k, v] of Object.entries(NODES)) { const dd = d(p, v); if (dd < bd) { bd = dd; best = k; } }
-  return best;
-}
 // Zonele de public din fața scenelor: cu cât e mai plin, cu atât aleile din apropiere „costă” mai mult.
 export function crowdZones(t = now()) {
   return STAGES.map(st => {
@@ -142,27 +137,50 @@ function crowdPenalty(a, b, zones) {
 }
 // cât de încet mergi prin mulțime (×1 liber … ×2 prin mijlocul publicului la headliner)
 const slowFactor = pen => 1 + Math.min(1.6, pen) * 0.62;
+// Punctul de pe o alee cel mai apropiat de p (proiecția pe segment). Ruta pornește și ajunge acolo,
+// nu la nodul cel mai apropiat: altfel, după ce treci de o intersecție, ruta te-ar trimite înapoi la ea („Întoarce-te”).
+function snapToEdge(p) {
+  let best = null;
+  for (const [a, b] of EDGES) {
+    const A = NODES[a], B = NODES[b], dx = B[0] - A[0], dy = B[1] - A[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / l2));
+    const q = [A[0] + t * dx, A[1] + t * dy], dd = d(p, q);
+    if (!best || dd < best.dd) best = { a, b, q, dd };
+  }
+  return best;
+}
 /** Ruta pe alei (Dijkstra). Implicit ocolește mulțimea din fața scenelor pline (ca Waze cu traficul).
  *  Întoarce punctele, metrii reali, minutele (mersul prin mulțime e mai lent) și scena cea mai aglomerată de pe traseu. */
 export function route(from, to, { avoidCrowd = true, t = now() } = {}) {
-  const s = nearestNode(from), e = nearestNode(to);
   const zones = crowdZones(t);
-  const dist = {}, prev = {}, q = new Set(Object.keys(NODES));
+  const sA = snapToEdge(from), sB = snapToEdge(to);
+  // ultimii metri: ai ieșit de pe alee spre destinație -> mergi direct, nu înapoi pe alee
+  if (d(from, to) <= sB.dd + 25) {
+    const meters = Math.round(d(from, to) * 0.9);
+    return { pts: [from, to], nodes: [], meters, minutes: Math.max(1, Math.round(meters / 55)), crowdedAt: null };
+  }
+  // două noduri temporare: $s pe aleea ta, $e pe aleea destinației, legate de capetele aleilor lor
+  const P = { ...NODES, $s: sA.q, $e: sB.q };
+  const E = [...EDGES, ['$s', sA.a], ['$s', sA.b], ['$e', sB.a], ['$e', sB.b]];
+  if ((sA.a === sB.a && sA.b === sB.b) || (sA.a === sB.b && sA.b === sB.a)) E.push(['$s', '$e']); // aceeași alee: direct
+  const cost = ([a, b]) => d(P[a], P[b]) * (avoidCrowd ? slowFactor(crowdPenalty(P[a], P[b], zones)) : 1);
+  const dist = {}, prev = {}, q = new Set(Object.keys(P));
   for (const k of q) dist[k] = Infinity;
-  dist[s] = 0;
+  dist.$s = 0;
   while (q.size) {
     let u = null; for (const k of q) if (u === null || dist[k] < dist[u]) u = k;
-    q.delete(u); if (u === e) break;
-    for (const [a, b] of EDGES) {
-      const v = a === u ? b : b === u ? a : null;
+    if (dist[u] === Infinity) break;
+    q.delete(u); if (u === '$e') break;
+    for (const e of E) {
+      const v = e[0] === u ? e[1] : e[1] === u ? e[0] : null;
       if (!v || !q.has(v)) continue;
-      const len = d(NODES[u], NODES[v]);
-      const alt = dist[u] + len * (avoidCrowd ? slowFactor(crowdPenalty(NODES[u], NODES[v], zones)) : 1);
+      const alt = dist[u] + cost(e);
       if (alt < dist[v]) { dist[v] = alt; prev[v] = u; }
     }
   }
-  const path = [e]; let c = e; while (prev[c]) { c = prev[c]; path.unshift(c); }
-  const pts = [from, ...path.map(k => NODES[k]), to];
+  const path = ['$e']; let c = '$e'; while (prev[c]) { c = prev[c]; path.unshift(c); }
+  const raw = [from, ...path.map(k => P[k]), to];
+  const pts = raw.filter((p, i) => i === 0 || d(p, raw[i - 1]) > 0.5); // fără puncte duble
   let len = 0, slow = 0, worst = null, wk = 0;
   for (let i = 1; i < pts.length; i++) {
     const l = d(pts[i - 1], pts[i]), pen = crowdPenalty(pts[i - 1], pts[i], zones);
@@ -171,7 +189,7 @@ export function route(from, to, { avoidCrowd = true, t = now() } = {}) {
   }
   // 1 unitate de hartă ≈ 0.9 m; mers prin mulțime ~55 m/min
   const meters = Math.round(len * 0.9);
-  return { pts, nodes: path, meters, minutes: Math.max(1, Math.round((len + slow) * 0.9 / 55)), crowdedAt: wk > 0.45 ? worst : null };
+  return { pts, nodes: path.filter(k => k[0] !== '$'), meters, minutes: Math.max(1, Math.round((len + slow) * 0.9 / 55)), crowdedAt: wk > 0.45 ? worst : null };
 }
 
 // cel mai apropiat punct de întâlnire față de centrul de greutate al grupului (cu penalizare de aglomerație)

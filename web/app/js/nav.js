@@ -57,6 +57,8 @@ export function maneuvers(pts, dest) {
     while (d > 180) d -= 360; while (d < -180) d += 360;
     const ad = Math.abs(d);
     if (ad < 24) continue;
+    // ultimii metri de pe alee spre destinație nu sunt o manevră (altfel apare „Întoarce-te” lângă sosire)
+    if (i === pts.length - 2 && dist(pts[i], pts[i + 1]) < 40) continue;
     const side = d > 0 ? 'right' : 'left'; // pe ecran y crește în jos: unghi pozitiv = sensul acelor de ceas = dreapta
     const lm = LANDMARKS.filter(l => dist([l.x, l.y], pts[i]) < 58 && dist([l.x, l.y], dest) > 40).sort((a, b) => dist([a.x, a.y], pts[i]) - dist([b.x, b.y], pts[i]))[0];
     res.push({ type: ad > 150 ? 'uturn' : ad < 60 ? `slight-${side}` : side, at: acc, pt: pts[i], lm: lm?.name });
