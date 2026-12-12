@@ -349,10 +349,10 @@ function movie() {
   const D = 2200, X = 500;
   function drawAt(t) {
     const total = frames.length * D + 2 * D;
-    g.fillStyle = '#07051A'; g.fillRect(0, 0, 720, 1280);
+    g.fillStyle = '#000'; g.fillRect(0, 0, 720, 1280);
     if (t < D || t > total - D) { // titlu / final
       const k = t < D ? t / D : (total - t) / D;
-      const gr = g.createLinearGradient(0, 0, 720, 1280); gr.addColorStop(0, '#5B21F5'); gr.addColorStop(1, '#E22BD0');
+      const gr = g.createLinearGradient(0, 0, 720, 1280); gr.addColorStop(0, '#1c1c1e'); gr.addColorStop(1, '#000');
       g.globalAlpha = Math.min(1, k * 2); g.fillStyle = gr; g.fillRect(0, 0, 720, 1280);
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 84px Montserrat, sans-serif';
       g.fillText(t < D ? 'Nova Shore' : 'Ne vedem', 360, 600); g.font = '700 54px Montserrat, sans-serif'; g.fillText(t < D ? '2027 · amintirile mele' : 'la anul! · FestOS', 360, 690);
@@ -372,7 +372,7 @@ function movie() {
     g.fillStyle = grd; g.fillRect(0, 900, 720, 380);
     g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = '800 46px Montserrat, sans-serif'; g.fillText(frames[i]?.cap || '', 48, 1200);
     // beat flash
-    const beat = (t / 470) % 1; if (beat < .08) { g.fillStyle = 'rgba(226,43,208,.12)'; g.fillRect(0, 0, 720, 1280); }
+    const beat = (t / 470) % 1; if (beat < .08) { g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, 0, 720, 1280); }
   }
   function playIt(onEnd) {
     cancelAnimationFrame(raf);
@@ -416,7 +416,7 @@ function crowdPulse() {
     <div class="section card"><h3 style="margin-bottom:12px">Aglomerare pe scene și ore</h3>
       <div class="hm"><span></span>${hours.map(h => `<span style="text-align:center">${h % 24}</span>`).join('')}
       ${STAGES.map(s => `<span>${s.name}</span>${hours.map(h => { const c = crowd(s.id, h * 60 + 30); return `<i title="${s.name} ${h % 24}:30 · ${Math.round(c * 100)}%" style="background:color-mix(in srgb, ${s.color} ${Math.round(c * 100)}%, #1a1444)"></i>`; }).join('')}`).join('')}</div></div>
-    <div class="section card" style="border-color:rgba(226,43,208,.45)"><h3>Recomandare pentru 2028</h3>
+    <div class="section card" style="border-color:rgba(255,255,255,.3)"><h3>Recomandare pentru 2028</h3>
       <p style="margin-top:8px">Publicul stă cel mai mult la <b>${top}</b>. Un headliner ${top} anunțat primul ar aduce, estimat, <b>+${(18 + genres.length).toFixed(0)}%</b> bilete early-bird în prima săptămână.</p>
       <p class="mute" style="font-size:13px;margin-top:8px">Fanii de drum & bass vin din ${['UK', 'Belgia', 'Ungaria'].join(', ')}: anunță Tidewalker pe piețele externe ca să atragi turiști.</p></div>
     <div class="section card"><h3 style="margin-bottom:10px">Simulează un anunț</h3>

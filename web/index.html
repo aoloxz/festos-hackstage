@@ -3,122 +3,162 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>FestOS · sistemul de operare al festivalului</title>
-  <meta name="description" content="FestOS: hartă live care merge offline, cozi în timp real, siguranță, prieteni fără semnal și jocuri pentru festivaluri.">
-  <meta name="theme-color" content="#07051A">
+  <title>FestOS · Festivalul, în buzunar</title>
+  <meta name="description" content="FestOS: hartă 3D care merge fără semnal, cozi live, prietenii pe hartă, SOS în două secunde și jocuri. Aplicația de festival, reinventată.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="FestOS · Festivalul, în buzunar">
+  <meta property="og:description" content="Hartă offline, cozi live, prieteni pe hartă, SOS. O singură aplicație pentru tot festivalul.">
+  <meta property="og:image" content="assets/screens/home.jpg">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/img/favicon.png">
   <link rel="apple-touch-icon" href="assets/img/icon-180.png">
-  <link rel="preload" href="assets/fonts/montserrat-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="vendor/three.site.min.js">
+  <link rel="stylesheet" href="vendor/lenis.css">
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
-  <header class="nav">
-    <a href="#" class="nav-logo" aria-label="FestOS acasă"><img src="assets/img/logo-dark.png" alt="FestOS"></a>
+  <a class="skip" href="#main">Sari la conținut</a>
+  <header class="nav" data-nav>
+    <a href="#" class="nav-logo" aria-label="FestOS, începutul paginii"><img src="assets/img/logo-white.png" alt="FestOS" width="112" height="27"></a>
     <nav class="nav-links" aria-label="Secțiuni">
-      <a href="#functii">Funcții</a>
+      <a href="#aplicatia">Aplicația</a>
+      <a href="#grup">Grupul tău</a>
+      <a href="#siguranta">Siguranță</a>
       <a href="#organizatori">Organizatori</a>
-      <a href="#offline">Offline</a>
-      <a href="#instalare">Instalare</a>
     </nav>
-    <a class="btn" href="app/">Deschide aplicația</a>
+    <a class="btn sm" href="app/">Deschide aplicația</a>
   </header>
 
-  <main>
-    <section class="hero">
-      <div class="beams" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="hero-copy">
-        <h1>Sistemul de operare al festivalului tău.</h1>
-        <p class="lead">FestOS pune harta, cozile, siguranța și prietenii tăi într-o singură aplicație. Merge și când rețeaua cade în fața scenei principale.</p>
-        <div class="cta">
-          <a class="btn big" href="app/">Încearcă demo-ul</a>
-          <a class="btn big ghost" href="#instalare">Instalează pe iPhone</a>
+  <main id="main">
+    <!-- ============ Povestea: telefonul 3D trece prin aplicație pe măsură ce derulezi ============ -->
+    <section class="story" data-story aria-label="Prezentarea aplicației">
+      <div class="story-pin">
+        <div class="glow" aria-hidden="true"></div>
+        <canvas class="phone3d" data-phone aria-hidden="true"></canvas>
+        <div class="phone-fallback" data-fallback aria-hidden="true"><img src="assets/screens/home.jpg" alt=""></div>
+
+        <div class="hero-copy" data-hero>
+          <p class="kicker"><span class="dot"></span>Nova Shore 2027 · demo live</p>
+          <h1 class="hero-title"><span class="line">Festivalul,</span> <span class="line">în buzunar.</span></h1>
+          <p class="hero-sub">Hartă care merge fără semnal, cozi live, prietenii tăi pe hartă și SOS în două secunde. O singură aplicație.</p>
+          <div class="ctas">
+            <a class="btn" href="app/">Încearcă aplicația</a>
+            <a class="btn ghost" href="#grup">Testează cu prietenii</a>
+          </div>
         </div>
-        <p class="small">Demo pentru Hackstage, secțiunea Live &amp; Festivals. Festivalul Nova Shore și artiștii sunt fictivi.</p>
-      </div>
-      <div class="phone" aria-label="Aplicația FestOS, live">
-        <div class="phone-notch"></div>
-        <iframe src="app/?embed#map" title="Demo live FestOS: harta" loading="eager"></iframe>
+
+        <ol class="chapters" aria-label="Ce face aplicația">
+          <li data-ch="0" data-side="left"><span class="ch-label">Harta</span><h2>Te orientezi și fără semnal.</h2><p>Harta 2D și 3D e salvată pe telefon de la prima deschidere. Scene, apă, toalete, punct medical și drumul cel mai scurt, fără internet.</p></li>
+          <li data-ch="1" data-side="right"><span class="ch-label">Festival Waze</span><h2>Vezi coada înainte să ajungi.</h2><p>Estimăm coada la porți, bar și mâncare, iar raportările participanților o corectează în timp real. Mergi unde e liber.</p></li>
+          <li data-ch="2" data-side="left"><span class="ch-label">Grupul tău</span><h2>Prietenii tăi, pe hartă. Live.</h2><p>Creezi un grup, trimiți linkul, vă vedeți unii pe alții cât e pornit buddy mode. Fără semnal, iPhone-urile vorbesc direct prin Bluetooth.</p></li>
+          <li data-ch="3" data-side="right"><span class="ch-label">Siguranță</span><h2>Ajutor în două secunde.</h2><p>Ții apăsat SOS: grupul și dispeceratul festivalului primesc locația ta. La caniculă, aplicația îți arată cea mai apropiată apă gratuită.</p></li>
+          <li data-ch="4" data-side="left"><span class="ch-label">Joacă</span><h2>Festivalul devine joc.</h2><p>Liga Line-up, quiz, Fit Check cu voturi, vânătoare de comori și cartonașe de artist pe care le primești doar dacă ai fost la set.</p></li>
+        </ol>
+        <p class="end-line" data-end>Un singur telefon. <span>Tot festivalul.</span></p>
+        <div class="story-progress" aria-hidden="true"><i data-progress></i></div>
       </div>
     </section>
 
-    <section class="ticker" aria-label="Acum pe scene"><div class="ticker-track" data-ticker></div></section>
+    <!-- ============ Mesajul ============ -->
+    <section class="manifesto" id="aplicatia">
+      <p class="eyebrow-line">De ce FestOS</p>
+      <p class="manifesto-text" data-words>La un festival, semnalul cade primul. Apoi te pierzi de prieteni, stai patruzeci de minute la apă și ratezi headlinerul. FestOS rezolvă toate astea într-o singură aplicație, chiar și când rețeaua nu mai face față.</p>
+    </section>
 
-    <section id="functii" class="features">
-      <div class="feature lead-feature">
-        <div class="f-copy">
-          <h2>Festival Waze</h2>
-          <p>Cozile la intrări, baruri, mâncare și toalete, estimate live din fluxul de oameni și corectate de rapoartele publicului. Aplicația te trimite pe aleea mai liberă și îți arată totalul real: drum plus coadă.</p>
+    <section class="stats" aria-label="Pe scurt">
+      <div><b data-count="100000" data-format="k">100.000</b><span>de oameni pe aceeași hartă</span></div>
+      <div><b>0</b><span>bare de semnal necesare pentru hartă</span></div>
+      <div><b data-count="2">2</b><span>secunde ca să trimiți un SOS</span></div>
+      <div><b data-count="12">12</b><span>prieteni într-un grup live</span></div>
+    </section>
+
+    <!-- ============ Funcții (secțiune albă) ============ -->
+    <section class="light" id="functii">
+      <div class="wrap">
+        <h2 class="sec-title reveal">Tot festivalul, într-o aplicație.</h2>
+        <p class="sec-lead reveal">Fiecare funcție rezolvă o problemă reală din fața scenei. Nimic în plus.</p>
+        <div class="bento">
+          <article class="b big reveal">
+            <div class="b-copy"><span class="b-ic" data-ic="map"></span><h3>Hartă 2D și 3D, offline</h3><p>Scenele cu artistul live, drumuri pe alei, straturi pentru apă, mâncare și aglomerație.</p></div>
+            <div class="b-shot"><img src="assets/screens/map.jpg" alt="Harta festivalului în aplicație" loading="lazy"></div>
+          </article>
+          <article class="b reveal"><span class="b-ic" data-ic="clock"></span><h3>Cozi live</h3><p>Estimare pentru porți, bar, mâncare și toalete, corectată de oameni.</p><div class="queue-demo" data-queues></div></article>
+          <article class="b reveal"><span class="b-ic" data-ic="trophy"></span><h3>Liga Line-up</h3><p>Îți alegi primul 11 de artiști și strângi puncte după publicul lor.</p></article>
+          <article class="b reveal"><span class="b-ic" data-ic="camera"></span><h3>Fit Check</h3><p>Postezi ținuta, ceilalți votează. Top 3 câștigă premii.</p></article>
+          <article class="b reveal"><span class="b-ic" data-ic="gift"></span><h3>Vânătoarea de comori</h3><p>Ghicitori care te duc la merch ascuns pe hartă.</p></article>
+          <article class="b wide reveal">
+            <div class="b-copy"><span class="b-ic" data-ic="layers"></span><h3>Cartonașe de artist</h3><p>Le primești doar dacă ai fost la set. Tot setul înseamnă rar, după ora 2 legendar. Le schimbi cu prietenii.</p></div>
+            <div class="b-shot small"><img src="assets/screens/cards.jpg" alt="Colecția de cartonașe" loading="lazy"></div>
+          </article>
+          <article class="b reveal"><span class="b-ic" data-ic="film"></span><h3>After-movie</h3><p>Adaugi poze și clipuri, iar la final primești montajul tău.</p></article>
         </div>
-        <div class="f-visual queue-vis" data-queues></div>
-      </div>
-
-      <div class="grid">
-        <article class="feature">
-          <h3>Harta care nu se încarcă, ci există</h3>
-          <p>Vectorială, salvată pe telefon. Scenele au logo, artistul live, aglomerarea și ruta în două atingeri. Plus o vedere 3D ușoară, fără descărcări grele.</p>
-        </article>
-        <article class="feature">
-          <h3>Siguranță din datele brățării</h3>
-          <p>E 34°C și n-ai mai cumpărat apă de 4 ore? Primești notificare cu cel mai apropiat punct de apă gratuită. SOS cu o apăsare lungă, direct la echipa medicală.</p>
-        </article>
-        <article class="feature">
-          <h3>Squad fără semnal</h3>
-          <p>Buddy mode cu acordul fiecăruia. Telefoanele își trimit pozițiile direct, prin Bluetooth și Wi-Fi, iar FestOS calculează cel mai bun punct de întâlnire pentru tot grupul.</p>
-        </article>
-        <article class="feature">
-          <h3>Liga Line-up</h3>
-          <p>Primul 11 de artiști, căpitan cu puncte duble, predicții pe seară. Puncte după publicul real de la fiecare set, premii pentru top 3.</p>
-        </article>
-        <article class="feature">
-          <h3>Fit Check, quiz și comori</h3>
-          <p>Votează ținute, răspunde la quiz despre artiști, rezolvă ghicitori care te trimit prin festival după merch ascuns.</p>
-        </article>
-        <article class="feature">
-          <h3>Cartonașe și after-movie</h3>
-          <p>Cartonașul artistului îl primești doar dacă ai fost la set: rar pentru setul întreg, legendar după ora 2. La final, un montaj video din pozele tale.</p>
-        </article>
       </div>
     </section>
 
-    <section id="organizatori" class="org">
-      <div class="org-copy">
-        <h2>CrowdPulse, pentru cei care fac line-up-ul</h2>
-        <p>Prezența anonimă la scene arată ce gen muzical ține publicul în fața scenei și de unde vine. Festivalul anunță artiștii potriviți mai devreme, vinde bilete din primul anunț și țintește publicul din afara țării.</p>
-        <ul class="checks">
-          <li>Afinitate pe gen și pe oră, pentru fiecare scenă</li>
-          <li>Simulare de impact pentru anunțul unui headliner</li>
-          <li>Doar date agregate, doar de la cine a acceptat</li>
-        </ul>
+    <!-- ============ Grup live ============ -->
+    <section class="group" id="grup">
+      <div class="wrap two">
+        <div class="group-copy">
+          <h2 class="sec-title reveal">Testează-l cu prietenii. Acum.</h2>
+          <p class="sec-lead reveal">Grupurile sunt reale, nu simulate. Merge din browser pe orice telefon și din aplicația de iPhone, iar toți se văd pe aceeași hartă.</p>
+          <ol class="steps">
+            <li class="reveal"><b>Creezi un grup</b><span>Din Squad, cu un nume. Fără cont sau email.</span></li>
+            <li class="reveal"><b>Trimiți linkul</b><span>Sau codul de 6 caractere. Prietenii intră dintr-o atingere.</span></li>
+            <li class="reveal"><b>Porniți buddy mode</b><span>Vă vedeți live, trimiteți „Unde ești?”, alegeți un punct de întâlnire.</span></li>
+          </ol>
+          <a class="btn reveal" href="app/#squad">Creează un grup</a>
+        </div>
+        <div class="group-shot reveal">
+          <div class="device"><img src="assets/screens/squad.jpg" alt="Ecranul Squad cu prietenii din grup" loading="lazy"></div>
+          <div class="float-note n1"><span class="live-dot"></span>Radu: „Unde ești?”</div>
+          <div class="float-note n2">Ne vedem la Roata mare · 4 min</div>
+        </div>
       </div>
-      <div class="org-card" data-pulse></div>
     </section>
 
-    <section id="offline" class="offline">
-      <h2>Gândit pentru zero bare de semnal</h2>
-      <div class="offline-grid">
-        <div><h3>Totul e pe telefon</h3><p>Harta, programul și jocurile sunt salvate local de la prima deschidere. Fără semnal, aplicația merge la fel.</p></div>
-        <div><h3>Telefon la telefon</h3><p>În aplicația iOS, pozițiile prietenilor și schimbul de cartonașe circulă direct între telefoane, prin MultipeerConnectivity (Bluetooth și Wi-Fi peer-to-peer).</p></div>
-        <div><h3>Permisiuni explicite</h3><p>Localizare, notificări, cameră, Bluetooth: fiecare cerută separat, cu motivul spus clar. Le poți retrage oricând din aplicație.</p></div>
+    <!-- ============ Siguranță & legal ============ -->
+    <section class="safety" id="siguranta">
+      <div class="wrap">
+        <h2 class="sec-title reveal">Legal din prima zi.</h2>
+        <p class="sec-lead reveal">Fiecare permisiune e cerută separat, cu motivul spus clar. Le retragi oricând.</p>
+        <div class="grid4">
+          <div class="reveal"><span class="b-ic" data-ic="shield"></span><h3>Locația ta, doar cu acord</h3><p>Pleacă doar la grupul tău, doar cât e pornit buddy mode, și nu se salvează pe server.</p></div>
+          <div class="reveal"><span class="b-ic" data-ic="user"></span><h3>Fără cont</h3><p>Doar un nume ales de tine. Fără email, telefon sau parolă.</p></div>
+          <div class="reveal"><span class="b-ic" data-ic="trash"></span><h3>Ștergi tot, oricând</h3><p>Profilul, fit-urile și scorurile dispar dintr-o atingere.</p></div>
+          <div class="reveal"><span class="b-ic" data-ic="pulse"></span><h3>CrowdPulse anonim</h3><p>Prezența la scene e agregată, fără nume, și ajută la line-up-ul de anul viitor.</p></div>
+        </div>
       </div>
     </section>
 
-    <section id="instalare" class="install">
-      <h2>Instalează-l pe iPhone în 20 de secunde</h2>
-      <ol>
-        <li>Deschide această pagină în Safari pe iPhone.</li>
-        <li>Apasă butonul de partajare, apoi „Adaugă pe ecranul principal”.</li>
-        <li>Deschide FestOS de pe ecranul principal. De acum merge și offline, cu notificări.</li>
-        <li>În Squad, creează un grup și trimite linkul prietenilor. Vă vedeți pe hartă live, din telefoanele voastre.</li>
-      </ol>
-      <a class="btn big" href="app/#squad">Deschide aplicația</a>
+    <!-- ============ Organizatori ============ -->
+    <section class="org light" id="organizatori">
+      <div class="wrap two">
+        <div>
+          <h2 class="sec-title reveal">Pentru organizatori: festivalul, în timp real.</h2>
+          <p class="sec-lead reveal">CrowdPulse arată ce gen muzical umple fiecare scenă, oră cu oră. Dispeceratul primește alertele SOS pe hartă, live.</p>
+          <div class="pulse-card reveal" data-pulse></div>
+        </div>
+        <div class="org-shot reveal"><div class="device"><img src="assets/screens/crowd.jpg" alt="Harta cu stratul CrowdPulse" loading="lazy"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ Final ============ -->
+    <section class="final" id="instalare">
+      <div class="wrap center">
+        <img class="final-mark" src="assets/img/os-white.png" alt="" width="120" height="69">
+        <h2 class="sec-title big reveal">Încearcă FestOS acum.</h2>
+        <p class="sec-lead reveal">Pe iPhone: deschide pagina în Safari, apasă Partajează, apoi „Adaugă pe ecranul principal”. De acum merge și offline.</p>
+        <div class="ctas reveal"><a class="btn" href="app/">Deschide aplicația</a><a class="btn ghost" href="app/#squad">Creează un grup</a></div>
+      </div>
     </section>
   </main>
 
   <footer class="foot">
-    <img src="assets/img/logo-dark.png" alt="FestOS" height="20">
-    <p>Proiect Hackstage 2026 · Live &amp; Festivals. Festival și artiști fictivi; grupurile, SOS-ul și clasamentele sunt live.</p>
+    <img src="assets/img/logo-white.png" alt="FestOS" height="18">
+    <p>Proiect Hackstage 2026 · Live &amp; Festivals. Festivalul Nova Shore și artiștii sunt fictivi; grupurile, SOS-ul și clasamentele sunt live.</p>
   </footer>
+
   <script type="module" src="site.js"></script>
 </body>
 </html>

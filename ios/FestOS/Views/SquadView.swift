@@ -46,7 +46,7 @@ struct SquadView: View {
                 Spacer()
                 Toggle("", isOn: Binding(get: { store.saved.buddy }, set: { on in
                     if on { askBuddy = true } else { store.saved.buddy = false; store.stopSquad() }
-                })).labelsHidden().tint(Theme.violet)
+                })).labelsHidden().tint(Theme.ok)
             }
             if store.saved.buddy {
                 if store.peers.connected.isEmpty == false {
@@ -68,7 +68,7 @@ struct SquadView: View {
                         }
                     }.buttonStyle(.plain)
                 }
-                Toggle("Arată prieteni demo", isOn: Binding(get: { store.saved.demoFriends }, set: { store.saved.demoFriends = $0 })).font(.system(size: 13)).tint(Theme.violet)
+                Toggle("Arată prieteni demo", isOn: Binding(get: { store.saved.demoFriends }, set: { store.saved.demoFriends = $0 })).font(.system(size: 13)).tint(Theme.ok)
                 Button {
                     let (m, worst) = store.bestMeetingPoint()
                     nav.go(to: m.point, color: Color(hex: "#FDE047"))

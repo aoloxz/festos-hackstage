@@ -68,7 +68,7 @@ struct RootView: View {
                     .background {
                         if nav.tab == t {
                             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(LinearGradient(colors: [Color(hex: "#5B21F5").opacity(0.6), Theme.magenta.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .fill(.white.opacity(0.14))
                                 .matchedGeometryEffect(id: "tab", in: ns)
                         }
                     }

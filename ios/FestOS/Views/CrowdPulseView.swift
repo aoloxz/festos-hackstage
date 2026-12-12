@@ -28,7 +28,7 @@ struct CrowdPulseView: View {
                     Text("Afinitate pe gen muzical (azi)").font(Theme.display(16))
                     Chart(g, id: \.0) { item in
                         BarMark(x: .value("Pondere", item.1 * 100), y: .value("Gen", item.0))
-                            .foregroundStyle(Theme.grad).cornerRadius(5)
+                            .foregroundStyle(.white.opacity(0.9)).cornerRadius(5)
                             .annotation(position: .trailing) { Text("\(Int(item.1 * 100))%").font(Theme.display(11)).foregroundStyle(.white) }
                     }
                     .chartXAxis(.hidden)

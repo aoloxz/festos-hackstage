@@ -71,6 +71,20 @@ Pentru test cu prieteni: cu semnal, setează serverul FestOS și intrați în ac
 
 `web/app/js/data.js` e sursa unică. După modificări: `node tools/gen-swift-data.mjs` regenerează `ios/FestOS/Model/FestData.swift`.
 
+## Design (v3)
+
+Stil monocrom, alb pe negru, inspirat de Apple/OpenAI: font SF Pro pe Apple, Inter în rest; iconuri liniare Lucide; un singur accent roșu pentru „live” și SOS.
+Site-ul de prezentare are un iPhone 3D (GLB) fixat pe scroll: ecranul arată capturi reale din PWA (`web/assets/screens/`), schimbate pe capitole. Scroll fin cu Lenis.
+Capturile se refac din aplicație în modul `?embed` (1170×2532).
+
+## Credite
+
+- [Lucide](https://lucide.dev) iconuri, licență ISC.
+- [Lenis](https://github.com/darkroomengineering/lenis) smooth scroll, MIT.
+- [Inter](https://rsms.me/inter/) font, SIL Open Font License.
+- [three.js](https://threejs.org) MIT (bundle-uri în `web/vendor/`, construite cu `tools/`).
+- Modelul 3D de iPhone (`web/assets/models/iphone18.glb`) a fost furnizat de echipă; verificați licența modelului înainte de folosire publică.
+
 ## Next steps
 
 - Model 3D Blender (glTF/Draco, lumini coapte în textură) încărcat opțional peste scena procedurală.
