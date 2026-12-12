@@ -4,7 +4,9 @@ import {
   state, save, on, emit, now, fmt, playing, upNext, setProgress, crowd, people, queue, queueLevel, reportQueue,
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
-import { portrait, stageLogo, icon, GAMES, logoUrl } from './art.js';
+import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
+import { liveShow } from './show.js';
+import { initHub, openHub, hubOpen, openWallet, openTicket, openTopUp, festAccount } from './hub.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
 import { openMenu, hasMenu, openOrder, activeOrders, orderStatus, tickOrders, initOrders } from './menu.js';
@@ -44,14 +46,14 @@ export function go(tab) {
   placeIndicator();
   haptic(6);
   if (tab === 'map') { ensureMap(); mapView === '3d' ? map3d?.start() : null; } else map3d?.stop();
-  if (tab === 'home') renderHome();
+  if (tab === 'home') renderHome(); else heroRun(false);
   if (tab === 'squad') renderSquad();
   if (tab === 'lineup') renderLineup();
   if (tab === 'play') renderPlay();
   history.replaceState(null, '', `#${tab}`);
 }
 
-const topbar = (extra = '') => `<div class="topbar"><span class="brand-lock"><img class="brand vyra" src="${logoUrl('vyra')}" alt="VYRA"><span>powered by<b>FestOS</b></span></span><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
+const topbar = (extra = '') => `<div class="topbar"><span class="brand-lock" role="button" tabindex="0" aria-label="Festivalurile mele (FestOS)"><img class="brand vyra" src="${logoUrl('vyra')}" alt="VYRA"><span>powered by<b>FestOS</b></span></span><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
 
 // ======================= ACASĂ =======================
 function heatIndex() {
@@ -61,34 +63,92 @@ function heatIndex() {
 // „Pleacă la 22:51”: ora la care trebuie să pornești ca să prinzi începutul (mers + 3 min rezervă)
 function leaveAt(slot) { const st = stageById[slot.stage]; return slot.start - route([state.me.x, state.me.y], [st.x, st.y]).minutes - 3; }
 function leaveLabel(slot, t) { const l = leaveAt(slot); return l <= t ? 'pleacă acum' : l - t < 90 ? `pleacă la ${fmt(l)}` : `în ${Math.round(slot.start - t)} min`; }
+// hero-ul de pe Acasă: „video” live (canvas) cu artistul de pe scenă, se rotește între scenele live
+let heroShow = null, heroIdx = 0, heroTimer = 0;
+function heroSets(t) {
+  const live = STAGES.map(s => ({ s, slot: playing(s.id, t), live: true })).filter(x => x.slot);
+  if (live.length) return live.sort((a, b) => (artistById[b.slot.artist].tier === 'headliner') - (artistById[a.slot.artist].tier === 'headliner'));
+  return SCHEDULE.filter(s => s.start > t).slice(0, 3).map(slot => ({ s: stageById[slot.stage], slot, live: false }));
+}
+function heroCopy(t) {
+  const sets = heroSets(t);
+  if (!sets.length) return '';
+  const { s, slot, live } = sets[heroIdx % sets.length], a = artistById[slot.artist];
+  return `<div class="hero-kick">${live ? '<span class="live-dot"></span>Live acum' : `Urmează la ${fmt(slot.start)}`}<span class="hk-stage">${stageLogo(s, 52)}</span></div>
+    <h1 class="hero-name" style="--hn:${Math.max(0.62, Math.min(1, 7 / a.name.length))}">${esc(a.name)}</h1>
+    <p class="hero-sub">${s.name} · ${live ? `până la ${fmt(slot.end)} · ${(people(s.id, t) / 1000).toFixed(1).replace('.', ',')}k oameni` : `${a.genre}`}</p>
+    <div class="hero-cta"><button class="btn" data-hero-go="${s.id}">${icon('route', 18)}Du-mă acolo</button><button class="glass-btn" data-artist="${a.id}" aria-label="Despre ${esc(a.name)}">${icon('arrowUR', 20)}</button></div>
+    ${sets.length > 1 ? `<div class="hero-dots">${sets.map((_, i) => `<button data-hero-i="${i}" aria-label="Scena ${i + 1}" aria-current="${i === heroIdx % sets.length}"><i style="animation-duration:${HERO_MS}ms"></i></button>`).join('')}</div>` : ''}`;
+}
+const HERO_MS = 8000;
+function heroUpdate({ swap = false } = {}) {
+  const el = $('#home [data-hero-copy]'); if (!el) return;
+  const t = now(), sets = heroSets(t);
+  const cur = sets[heroIdx % (sets.length || 1)];
+  const apply = () => {
+    el.innerHTML = heroCopy(t);
+    bindCommon(el);
+    $$('[data-hero-go]', el).forEach(b => b.onclick = () => { const st = stageById[b.dataset.heroGo]; goMap({ routeTo: [st.x, st.y], color: st.color, dest: { name: st.name, sub: 'Scenă' } }); });
+    $$('[data-hero-i]', el).forEach(b => b.onclick = () => { heroIdx = +b.dataset.heroI; heroUpdate({ swap: true }); heroLoop(); });
+  };
+  if (cur && heroShow) { heroShow.setPhoto(artistPhoto(cur.slot.artist, true)); heroShow.setColors([cur.s.color, cur.s.color2, '#ffffff']); }
+  if (swap) { el.classList.add('swap'); setTimeout(() => { apply(); el.classList.remove('swap'); }, 260); } else apply();
+}
+function heroLoop() { clearInterval(heroTimer); heroTimer = setInterval(() => { if (current !== 'home' || document.hidden) return; heroIdx++; heroUpdate({ swap: true }); }, HERO_MS); }
+function heroRun(on) { if (!heroShow) return; on && current === 'home' && !hubOpen() && !document.hidden ? heroShow.start() : heroShow.stop(); }
+document.addEventListener('visibilitychange', () => heroRun(!document.hidden));
+
 function renderHome() {
   const el = $('#home');
   const t = now();
+  if (!$('.home-hero', el)) {
+    el.innerHTML = `<div class="home-hero"><canvas class="hero-canvas" aria-hidden="true"></canvas>
+      <div class="hero-top" data-hero-top></div><div class="hero-copy" data-hero-copy></div></div>
+      <div data-home-body></div>`;
+    heroShow = liveShow($('.hero-canvas', el), { photo: null, seed: 5, focusY: 0.32 });
+    heroLoop();
+  }
+  $('[data-hero-top]', el).innerHTML = topbar(`<button class="sos-mini" data-act="sos">${icon('sos', 15)}SOS</button>`);
+  bindCommon($('[data-hero-top]', el)); bindBrand($('[data-hero-top]', el));
+  heroUpdate();
+  heroRun(true);
+
   const live = STAGES.map(s => ({ s, slot: playing(s.id, t) })).filter(x => x.slot);
   const temp = heatIndex();
   const water = nearest('water');
   const sinceWater = state.lastWaterAt ? Math.round((Date.now() - state.lastWaterAt) / 60000) : null;
   const shortQ = POIS.filter(p => p.q != null && p.type !== 'gate').map(p => ({ p, q: queue(p, t) })).sort((a, b) => a.q.min - b.q.min).slice(0, 3);
   const myNext = SCHEDULE.filter(s => state.favorites.includes(s.artist) && s.end > t).slice(0, 3);
-  el.innerHTML = `
-    ${topbar(`<button class="sos-mini" data-act="sos">${icon('sos', 15)}SOS</button>`)}
-    <h1>Bună seara la<br>${FESTIVAL.name}.</h1>
-    <p class="mute" style="margin-top:6px">${FESTIVAL.dates} · ziua 2 din 4</p>
+  const fa = festAccount();
+  const body = $('[data-home-body]', el);
+  body.innerHTML = `
+    <div class="wallet-strip">
+      <button class="ws-main" data-wallet>${state.account?.photo || fa.photo ? `<img class="ava sm" src="${fa.photo || state.account.photo}" alt="">` : `<span class="ws-ic">${icon('wallet', 20)}</span>`}<span class="grow"><small>Sold brățară</small><b>${fa.balance.toLocaleString('ro-RO')} lei</b></span></button>
+      <button class="ws-btn" data-topup aria-label="Încarcă soldul">${icon('plus', 20)}<span>Încarcă</span></button>
+      <button class="ws-btn" data-ticket aria-label="Biletul meu">${icon('ticket', 20)}<span>Bilet</span></button>
+    </div>
 
     <div class="section">
       <div class="section-head"><h2>Acum pe scene</h2><button data-go="map">Vezi pe hartă</button></div>
       <div class="np-rail">${live.map(({ s, slot }) => {
         const a = artistById[slot.artist];
-        return `<button class="np" data-stage="${s.id}">
-          <div class="art">${portrait(a, { wide: true })}</div>
-          <span class="stage-badge">${stageLogo(s, 46)}</span>
-          <div class="meta"><span class="pill live">LIVE · ${fmt(slot.start)}–${fmt(slot.end)}</span><h3 style="margin-top:8px">${a.name}</h3>
-          <div class="progress"><i data-prog="${slot.id}" style="width:${setProgress(slot, t) * 100}%"></i></div></div>
+        return `<button class="np2" data-stage="${s.id}" style="--sc:${s.color}">
+          <span class="np2-bg"><img src="${artistPhoto(a.id, true) || ''}" alt="" loading="lazy"></span>
+          <span class="np2-stage">${stageLogo(s, 54)}</span>
+          <span class="np2-meta"><span class="pill live">LIVE · ${fmt(slot.end)}</span><b>${esc(a.name)}</b>
+          <span class="progress"><i data-prog="${slot.id}" style="width:${setProgress(slot, t) * 100}%"></i></span></span>
+          <span class="np2-go">${icon('arrowUR', 20)}</span>
         </button>`;
       }).join('') || '<div class="card">Scenele sunt în pauză. Următorul set începe în curând.</div>'}</div>
     </div>
 
     ${activeOrders().map(o => { const st = orderStatus(o); return `<div class="section card order-card${st.k === 'ready' ? ' ready' : ''}" data-order="${o.id}" role="button"><span class="oc-code">#${o.code}</span><div class="grow"><h3>${st.k === 'ready' ? 'Comanda ta e gata' : 'Comanda ta se prepară'}</h3><p class="mute" style="font-size:13px">${o.poiName} · ghișeul Pre-order</p><div class="progress"><i style="width:${st.p * 100}%"></i></div></div>${icon('chev', 18)}</div>`; }).join('')}
+
+    <div class="section">
+      <div class="section-head"><h2>Planul meu</h2><button data-go="lineup">Line-up</button></div>
+      <div class="plan-rail">${myNext.map(s => { const a = artistById[s.artist]; const st = stageById[s.stage]; const isLive = s.start <= t; return `<button class="plan-card" data-artist="${a.id}"><img src="${artistPhoto(a.id) || ''}" alt="" loading="lazy"><span class="pc-time">${fmt(s.start)}</span><b>${esc(a.name)}</b><small>${st.name}</small>${isLive ? '<span class="pill live">LIVE</span>' : `<span class="pill">${leaveLabel(s, t)}</span>`}</button>`; }).join('') || '<p class="mute">Adaugă artiști la favorite din Line-up și îi vezi aici.</p>'}</div>
+    </div>
+
     <div class="section card alert">
       <div class="row"><div class="grow"><p class="mute" style="font-size:13px">Siguranță · hidratare</p>
         <div class="row" style="gap:10px;margin-top:4px"><span class="temp">${temp}°C</span><p style="font-size:14px">${sinceWater == null ? 'Nu ai înregistrat apă azi.' : `Ultima apă acum ${sinceWater} min.`}<br><span class="mute">Cea mai apropiată apă gratuită: ${water.name}, ${water.r.minutes} min pe jos</span></p></div></div></div>
@@ -101,42 +161,58 @@ function renderHome() {
     </div>
 
     <div class="section">
-      <div class="section-head"><h2>Planul meu</h2><button data-go="lineup">Line-up</button></div>
-      <div class="card list">${myNext.map(s => { const a = artistById[s.artist]; const st = stageById[s.stage]; const isLive = s.start <= t; return `<button data-artist="${a.id}"><span class="avatar">${portrait(a)}</span><span class="grow"><h3>${a.name}</h3><p class="mute" style="font-size:13px">${st.name} · ${fmt(s.start)}</p></span>${isLive ? '<span class="pill live">LIVE</span>' : `<span class="pill">${leaveLabel(s, t)}</span>`}</button>`; }).join('') || '<p class="mute">Adaugă artiști la favorite din Line-up și îi vezi aici.</p>'}</div>
-    </div>
-
-    <div class="section">
       <button class="tile wide" data-open="crowdpulse" style="width:100%">
         <span class="glyph">${icon('pulse', 110)}</span>
         <h3>CrowdPulse</h3><p>Ce gen muzical preferă publicul, live, din prezența pe scene. Pentru organizatori și pentru anunțurile de line-up de anul viitor.</p>
       </button>
     </div>`;
-  bindCommon(el);
+  bindCommon(body);
+  $('[data-wallet]', body).onclick = openWallet;
+  $('[data-topup]', body).onclick = () => openTopUp({ then: () => current === 'home' && renderHome() });
+  $('[data-ticket]', body).onclick = () => openTicket();
 }
+function bindBrand(root) { const b = $('.brand-lock', root); if (b) b.onclick = () => { heroRun(false); openHub(); }; }
 
 // ======================= LINE-UP =======================
 let lineupFilter = 'all';
 function renderLineup() {
   const el = $('#lineup');
   const t = now();
-  const list = SCHEDULE.filter(s => lineupFilter === 'all' || (lineupFilter === 'fav' ? state.favorites.includes(s.artist) : s.stage === lineupFilter));
+  const list = SCHEDULE.filter(s => lineupFilter === 'all' || (lineupFilter === 'fav' ? state.favorites.includes(s.artist) : s.stage === lineupFilter)).sort((a, b) => a.start - b.start);
+  const heads = SCHEDULE.filter(s => artistById[s.artist].tier === 'headliner').sort((a, b) => a.start - b.start);
+  const done = list.filter(s => s.end <= t), todo = list.filter(s => s.end > t);
+  const hours = [...new Set(todo.map(s => Math.floor(s.start / 60)))];
+  const setCard = s => {
+    const a = artistById[s.artist], st = stageById[s.stage];
+    const isLive = s.start <= t && s.end > t, past = s.end <= t;
+    return `<div class="set-card${past ? ' past' : ''}${a.tier === 'headliner' && !past ? ' big' : ''}" data-artist="${a.id}" role="button" tabindex="0" style="--sc:${st.color}">
+      <img src="${artistPhoto(a.id, a.tier === 'headliner' && !past) || ''}" alt="" loading="lazy">
+      <div class="sc-top">${isLive ? '<span class="pill live">LIVE</span>' : `<span class="glass-pill">${fmt(s.start)}</span>`}${favBtn(a, 'sm')}</div>
+      <div class="sc-meta"><b>${esc(a.name)}</b><small><i style="background:${st.color}"></i>${st.name.replace(' Stage', '')} · ${fmt(s.start)}–${fmt(s.end)}</small></div>
+    </div>`;
+  };
+  const favBtn = (a, cls = '') => { const fav = state.favorites.includes(a.id); return `<button class="fav-btn ${cls}" data-fav="${a.id}" aria-label="${fav ? 'Scoate din plan' : 'Adaugă în plan'}" aria-pressed="${fav}">${icon('heart', 19, fav ? 'fill="currentColor"' : '')}</button>`; };
   el.innerHTML = `${topbar()}
-    <h1>Line-up</h1><p class="mute" style="margin-top:6px">Vineri, 9 iulie · ${SCHEDULE.length} seturi pe ${STAGES.length} scene</p>
-    <div class="chips" style="margin:16px -18px 4px;padding:0 18px">
+    <h1 class="lu-title">Line-up</h1><p class="mute" style="margin-top:6px">Vineri, 9 iulie · ${SCHEDULE.length} seturi pe ${STAGES.length} scene</p>
+    ${lineupFilter === 'all' ? `<div class="head-rail">${heads.map(s => {
+      const a = artistById[s.artist], st = stageById[s.stage], isLive = s.start <= t && s.end > t;
+      return `<div class="head-card" data-artist="${a.id}" role="button" tabindex="0" style="--sc:${st.color}">
+        <span class="hc-bg"><img src="${artistPhoto(a.id, true) || ''}" alt="" loading="lazy"></span>
+        <div class="hc-top">${isLive ? '<span class="pill live">LIVE</span>' : `<span class="glass-pill">${icon('clock', 13)}${fmt(s.start)}</span>`}${favBtn(a)}</div>
+        <div class="hc-meta"><span class="hc-stage">${stageLogo(st, 58)}</span><h2>${esc(a.name)}</h2><p>${st.name} · ${a.genre} · ${a.origin}</p></div>
+        <span class="hc-go">${icon('arrowUR', 22)}</span>
+      </div>`;
+    }).join('')}</div>` : ''}
+    <div class="chips lu-chips">
       <button class="chip" data-f="all" aria-pressed="${lineupFilter === 'all'}">Toate</button>
-      <button class="chip" data-f="fav" aria-pressed="${lineupFilter === 'fav'}">${icon('star', 14)}Favoriți</button>
-      ${STAGES.map(s => `<button class="chip" data-f="${s.id}" aria-pressed="${lineupFilter === s.id}"><span class="dot" style="background:${s.color}"></span>${s.name}</button>`).join('')}
+      <button class="chip" data-f="fav" aria-pressed="${lineupFilter === 'fav'}">${icon('heart', 14)}Planul meu</button>
+      ${STAGES.map(s => `<button class="chip" data-f="${s.id}" aria-pressed="${lineupFilter === s.id}"><span class="dot" style="background:${s.color}"></span>${s.name.replace(' Stage', '')}</button>`).join('')}
     </div>
-    <div class="list">${list.map(s => {
-      const a = artistById[s.artist], st = stageById[s.stage];
-      const isLive = s.start <= t && s.end > t, past = s.end <= t, fav = state.favorites.includes(a.id);
-      return `<div style="${past ? 'opacity:.45' : ''}"><span style="width:48px;font:700 14px var(--display);font-variant-numeric:tabular-nums">${fmt(s.start)}</span>
-        <button class="row grow" data-artist="${a.id}" style="text-align:left"><span class="avatar">${portrait(a)}</span><span class="grow"><h3>${a.name}</h3><p class="mute" style="font-size:13px;display:flex;gap:6px;align-items:center">${stageLogo(st, 16)}${st.name} · ${a.genre}</p></span></button>
-        ${isLive ? '<span class="pill live">LIVE</span>' : ''}
-        <button data-fav="${a.id}" aria-label="Favorit" aria-pressed="${fav}" style="color:${fav ? 'var(--amber)' : 'var(--mute)'}">${icon('star', 22, fav ? 'fill="currentColor"' : '')}</button></div>`;
-    }).join('')}</div>`;
+    ${hours.map(h => `<div class="lu-hour"><h3 class="lu-h">${String(h).padStart(2, '0')}:00</h3><div class="lu-grid">${todo.filter(s => Math.floor(s.start / 60) === h).map(setCard).join('')}</div></div>`).join('')}
+    ${!todo.length && !done.length ? '<p class="mute" style="margin-top:20px">Nimic aici încă. Apasă inima pe un artist ca să-l adaugi în plan.</p>' : ''}
+    ${done.length ? `<details class="lu-done"${todo.length ? '' : ' open'}><summary>Au cântat deja <span>${done.length}</span>${icon('chev', 16)}</summary><div class="lu-grid">${done.map(setCard).join('')}</div></details>` : ''}`;
   $$('[data-f]', el).forEach(b => b.onclick = () => { lineupFilter = b.dataset.f; renderLineup(); });
-  bindCommon(el);
+  bindCommon(el); bindBrand(el);
 }
 
 // ======================= HARTĂ =======================
@@ -484,6 +560,7 @@ function renderPlay() {
 // ======================= legături comune =======================
 const ctx = { goMap, openArtist, openStage, rerender: () => go(current) };
 function bindCommon(root) {
+  bindBrand(root);
   $$('[data-stage]', root).forEach(b => b.onclick = () => openStage(b.dataset.stage));
   $$('[data-artist]', root).forEach(b => b.onclick = () => openArtist(b.dataset.artist));
   $$('[data-poi]', root).forEach(b => b.onclick = () => openPoi(b.dataset.poi));
@@ -566,6 +643,7 @@ const nameOf = d => d?.from?.name || d?.user?.name || d?.by?.name || 'Cineva';
 on('net', () => { if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('friends', () => { map2d?.update(); if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('queues', () => map2d?.update());
+on('wallet', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
 on('orders', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
 on('net:joined', d => { notify(`${nameOf(d)} a intrat în grup`, 'Vă vedeți pe hartă când pornește buddy mode.', { tag: 'squad' }); });
 on('net:ping', d => { haptic(30); notify(`${nameOf(d)}: ${d.text}`, 'Atinge ca să vezi unde e pe hartă.', { tag: 'ping-' + d.from.id }); });
@@ -751,7 +829,11 @@ requestAnimationFrame(placeIndicator);
 setInterval(tick, 1000);
 const embedded = new URLSearchParams(location.search).has('embed');
 if (embedded) document.body.classList.add('embed');
-if (!state.onboarded && !embedded) onboarding(); else startDemoMoments();
+// FestOS hub: fără cont sau fără festival deschis, pornești din lista de festivaluri; ?hub îl deschide oricum (pentru capturi)
+initHub({ enter: () => { current === 'home' ? (renderHome(), placeIndicator()) : go('home'); if (!state.onboarded && !embedded) onboarding(); else startDemoMoments(); } });
+const wantHub = new URLSearchParams(location.search).has('hub');
+if (wantHub || (!embedded && (!state.account || !state.activeFest || !festAccount(state.activeFest).linked))) { heroRun(false); openHub(); }
+else if (!state.onboarded && !embedded) onboarding(); else startDemoMoments();
 setTimeout(() => heatCheck(), 60000);
 
 // service worker = funcționare offline

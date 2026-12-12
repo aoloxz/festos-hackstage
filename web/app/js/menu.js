@@ -6,6 +6,7 @@ import { POI_TYPES } from './data.js';
 import { state, save, queue, queueLevel, notify, emit, on, route } from './store.js';
 import { icon } from './art.js';
 import { $, $$, esc, openPage, openSheet, closeSheet, toast, haptic } from './ui.js';
+import { balance, charge, openTopUp } from './hub.js';
 
 export const ALLERGENS = {
   gluten: 'Gluten', crustacee: 'Crustacee', oua: 'Ouă', peste: 'Pește', arahide: 'Arahide', soia: 'Soia', lapte: 'Lapte',
@@ -326,15 +327,15 @@ function openCart(poi, rerender) {
         <span class="stepper"><button data-dec="${l.it.id}" aria-label="Mai puțin">−</button><b>${l.q}</b><button data-inc="${l.it.id}" aria-label="Mai mult">+</button></span></div>`).join('')}</div>
       <div class="cart-total"><span>Total</span><b>${lei(tot)}</b></div>
       <h3 style="margin-top:16px">Plătești cu</h3>
-      <div class="chips" style="margin-top:8px"><button class="chip" data-pay="band" aria-pressed="${pay === 'band'}">Brățara FestOS</button><button class="chip" data-pay="card" aria-pressed="${pay === 'card'}">Card / Apple Pay</button></div>
+      <div class="chips" style="margin-top:8px"><button class="chip" data-pay="band" aria-pressed="${pay === 'band'}">Brățara · ${lei(balance())}</button><button class="chip" data-pay="card" aria-pressed="${pay === 'card'}">Card / Apple Pay</button></div>
       ${alc ? `<label class="age"><input type="checkbox" data-adult ${adult ? 'checked' : ''}> Confirm că am peste 18 ani. La ridicare se verifică brățara de vârstă.</label>` : ''}
       <button class="btn block" style="margin-top:16px" data-place ${alc && !adult ? 'disabled' : ''}>Plătește ${lei(tot)}</button>
-      <p class="note" style="margin-top:12px">Demo: plata e simulată, nu se trage niciun ban.</p>`, { onClose: () => rerender?.() });
+      ${pay === 'band' && balance() < tot ? `<p class="note" style="margin-top:12px">Soldul brățării nu ajunge. Când apeși Plătește, îl încarci întâi.</p>` : ''}<p class="note" style="margin-top:12px">Demo: plata e simulată, nu se trage niciun ban.</p>`, { onClose: () => rerender?.() });
     $$('[data-inc]', sh).forEach(b => b.onclick = () => { addToCart(poi, b.dataset.inc, 1); draw(); });
     $$('[data-dec]', sh).forEach(b => b.onclick = () => { addToCart(poi, b.dataset.dec, -1); draw(); });
     $$('[data-pay]', sh).forEach(b => b.onclick = () => { pay = b.dataset.pay; draw(); });
     const ad = $('[data-adult]', sh); if (ad) ad.onchange = () => { adult = ad.checked; draw(); };
-    $('[data-place]', sh).onclick = () => { const o = placeOrder(poi, ls, tot, pay); cart = { poi: null, lines: {} }; rerender?.(); openOrder(o.id); };
+    $('[data-place]', sh).onclick = () => { if (pay === 'band' && !charge(tot, `Comandă ${poi.name}`)) { closeSheet(); setTimeout(() => openTopUp({ need: tot, then: () => openCart(poi, rerender) }), 350); return; } const o = placeOrder(poi, ls, tot, pay); cart = { poi: null, lines: {} }; rerender?.(); openOrder(o.id); };
   };
   draw();
 }
@@ -369,7 +370,7 @@ export function openOrder(id, { goMap } = {}) {
     <p style="text-align:center;font:650 15px var(--display)" data-eta>${st.k === 'ready' ? 'E gata! Arată codul la ghișeu.' : st.k === 'done' ? 'Poftă bună!' : `Gata în ~${mins || 1} min. Îți trimitem notificare.`}</p>
     <div style="display:grid;place-items:center;margin:16px 0">${qrSvg(o.code + o.id)}</div>
     <div class="cart-lines">${o.lines.map(l => `<div class="cl"><span class="grow">${l.q}× ${esc(l.name)}</span><span>${lei(l.q * l.price)}</span></div>`).join('')}</div>
-    <div class="cart-total"><span>Plătit cu ${o.pay === 'band' ? 'brățara' : 'cardul'}</span><b>${lei(o.total)}</b></div>
+    <div class="cart-total"><span>Plătit cu ${o.pay === 'band' ? 'brățara (sold)' : 'cardul'}</span><b>${lei(o.total)}</b></div>
     <div class="btn-row" style="margin-top:14px"><button class="btn" data-go-order>${icon('route', 18)}Du-mă la ghișeu</button>${st.k === 'ready' ? '<button class="btn ghost" data-picked>Am ridicat-o</button>' : ''}</div>`,
   { onClose: () => { orderSheetId = null; } });
   orderSheetId = id;

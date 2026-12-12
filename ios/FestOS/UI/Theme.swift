@@ -1,20 +1,21 @@
 import SwiftUI
 
 enum Theme {
-    static let ink = Color(hex: "#000000")
-    static let night = Color(hex: "#111113")
-    static let night2 = Color(hex: "#1C1C1E")
-    static let line = Color.white.opacity(0.10)
+    static let ink = Color(hex: "#08050F")
+    static let night = Color(hex: "#130C1F")
+    static let night2 = Color(hex: "#1C132B")
+    static let line = Color(hex: "#C4A8FF").opacity(0.12)
     static let text = Color(hex: "#F5F5F7")
     static let mute = Color(hex: "#8E8E93")
-    // Monocrom, stil Apple: „violet” e acum gri neutru pentru selecții, „magenta” e singurul accent (live).
-    static let violet = Color(hex: "#636366")
+    // Identitatea VYRA (powered by FestOS): lime pe mov închis. „violet” = mov pentru selecții, „lime” = accentul principal.
+    static let violet = Color(hex: "#7B2CF5")
+    static let lime = Color(hex: "#D6FF54")
     static let magenta = Color(hex: "#FF375F")
     static let amber = Color(hex: "#FF9F0A")
     static let sky = Color(hex: "#64D2FF")
     static let danger = Color(hex: "#FF453A")
     static let ok = Color(hex: "#30D158")
-    static let grad = LinearGradient(colors: [Color(hex: "#3A3A3C"), Color(hex: "#1C1C1E")], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let grad = LinearGradient(colors: [Color(hex: "#3A1670"), Color(hex: "#1C132B")], startPoint: .topLeading, endPoint: .bottomTrailing)
 
     static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
         .system(size: size, weight: weight == .bold ? .semibold : .bold)
@@ -38,13 +39,13 @@ struct GradButtonStyle: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
         c.label
             .font(Theme.display(small ? 13 : 15, .bold))
-            .foregroundStyle(ghost ? .white : .black)
+            .foregroundStyle(ghost ? Color.white : Color(hex: "#0B0612"))
             .padding(.horizontal, small ? 14 : 20)
             .frame(height: small ? 38 : 50)
             .frame(maxWidth: small ? nil : .infinity)
             .background {
                 if ghost { Capsule().fill(.white.opacity(0.07)).overlay(Capsule().stroke(Theme.line)) }
-                else { Capsule().fill(.white).shadow(color: .white.opacity(0.12), radius: 16, y: 6) }
+                else { Capsule().fill(Theme.lime).shadow(color: Theme.lime.opacity(0.35), radius: 16, y: 6) }
             }
             .scaleEffect(c.isPressed ? 0.97 : 1).opacity(c.isPressed ? 0.85 : 1)
             .animation(.spring(duration: 0.3, bounce: 0.2), value: c.isPressed)
@@ -82,7 +83,7 @@ struct ProgressLine: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.12))
-                Capsule().fill(.white).frame(width: g.size.width * value)
+                Capsule().fill(Theme.lime).frame(width: g.size.width * value)
             }
         }.frame(height: 4)
     }

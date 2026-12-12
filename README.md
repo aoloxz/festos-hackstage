@@ -77,6 +77,15 @@ Pentru test cu prieteni: cu semnal, setează serverul FestOS și intrați în ac
 
 `web/app/js/data.js` e sursa unică. După modificări: `node tools/gen-swift-data.mjs` regenerează `ios/FestOS/Model/FestData.swift`.
 
+## FestOS Hub (v4)
+
+FestOS e hub-ul, iar festivalurile partenere au fiecare aplicația lor pe platformă (VYRA e primul partener, restul sunt fictive și „în curând”).
+- Cont FestOS (nume, email, poză opțională), apoi **Adaugă bilet**: scanezi QR-ul (camera, `BarcodeDetector` unde există; pe iPhone scrii codul) sau folosești biletul demo `VYRA-27-FP-7Q4K`.
+- Contul la festival: îl legi pe cel existent (email + cod) sau îți faci unul nou cu poza ta (pentru intrare și plata cu brățara).
+- Portofel per festival: sold, top-up (Apple Pay / card, simulate), istoric, bilet cu QR. Comenzile din meniu se plătesc din sold.
+- Acasă are un hero „video” live (canvas: poza artistului de pe scenă, lumini, fum, public), care se rotește între scenele live. Line-up-ul are carduri mari cu poze.
+- Totul e în `web/app/js/hub.js` și `show.js`. `?hub` deschide hub-ul direct, `?embed` îl sare (pentru capturi).
+
 ## Design (v3)
 
 Stil monocrom, alb pe negru, inspirat de Apple/OpenAI: font Montserrat (variabil, inclus local, merge offline); iconuri liniare Lucide; un singur accent roșu pentru „live” și SOS.

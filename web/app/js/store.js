@@ -25,12 +25,17 @@ export const state = Object.assign({
   memories: 0,
   allergies: [],
   orders: [],
+  // FestOS hub: contul FestOS, biletele adăugate, conturile la festivalurile partenere (sold, tranzacții), festivalul deschis
+  account: null,
+  tickets: [],
+  festAccounts: {},
+  activeFest: null,
 }, saved);
 
 // păstrăm doar ce e serializabil
 export function save() {
-  const { onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders } = state;
-  localStorage.setItem(LS, JSON.stringify({ onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders }));
+  const { onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest } = state;
+  localStorage.setItem(LS, JSON.stringify({ onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest }));
 }
 
 export function resetAll() { localStorage.removeItem(LS); location.reload(); }
