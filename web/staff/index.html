@@ -73,7 +73,7 @@ function draw() {
   const open = incidents.filter(r => r.status !== 'ack' && r.x != null);
   // jurnal comun: SOS medical (roșu) și rapoarte pentru securitate (portocaliu), cele mai noi sus
   const log = [...sos.map(a => ({ ...a, kind: 'medical' })), ...incidents].sort((a, b) => b.at - a.at).slice(0, 50);
-  app.innerHTML = `<header><img src="../assets/img/logo-white.png" alt="FestOS"><h1>Dispecerat · VYRA</h1><span class="stat">${act.length} SOS medicale · ${open.length} rapoarte securitate · ${meta.users ?? '–'} utilizatori</span></header>
+  app.innerHTML = `<header><img src="../assets/img/logo-white.png" alt="FestOS"><h1>Dispecerat · VYRA</h1><span class="stat">${act.length} ${act.length === 1 ? 'SOS medical' : 'SOS medicale'} · ${open.length} ${open.length === 1 ? 'raport' : 'rapoarte'} de securitate · ${meta.users ?? '–'} utilizatori</span></header>
   <main><div class="panel"><h2>Harta alertelor</h2><svg viewBox="0 0 1000 1400" role="img" aria-label="Harta festivalului cu alertele SOS">
     <rect x="820" y="0" width="180" height="1400" fill="#0a2a55"/>
     ${STAGES.map(s => `<circle cx="${s.x}" cy="${s.y}" r="34" fill="${s.color}" opacity=".35"/><text x="${s.x}" y="${s.y + 58}" fill="#fff" font-size="26" text-anchor="middle" font-weight="700">${s.name}</text>`).join('')}
