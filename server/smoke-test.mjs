@@ -69,11 +69,21 @@ try {
   assert.equal((await sb.wait('card')).card.artist, 'kairo'); ok('cartonaș trimis');
 
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  const fit = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png } });
+  const inside = { lat: 44.2465, lon: 28.6232, accuracy: 20, source: 'camera', takenAt: Date.now() };
+  const rules = await call('/api/fits/rules'); assert.deepEqual(rules.categories, ['solo', 'duo', 'grup']); assert.ok(rules.geofence);
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside } }), e => e.status === 400); // fără categorie
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery' } }), e => e.status === 422);
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', lat: 44.43, lon: 26.10 } }), e => e.status === 403); // București
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', takenAt: Date.now() - 3600_000 } }), e => e.status === 422);
+  ok('Fit Check: refuză galeria, pozele vechi și pe cele din afara festivalului');
+  const fit = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo' } });
+  assert.equal(fit.category, 'duo');
   await assert.rejects(call(`/api/fits/${fit.id}/vote`, { token: a.token, method: 'POST' }), e => e.status === 409);
   assert.equal((await call(`/api/fits/${fit.id}/vote`, { token: b.token, method: 'POST' })).votes, 1);
   const list = (await call('/api/fits', { token: b.token })).fits; assert.equal(list[0].votes, 1); assert.equal(list[0].voted, true);
   assert.equal((await fetch(B + list[0].img)).status, 200); ok('Fit Check: postare, vot, imagine servită');
+  const guest = await call('/api/fits?category=duo'); assert.equal(guest.fits.length, 1); assert.equal(guest.counts.duo, 1); assert.equal(guest.fits[0].voted, false);
+  assert.equal((await call('/api/fits?category=solo')).fits.length, 0); ok('Fit Check: categorii, vizibil și fără cont');
 
   await call('/api/scores', { token: a.token, method: 'POST', body: { league: 120, quiz: 640 } });
   await call('/api/scores', { token: b.token, method: 'POST', body: { league: 180, quiz: 300 } });
@@ -87,6 +97,23 @@ try {
   await call('/api/me', { token: b.token, method: 'DELETE' });
   await assert.rejects(call('/api/me', { token: b.token }), e => e.status === 401);
   assert.equal((await call('/api/squad', { token: a.token })).squad.members.length, 1); ok('ștergerea contului scoate tot');
+  // conturi cu parolă, @handle unic, prieteni
+  const u1 = (await call('/api/auth/signup', { method: 'POST', body: { name: 'Ana Test', email: 'ana@t.ro', password: 'parola1', handle: 'Ana.Test' } })).user;
+  assert.equal(u1.handle, 'ana.test'); ok('cont nou cu @handle');
+  await assert.rejects(call('/api/auth/signup', { method: 'POST', body: { name: 'Alt', email: 'alt@t.ro', password: 'parola1', handle: 'ana.test' } }), e => e.status === 409); ok('handle-ul e unic');
+  assert.equal((await call('/api/handles/ana.test')).available, false);
+  await assert.rejects(call('/api/auth/login', { method: 'POST', body: { email: 'ana@t.ro', password: 'gresit' } }), e => e.status === 401);
+  const u1b = (await call('/api/auth/login', { method: 'POST', body: { email: 'ana@t.ro', password: 'parola1' } })).user; assert.equal(u1b.token, u1.token); ok('login cu parolă');
+  const u2 = (await call('/api/auth/signup', { method: 'POST', body: { name: 'Bob Test', email: 'bob@t.ro', password: 'parola2', handle: 'bob_t', going: 'vyra' } })).user;
+  assert.equal((await call('/api/people?q=bob', { token: u1.token })).people[0].handle, 'bob_t'); ok('căutare după handle');
+  assert.equal((await call('/api/friends/bob_t', { token: u1.token, method: 'POST' })).status, 'requested');
+  assert.equal((await call('/api/friends', { token: u2.token })).requests[0].handle, 'ana.test');
+  assert.equal((await call('/api/friends/ana.test', { token: u2.token, method: 'POST' })).status, 'friends');
+  await call('/api/location', { token: u2.token, method: 'POST', body: { x: 500, y: 600 } });
+  const f1 = (await call('/api/friends', { token: u1.token })).friends[0]; assert.equal(f1.going, 'vyra'); assert.equal(f1.loc.x, 500); ok('cerere acceptată, prietenul se vede pe hartă');
+  const t = (await call('/api/auth/login', { method: 'POST', body: { email: 'test@festos.app', password: 'Vyra2027' } })).user;
+  assert.ok((await call('/api/friends', { token: t.token })).friends.length >= 4); ok('contul de test are prieteni');
+  await assert.rejects(call('/api/me', { token: t.token, method: 'DELETE' }), e => e.status === 403); ok('contul de test nu se poate șterge');
   sa.close(); sb.close();
   console.log('\nToate testele au trecut.');
 } catch (e) { console.error('\n✗', e); process.exitCode = 1; }

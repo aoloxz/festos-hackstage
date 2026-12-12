@@ -3,21 +3,33 @@
 // (sau îți faci unul cu poza ta) → ai brățară cashless cu sold, top-up și istoric.
 // Contul de test (test@festos.app) vine gata înscris la VYRA, cu bilet VIP și sold pe brățară.
 import { FESTIVAL, ARTISTS } from './data.js';
-import { state, save, emit } from './store.js';
+import { state, save, emit, on } from './store.js';
+import * as N from './net.js';
 import { icon, logoUrl, artistPhoto, qrSvg } from './art.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, toast, haptic } from './ui.js';
 
 export const PARTNERS = [
   { id: 'vyra', name: 'VYRA', full: 'VYRA Music & Arts Festival', dates: '8 – 11 iulie 2027', place: 'Litoral', genres: ['Electronic', 'Hip-hop', 'Pop'], colors: ['#d6ff54', '#7b2cf5', '#ff55bb'], photo: 'kairo', status: 'live', prefix: 'VYRA', from: 649, logo: true },
-  { id: 'aurora', name: 'Aurora Peaks', full: 'Aurora Peaks', dates: '14 – 17 august 2027', place: 'La munte, 1.800 m', genres: ['Electronic', 'Ambient'], colors: ['#5ef2e6', '#3b2bd9', '#b9acff'], status: 'soon', prefix: 'AUR', from: 520, photo: 'aether', duo: true },
-  { id: 'delta', name: 'Delta Bloom', full: 'Delta Bloom', dates: '19 – 21 iunie 2027', place: 'În Deltă, pe plajă', genres: ['Indie', 'World'], colors: ['#ffad25', '#ff3d6e', '#ffd36e'], status: 'soon', prefix: 'DLT', from: 390, photo: 'paloma', duo: true },
-  { id: 'harbor', name: 'Harbor Nights', full: 'Harbor Nights', dates: '3 – 6 septembrie 2027', place: 'Port, în oraș', genres: ['Hip-hop', 'Bass'], colors: ['#4f8cff', '#ff2e4d', '#7bf0ff'], status: 'soon', prefix: 'HBR', from: 450, photo: 'ricoblanco', duo: true },
+  { id: 'moko', name: 'MOKO', full: 'MOKO Festival', dates: '19 – 21 iunie 2027', place: 'Pe malul lacului', genres: ['Pop', 'Indie'], colors: ['#ff8fe1', '#5a0a2c'], status: 'soon', prefix: 'MOKO', from: 390 },
+  { id: 'playa-rush', name: 'Playa Rush', full: 'Playa Rush', dates: '24 – 27 iulie 2027', place: 'Pe plajă', genres: ['Hip-hop', 'Latin'], colors: ['#ffe9c9', '#0110f8'], status: 'soon', prefix: 'PLR', from: 450 },
+  { id: 'lunex', name: 'LUNEX', full: 'LUNEX', dates: '14 – 16 august 2027', place: 'La munte, sub cer liber', genres: ['Electronic', 'Techno'], colors: ['#c79bff', '#3a0a6b'], status: 'soon', prefix: 'LNX', from: 520 },
+  { id: 'bassyard', name: 'BASSYARD', full: 'BASSYARD', dates: '4 – 6 septembrie 2027', place: 'Hală industrială, în oraș', genres: ['Bass', 'Electronic'], colors: ['#c8ff3d', '#6a1bd1'], status: 'soon', prefix: 'BSY', from: 360 },
+  { id: 'zunya', name: 'ZUNYA', full: 'ZUNYA Music & Arts', dates: '10 – 13 iunie 2027', place: 'Parc, în oraș', genres: ['Pop', 'Electronic'], colors: ['#d6ff54', '#4603a7'], status: 'soon', prefix: 'ZNY', from: 420 },
+  { id: 'marelo', name: 'marelo', full: 'marelo', dates: '28 – 30 mai 2027', place: 'Pe faleză', genres: ['Indie', 'World'], colors: ['#ff3d1f', '#1d3a9e'], status: 'soon', prefix: 'MRL', from: 310 },
 ];
+// mărcile festivalurilor din rețea (logo pătrat + culoarea de fundal a logo-ului)
+export const BRANDS = {
+  vyra: { name: 'VYRA', bg: '#2a0b5e' }, moko: { name: 'MOKO', bg: '#fa65d7' }, 'playa-rush': { name: 'Playa Rush', bg: '#010ff8' }, lunex: { name: 'LUNEX', bg: '#170127' },
+  bassyard: { name: 'BASSYARD', bg: '#230039' }, zunya: { name: 'ZUNYA', bg: '#4603a7' }, marelo: { name: 'marelo', bg: '#faf1e3' }, 'wild-hour': { name: 'Wild Hour', bg: '#000000' },
+  avora: { name: 'AVORA', bg: '#02082e' }, solrift: { name: 'SOLRIFT', bg: '#000000' }, orvia: { name: 'ORVIA', bg: '#02351e' }, naeva: { name: 'NAEVA', bg: '#000000' }, fluxa: { name: 'FLUXA', bg: '#d4fb04' },
+};
+export const brandLogo = id => id === 'vyra' ? logoUrl('vyra') : `../assets/partners/${id}.webp`;
+export const brandTile = (id, cls = '') => `<span class="brand-tile ${cls}${id === 'vyra' ? ' pad' : ''}" style="background:${BRANDS[id]?.bg || '#222'}"><img src="${brandLogo(id)}" alt="${esc(BRANDS[id]?.name || id)}" loading="lazy"></span>`;
 const byId = Object.fromEntries(PARTNERS.map(p => [p.id, p]));
 // cont de test, gata înscris la VYRA
 export const TEST_ACCOUNT = { email: 'test@festos.app', password: 'Vyra2027' };
 const TEST_PROFILE = () => ({
-  account: { name: 'Andrei Popescu', email: TEST_ACCOUNT.email, photo: null, at: Date.now() },
+  account: { name: 'Andrei Popescu', email: TEST_ACCOUNT.email, handle: 'andrei.popescu', bio: 'Primul la poartă, ultimul la after.', fests: ['vyra', 'moko', 'playa-rush', 'lunex', 'bassyard'], photo: null, at: Date.now() },
   tickets: [{ fest: 'vyra', code: 'VYRA-27-VIP-2K8M', type: 'VIP · 4 zile', at: Date.now() - 86400000 * 40 }],
   festAccounts: { vyra: { linked: 'link', photo: null, balance: 240, at: Date.now() - 86400000 * 40, tx: [
     { t: Date.now() - 50 * 60000, amount: -42, what: 'Beach Bar · 2 produse' },
@@ -121,7 +133,7 @@ export function openTicket(id = state.activeFest || 'vyra') {
   const p = byId[id], tk = ticketFor(id), a = festAccount(id);
   if (!tk) return;
   openSheet(`<div class="ticket big" style="--c1:${p.colors[0]};--c2:${p.colors[1]}">
-      <div class="tk-art">${festArt(p)}<div class="tk-art-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="tk-logo">` : `<b class="tk-name">${p.name}</b>`}<span>${p.dates}</span></div></div>
+      <div class="tk-art">${festArt(p)}<div class="tk-art-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="tk-logo">` : ''}<span>${p.dates}</span></div></div>
       <div class="tk-body">
         <div class="tk-row"><div><small>Titular</small><b>${esc(state.account?.name || '')}</b></div>${avatarHtml(a.photo || state.account?.photo, state.account?.name, 'sm')}</div>
         <div class="tk-row"><div><small>Tip</small><b>${esc(tk.type)}</b></div><div style="text-align:right"><small>Intrare</small><b>Poarta A · Nord</b></div></div>
@@ -133,12 +145,13 @@ export function openTicket(id = state.activeFest || 'vyra') {
 
 // ---------------------------------------------------------------- grafică festivaluri
 function festArt(p) {
+  if (!p.logo) return `<span class="fa mark" style="background:${BRANDS[p.id]?.bg}"><img src="${brandLogo(p.id)}" alt="" loading="lazy"></span>`;
   return `<span class="fa${p.duo ? ' duo' : ''}" style="--c1:${p.colors[0]};--c2:${p.colors[1]}"><img src="${artistPhoto(p.photo, true)}" alt="" loading="lazy"></span>`;
 }
 
 // ---------------------------------------------------------------- overlay-ul hub
-let root = null, onEnterFest = null, scanStream = null;
-export function initHub({ enter }) { onEnterFest = enter; }
+let root = null, onEnterFest = null, onShowFriend = null, scanStream = null, curView = '';
+export function initHub({ enter, showFriend }) { onEnterFest = enter; onShowFriend = showFriend; }
 export const hubOpen = () => !!root;
 
 function mount() {
@@ -160,11 +173,13 @@ function unmount() {
   setTimeout(() => r.remove(), 600);
 }
 function view(html, cls = '') {
+  curView = cls;
   const sc = $('.hub-scroll', mount());
   sc.className = `hub-scroll ${cls}`;
   sc.innerHTML = html;
   sc.scrollTop = 0;
   sc.querySelectorAll('.stagger > *').forEach((el, i) => el.style.setProperty('--i', i));
+  const me = $('[data-me]', sc); if (me) me.onclick = profile;
   return sc;
 }
 const hubTop = (left = '') => `<div class="hub-top">${left || `<img class="hub-logo" src="../assets/img/logo-white.png" alt="FestOS">`}${state.account ? `<button class="hub-me" data-me aria-label="Contul meu">${avatarHtml(state.account.photo, state.account.name)}</button>` : ''}</div>`;
@@ -172,9 +187,9 @@ const backBtn = `<button class="hub-back" data-back aria-label="Înapoi">${icon(
 
 // ---- pas 1: bun venit (mozaic de artiști care curge lent) + cont FestOS
 function mosaic() {
-  const ids = ARTISTS.map(a => a.id).filter(id => artistPhoto(id));
-  const col = (k) => { const l = ids.filter((_, i) => i % 3 === k); return `<div class="mz-col" style="--d:${48 + k * 9}s;--dir:${k % 2 ? 'reverse' : 'normal'}">${[...l, ...l].map(id => `<img src="${artistPhoto(id)}" alt="" loading="lazy">`).join('')}</div>`; };
-  return `<div class="mosaic" aria-hidden="true">${col(0)}${col(1)}${col(2)}</div>`;
+  const ids = Object.keys(BRANDS);
+  const col = (k) => { const l = ids.filter((_, i) => i % 3 === k); return `<div class="mz-col" style="--d:${44 + k * 9}s;--dir:${k % 2 ? 'reverse' : 'normal'}">${[...l, ...l, ...l].map(id => brandTile(id)).join('')}</div>`; };
+  return `<div class="mosaic logos" aria-hidden="true">${col(0)}${col(1)}${col(2)}</div>`;
 }
 function welcome() {
   const sc = view(`${mosaic()}
@@ -216,26 +231,47 @@ function login(prefill = '') {
     const fail = m => { err.textContent = m; err.hidden = false; $('form', sc).classList.remove('shake'); void sc.offsetWidth; $('form', sc).classList.add('shake'); haptic([20, 40, 20]); };
     if (!email || !pw) return fail('Scrie emailul și parola.');
     btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Se conectează…';
-    setTimeout(() => {
-      btn.disabled = false; btn.textContent = 'Intră';
-      if (email === TEST_ACCOUNT.email && pw === TEST_ACCOUNT.password) { Object.assign(state, TEST_PROFILE(), { activeFest: null }); save(); home(); toast('Salut, Andrei', 'Biletul VIP pentru VYRA e în portofel.'); return; }
+    const done = () => { btn.disabled = false; btn.textContent = 'Intră'; };
+    const local = () => {
+      if (email === TEST_ACCOUNT.email && pw === TEST_ACCOUNT.password) return { account: TEST_PROFILE().account };
+      const u = users()[email]; return u && u.hash === hashPw(email, pw) ? u : null;
+    };
+    const enter = (account) => {
       const u = users()[email];
-      if (!u || u.hash !== hashPw(email, pw)) return fail('Email sau parolă greșite.');
-      Object.assign(state, u.data || {}, { account: u.account, activeFest: null }); save(); home();
-    }, 700);
+      const data = email === TEST_ACCOUNT.email ? (u?.data || TEST_PROFILE()) : (u?.data || { tickets: [], festAccounts: {} });
+      Object.assign(state, { tickets: data.tickets || [], festAccounts: data.festAccounts || {} }, { account: { ...(u?.account || {}), ...account, photo: u?.account?.photo || account.photo || null, at: Date.now() }, activeFest: null });
+      const all = users(); all[email] = { ...(all[email] || {}), hash: all[email]?.hash || hashPw(email, pw), account: state.account, data: { tickets: state.tickets, festAccounts: state.festAccounts } }; localStorage.setItem(USERS, JSON.stringify(all));
+      save(); home(); toast(`Salut, ${state.account.name.split(' ')[0]}`, state.tickets.length ? 'Biletele tale sunt în portofel.' : 'Adaugă biletul și se deschide aplicația festivalului.');
+    };
+    const go = async () => {
+      if (!N.net.ok) await N.connect().catch(() => { });
+      if (N.net.ok) {
+        try { const u = await N.serverLogin(email, pw); done(); enter({ name: u.name, email, handle: u.handle, bio: u.bio, fests: u.fests, going: u.going }); }
+        catch (e) { done(); fail(e.message); }
+        return;
+      }
+      const l = local(); done();
+      if (!l) return fail(navigator.onLine ? 'Email sau parolă greșite.' : 'Nu ai semnal. Încearcă din nou când revine.');
+      enter(l.account);
+    };
+    setTimeout(go, 350);
   };
-  setTimeout(() => $(prefill ? '[data-pw]' : '[data-email]', sc).focus(), 450);
+  setTimeout(() => $(prefill ? '[data-pw]' : '[data-email]', sc)?.focus(), 450);
 }
 
+const HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{1,18})[a-z0-9]$/;
+const suggestHandle = name => name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/\s+/g, '.').replace(/[^a-z0-9._]/g, '').slice(0, 20);
 function signup() {
-  let photo = null;
+  let photo = null, handleOk = false, handleTouched = false, checkT = 0;
   const sc = view(`${hubTop(backBtn)}
     <form class="hub-form stagger" novalidate>
       <h1 class="hub-h">Creează cont</h1>
       <p class="mute">Un singur cont pentru toate festivalurile partenere FestOS.</p>
-      <button type="button" class="photo-pick" data-photo aria-label="Adaugă o poză"><span class="pp-ring">${icon('camera', 26)}</span><span><b>Adaugă o poză</b><small>Opțional. Festivalurile o folosesc la intrare și la plata cu brățara, doar dacă le dai voie.</small></span></button>
+      <button type="button" class="photo-pick" data-photo aria-label="Adaugă o poză"><span class="pp-ring">${icon('camera', 26)}</span><span><b>Adaugă o poză</b><small>Opțional. Prietenii te recunosc după ea, iar festivalurile o folosesc la intrare doar dacă le dai voie.</small></span></button>
       <input type="file" accept="image/*" capture="user" data-file hidden>
       <label class="field"><span>Nume</span><input data-name autocomplete="name" placeholder="Prenume și nume" maxlength="40"></label>
+      <label class="field handle"><span>Handle</span><i class="at">@</i><input data-handle autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="numele.tau" maxlength="20"><em class="h-state" data-hstate></em></label>
+      <p class="field-hint" data-hhint>Prietenii te găsesc după handle. Litere mici, cifre, punct sau _.</p>
       <label class="field"><span>Email</span><input data-email type="email" autocomplete="email" inputmode="email" placeholder="nume@email.com" maxlength="80"></label>
       ${pwField('Parolă', 'minim 6 caractere', 'new-password')}
       <p class="form-err" data-err hidden></p>
@@ -245,21 +281,64 @@ function signup() {
   bindEye(sc);
   $('[data-back]', sc).onclick = welcome;
   bindPhoto(sc, p => { photo = p; });
-  $('form', sc).onsubmit = ev => {
+  const hIn = $('[data-handle]', sc), hState = $('[data-hstate]', sc), hHint = $('[data-hhint]', sc);
+  const setH = (cls, txt, hint) => { hState.className = `h-state ${cls}`; hState.innerHTML = txt; if (hint) hHint.textContent = hint; };
+  const check = () => {
+    const h = hIn.value.trim().replace(/^@/, '').toLowerCase(); hIn.value = h; handleOk = false;
+    clearTimeout(checkT);
+    if (!h) return setH('', '', 'Prietenii te găsesc după handle. Litere mici, cifre, punct sau _.');
+    if (!HANDLE_RE.test(h)) return setH('bad', icon('close', 15), 'Între 3 și 20 de caractere: litere mici, cifre, punct sau _ (nu la început sau la final).');
+    setH('wait', '<span class="spin"></span>', 'Verificăm dacă e liber…');
+    checkT = setTimeout(async () => {
+      let free;
+      if (N.net.ok) { try { free = (await N.checkHandle(h)).available; } catch { free = null; } }
+      if (free == null) free = !Object.values(users()).some(u => u.account?.handle === h) && h !== 'andrei.popescu';
+      if (hIn.value !== h) return;
+      handleOk = free;
+      free ? setH('ok', icon('check', 15), `@${h} e liber.`) : setH('bad', icon('close', 15), `@${h} e deja folosit. Încearcă altul.`);
+    }, 380);
+  };
+  hIn.oninput = () => { handleTouched = true; check(); };
+  $('[data-name]', sc).oninput = e => { if (!handleTouched) { hIn.value = suggestHandle(e.target.value); check(); } };
+  $('form', sc).onsubmit = async ev => {
     ev.preventDefault();
-    const name = $('[data-name]', sc).value.trim(), email = $('[data-email]', sc).value.trim().toLowerCase(), pw = $('[data-pw]', sc).value, err = $('[data-err]', sc);
-    const fail = m => { err.textContent = m; err.hidden = false; haptic([20, 40, 20]); };
+    const name = $('[data-name]', sc).value.trim(), handle = hIn.value.trim(), email = $('[data-email]', sc).value.trim().toLowerCase(), pw = $('[data-pw]', sc).value, err = $('[data-err]', sc), btn = $('[data-next]', sc);
+    const fail = m => { err.textContent = m; err.hidden = false; $('form', sc).classList.remove('shake'); void sc.offsetWidth; $('form', sc).classList.add('shake'); haptic([20, 40, 20]); };
+    err.hidden = true;
     if (name.length < 2) return fail('Scrie-ți numele.');
+    if (!HANDLE_RE.test(handle)) return fail('Alege un handle: 3–20 caractere, litere mici, cifre, punct sau _.');
+    if (!handleOk) return fail(`@${handle} nu e disponibil.`);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('Emailul nu pare corect.');
     if (pw.length < 6) return fail('Parola are nevoie de minim 6 caractere.');
     if (email === TEST_ACCOUNT.email || users()[email]) return fail('Există deja un cont cu emailul ăsta. Intră în cont.');
-    createAccount({ name, email, photo });
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Se creează contul…';
+    if (N.net.ok) { try { await N.serverSignup({ name, email, password: pw, handle }); } catch (e) { btn.disabled = false; btn.textContent = 'Continuă'; return fail(e.message); } }
+    createAccount({ name, email, photo, handle });
     const all = users(); all[email] = { hash: hashPw(email, pw), account: state.account }; localStorage.setItem(USERS, JSON.stringify(all));
-    home(); toast(`Bun venit, ${name.split(' ')[0]}`, 'Adaugă biletul și se deschide aplicația festivalului.');
+    pickFests({ first: true });
   };
-  setTimeout(() => $('[data-name]', sc).focus(), 450);
+  setTimeout(() => $('[data-name]', sc)?.focus(), 450);
 }
-function createAccount(a) { state.account = { name: a.name, email: a.email || '', photo: a.photo || null, at: Date.now() }; state.tickets = []; state.festAccounts = {}; state.activeFest = null; save(); }
+// „La ce festivaluri ai mai fost?”: apar pe profil și îi ajută pe prieteni să te găsească
+function pickFests({ first = false } = {}) {
+  const sel = new Set(state.account.fests || []);
+  const sc = view(`${hubTop(first ? '' : backBtn)}
+    <div class="hub-form stagger">
+      <h1 class="hub-h">${first ? `Salut, ${esc(state.account.name.split(' ')[0])}!` : 'Festivalurile tale'}</h1>
+      <p class="mute">${first ? 'La ce festivaluri ai mai fost? Apar pe profilul tău, ca prietenii să vadă pe unde v-ați întâlnit.' : 'Alege festivalurile la care ai fost.'}</p>
+      <div class="fest-pick">${Object.keys(BRANDS).map(id => `<button type="button" data-pick="${id}" aria-pressed="${sel.has(id)}">${brandTile(id)}<i>${icon('check', 16)}</i></button>`).join('')}</div>
+      <button class="btn block" data-next>${first ? 'Gata' : 'Salvează'}</button>
+      ${first ? '<button type="button" class="link-btn" data-skip>Mai târziu</button>' : ''}
+    </div>`, 'form');
+  $$('[data-pick]', sc).forEach(b => b.onclick = () => { const id = b.dataset.pick; sel.has(id) ? sel.delete(id) : sel.add(id); b.setAttribute('aria-pressed', sel.has(id)); haptic(6); });
+  const finish = async (save_ = true) => {
+    if (save_) { state.account.fests = [...sel]; save(); persistUser(); if (N.net.ok && N.net.user) N.updateProfile({ fests: state.account.fests }).catch(() => { }); }
+    if (first) { home(); toast(`Bun venit, @${state.account.handle}`, 'Adaugă biletul și se deschide aplicația festivalului.'); } else profile();
+  };
+  $('[data-next]', sc).onclick = () => finish(true);
+  if (first) $('[data-skip]', sc).onclick = () => finish(false); else $('[data-back]', sc).onclick = profile;
+}
+function createAccount(a) { state.account = { name: a.name, email: a.email || '', handle: a.handle || null, bio: '', fests: [], photo: a.photo || null, at: Date.now() }; state.tickets = []; state.festAccounts = {}; state.activeFest = null; save(); }
 // păstrăm datele contului (bilete, sold) ca să le regăsești după ce ieși și intri din nou
 function persistUser() {
   const e = state.account?.email; if (!e || e === TEST_ACCOUNT.email) return;
@@ -296,6 +375,7 @@ export function home() {
   const sc = view(`${hubTop()}
     <div class="stagger">
       <h1 class="hub-hello">Salut${first ? `, ${esc(first)}` : ''}.<br><span>Unde mergem vara asta?</span></h1>
+      ${friendsStrip()}
 
       <div class="hub-sec-head"><h2>Biletele mele</h2><button data-add>${icon('plus', 16)}Adaugă bilet</button></div>
       ${mine.length ? `<div class="tk-rail">${mine.map(({ t, p }) => ticketCard(t, p)).join('')}</div>` : `<button class="tk-empty" data-add>${icon('scan', 30)}<b>Adaugă primul bilet</b><span>Scanezi QR-ul de pe bilet sau scrii codul. Aplicația festivalului se deschide imediat.</span></button>`}
@@ -309,12 +389,14 @@ export function home() {
   $$('[data-g]', sc).forEach(b => b.onclick = () => { genre = b.dataset.g; home(); });
   $$('[data-open-fest]', sc).forEach(b => b.onclick = e => { e.stopPropagation(); openFest(b.dataset.openFest); });
   $$('[data-fest]', sc).forEach(b => b.onclick = () => festDetail(b.dataset.fest));
-  $('[data-me]', sc).onclick = accountSheet;
+  $('[data-me]', sc).onclick = profile;
+  $$('[data-friends]', sc).forEach(b => b.onclick = profile);
+  $$('[data-person]', sc).forEach(b => b.onclick = () => personSheet(b.dataset.person));
 }
 function ticketCard(t, p) {
   const ready = p.status === 'live';
   return `<div class="tk-card" style="--c1:${p.colors[0]};--c2:${p.colors[1]}">
-    <div class="tk-art">${festArt(p)}<div class="tk-art-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="tk-logo">` : `<b class="tk-name">${p.name}</b>`}<span>${icon('calendar', 13)}${p.dates}</span></div></div>
+    <div class="tk-art">${festArt(p)}<div class="tk-art-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="tk-logo">` : ''}<span>${icon('calendar', 13)}${p.dates}</span></div></div>
     <div class="tk-bottom"><div class="grow"><small>${esc(t.type)}</small><b>${ready ? 'Aplicația e gata' : 'Aplicația vine în curând'}</b></div>
       ${ready ? `<button class="tk-go" data-open-fest="${p.id}">Deschide${icon('arrowUR', 16)}</button>` : `<span class="pill">${icon('clock', 13)}în curând</span>`}</div>
   </div>`;
@@ -324,7 +406,7 @@ function festCard(p) {
   return `<button class="fest-card" data-fest="${p.id}" style="--c1:${p.colors[0]};--c2:${p.colors[1]}">
     <div class="fc-art">${festArt(p, { tall: true })}</div>
     <div class="fc-top">${p.status === 'live' ? '<span class="fc-live"><i></i>Partener activ</span>' : '<span class="fc-soon">În curând pe FestOS</span>'}</div>
-    <div class="fc-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="fc-logo">` : `<h3>${p.name}</h3>`}
+    <div class="fc-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="fc-logo">` : ''}
       <p>${icon('pin', 13)}${p.place} · ${p.dates}</p>
       <span class="fc-price">${own ? 'Ai bilet' : `Bilete de la ${p.from} lei`}</span></div>
     <span class="fc-arrow">${icon('arrowUR', 22)}</span>
@@ -337,7 +419,7 @@ function festDetail(id) {
   const sc = view(`
     <div class="fd-hero" style="--c1:${p.colors[0]};--c2:${p.colors[1]}">${festArt(p, { tall: true })}
       <div class="fd-top">${backBtn}</div>
-      <div class="fd-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="fd-logo">` : `<h1>${p.name}</h1>`}
+      <div class="fd-meta">${p.logo ? `<img src="${logoUrl('vyra')}" alt="${p.name}" class="fd-logo">` : `<h1 class="sr">${p.name}</h1>`}
         <p>${p.full !== p.name ? `${p.full} · ` : ''}${p.place}</p>
         <div class="fd-date"><b>${p.dates.split(' ')[0]}</b><small>${p.dates.split(' ').slice(-2).join(' ')}</small></div></div>
     </div>
@@ -470,17 +552,170 @@ export function openFest(id) {
   setTimeout(() => { unmount(); onEnterFest?.(id); }, 380);
 }
 
-function accountSheet() {
-  const a = state.account;
-  const sh = openSheet(`<div class="row" style="gap:14px;margin-bottom:16px">${avatarHtml(a.photo, a.name, 'lg')}<div class="grow"><h2>${esc(a.name)}</h2><p class="mute" style="font-size:13px">${esc(a.email || 'fără email')} · cont FestOS</p></div></div>
-    <div class="card list">
-      <div><span class="grow"><h3>Bilete</h3><p class="mute" style="font-size:13px">${state.tickets.length} în portofel</p></span></div>
-      <div><span class="grow"><h3>Festivaluri legate</h3><p class="mute" style="font-size:13px">${Object.entries(state.festAccounts).filter(([, v]) => v.linked).map(([k]) => byId[k]?.name).join(', ') || 'niciunul'}</p></span></div>
-    </div>
-    <button class="btn block ghost" data-out style="margin-top:16px">${icon('logout', 18)}Ieși din cont</button>
-    <button class="link-btn danger" data-del style="margin-top:10px;width:100%">Șterge contul și datele</button>`);
-  $('[data-out]', sh).onclick = () => { persistUser(); Object.assign(state, { account: null, tickets: [], festAccounts: {}, activeFest: null }); save(); closeSheet(); welcome(); };
-  $('[data-del]', sh).onclick = () => { if (!confirm('Ștergi contul FestOS și toate datele de pe telefon?')) return; localStorage.clear(); location.reload(); };
+// ---------------------------------------------------------------- social: profil, @handle, prieteni
+const ava = (u, cls = '') => u.photo ? `<img class="ava ${cls}" src="${u.photo}" alt="">` : `<span class="ava ${cls}" style="background:${u.color || '#2a2140'};color:#0b0612">${esc((u.name || '?').trim()[0]?.toUpperCase() || '?')}</span>`;
+const online = () => N.net.ok && !!N.net.user;
+function friendStatus(f) {
+  if (f.loc && f.going) return { live: true, txt: `La ${BRANDS[f.going]?.name || 'festival'} acum` };
+  if (f.going) return { live: false, txt: `Merge la ${BRANDS[f.going]?.name || f.going}${ticketFor(f.going) ? ', ca și tine' : ''}` };
+  return { live: false, txt: `${(f.fests || []).length} festivaluri` };
+}
+function friendsStrip() {
+  if (!online()) return '';
+  const fr = N.net.friends;
+  if (!fr.length) return `<button class="fr-empty" data-friends>${icon('userPlus', 20)}<span><b>Adaugă prieteni</b><small>Caută-i după @handle și vezi la ce festivaluri merg.</small></span>${icon('chev', 18)}</button>`;
+  return `<div class="fr-strip">${fr.map(f => `<button class="fr-ava" data-person="${esc(f.handle)}">${ava(f)}${f.loc ? '<i class="fr-live"></i>' : ''}<b>${esc(f.name.split(' ')[0])}</b></button>`).join('')}
+    <button class="fr-ava add" data-friends><span class="ava">${icon('userPlus', 20)}</span><b>Adaugă</b></button></div>`;
+}
+on('net:friends', () => { if (root && curView === 'home') home(); if (root && curView === 'profile') drawFriends(); });
+on('net:friend-request', d => toast('Cerere de prietenie', `${d?.from?.name || 'Cineva'} vrea să te adauge la prieteni.`));
+
+export function profile() {
+  const a = state.account; if (!a) return welcome();
+  const upcoming = state.tickets.map(t => t.fest);
+  const past = (a.fests || []).filter(id => !upcoming.includes(id) || true);
+  const sc = view(`${hubTop(backBtn)}
+    <div class="profile stagger">
+      <div class="pf-head">${ava({ ...a, color: '#d6ff54' }, 'xl')}
+        <h1>${esc(a.name)}</h1><p class="pf-handle">${a.handle ? `@${esc(a.handle)}` : 'fără handle'}</p>${a.bio ? `<p class="pf-bio">${esc(a.bio)}</p>` : ''}</div>
+      <div class="pf-stats"><div><b>${new Set([...past, ...upcoming]).size}</b><span>festivaluri</span></div><div><b data-fcount>${N.net.friends.length}</b><span>prieteni</span></div><div><b>${state.tickets.length}</b><span>${state.tickets.length === 1 ? 'bilet' : 'bilete'} 2027</span></div></div>
+      <div class="btn-row"><button class="btn ghost" data-edit>${icon('pen', 16)}Editează profilul</button><button class="btn ghost" data-share>${icon('share', 16)}Distribuie</button></div>
+      <div class="hub-sec-head"><h2>Festivalurile mele</h2><button data-pickf>${icon('plus', 16)}Adaugă</button></div>
+      <div class="pf-fests">${upcoming.map(id => `<button class="pf-fest" data-fest="${id}">${brandTile(id)}<b>${esc(BRANDS[id]?.name || id)}</b><small class="lime">2027 · ai bilet</small></button>`).join('')}
+        ${past.filter(id => !upcoming.includes(id)).map(id => `<div class="pf-fest">${brandTile(id)}<b>${esc(BRANDS[id]?.name || id)}</b><small>Am fost</small></div>`).join('')}
+        ${!upcoming.length && !past.length ? `<button class="pf-fest add" data-pickf><span class="brand-tile">${icon('plus', 26)}</span><b>Adaugă</b><small>unde ai fost</small></button>` : ''}</div>
+      <div class="hub-sec-head"><h2>Prieteni</h2></div>
+      ${online() ? `<label class="search-field">${icon('search', 18)}<input data-q type="search" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Caută după @handle sau nume"></label>
+        <div data-results></div><div data-flist></div>` : `<p class="note">Prietenii și căutarea după @handle merg cu internet. Biletele și portofelul merg și offline.</p>`}
+      <div class="card list pf-acc">
+        <button data-out>${icon('logout', 18)}<span class="grow">Ieși din cont</span></button>
+        <button data-del class="danger">${icon('trash', 18)}<span class="grow">Șterge contul</span></button>
+      </div>
+      <p class="hw-legal">${esc(a.email || '')} · cont FestOS</p>
+    </div>`, 'profile');
+  $('[data-back]', sc).onclick = home;
+  $('[data-me]', sc)?.addEventListener('click', () => sc.scrollTo({ top: 0, behavior: 'smooth' }));
+  $$('[data-pickf]', sc).forEach(b => b.onclick = () => pickFests());
+  $$('.pf-fest[data-fest]', sc).forEach(b => b.onclick = () => festDetail(b.dataset.fest));
+  $('[data-edit]', sc).onclick = editProfile;
+  $('[data-share]', sc).onclick = async () => {
+    const txt = `Adaugă-mă pe FestOS: @${a.handle}`;
+    try { if (navigator.share) await navigator.share({ title: 'FestOS', text: txt }); else { await navigator.clipboard.writeText(txt); toast('Copiat', txt); } } catch { }
+  };
+  $('[data-out]', sc).onclick = signOut;
+  $('[data-del]', sc).onclick = deleteAccountSheet;
+  if (online()) {
+    const q = $('[data-q]', sc), res = $('[data-results]', sc); let t = 0;
+    q.oninput = () => {
+      clearTimeout(t); const v = q.value.trim().replace(/^@/, '');
+      if (v.length < 2) { res.innerHTML = ''; return; }
+      res.innerHTML = '<p class="mute pf-searching"><span class="spin"></span>Caut…</p>';
+      t = setTimeout(async () => {
+        try {
+          const people = await N.searchPeople(v);
+          if (q.value.trim().replace(/^@/, '') !== v) return;
+          res.innerHTML = people.length ? `<div class="fr-list results">${people.map(personRow).join('')}</div>` : `<p class="mute pf-searching">Nimeni cu @${esc(v)}. Verifică scrierea sau trimite-i linkul tău.</p>`;
+          bindRows(res);
+        } catch (e) { res.innerHTML = `<p class="mute pf-searching">${esc(e.message)}</p>`; }
+      }, 300);
+    };
+    drawFriends(); N.loadFriends();
+  }
+}
+function personRow(f) {
+  const st = friendStatus(f);
+  const act = f.friend ? `<span class="fr-tag">${icon('userCheck', 15)}Prieteni</span>`
+    : f.wantsMe ? `<button class="fr-btn" data-add="${esc(f.handle)}">Acceptă</button>`
+    : f.requested ? '<span class="fr-tag">Cerere trimisă</span>'
+    : `<button class="fr-btn" data-add="${esc(f.handle)}">${icon('userPlus', 15)}Adaugă</button>`;
+  return `<div class="fr-row"><button class="fr-main" data-person="${esc(f.handle)}">${ava(f)}${f.loc ? '<i class="fr-live"></i>' : ''}<span class="grow"><b>${esc(f.name)}</b><small>@${esc(f.handle)}${f.friend ? ` · <em class="${st.live ? 'on' : ''}">${esc(st.txt)}</em>` : ''}</small></span></button>${act}</div>`;
+}
+function drawFriends() {
+  const el = root && $('[data-flist]', root); if (!el) return;
+  const c = $('[data-fcount]', root); if (c) c.textContent = N.net.friends.length;
+  const req = N.net.requests, fr = [...N.net.friends].sort((a, b) => !!b.loc - !!a.loc);
+  el.innerHTML = `${req.length ? `<p class="fr-h">Cereri de prietenie</p><div class="fr-list">${req.map(r => `<div class="fr-row"><button class="fr-main" data-person="${esc(r.handle)}">${ava(r)}<span class="grow"><b>${esc(r.name)}</b><small>@${esc(r.handle)}</small></span></button><button class="fr-btn" data-add="${esc(r.handle)}">Acceptă</button><button class="fr-x" data-no="${esc(r.handle)}" aria-label="Refuză">${icon('close', 16)}</button></div>`).join('')}</div>` : ''}
+    ${fr.length ? `<p class="fr-h">${fr.length} ${fr.length === 1 ? 'prieten' : 'prieteni'}</p><div class="fr-list">${fr.map(personRow).join('')}</div>` : '<p class="mute pf-searching">Încă nu ai prieteni aici. Caută-i după @handle.</p>'}`;
+  bindRows(el);
+}
+function bindRows(el) {
+  $$('[data-person]', el).forEach(b => b.onclick = () => personSheet(b.dataset.person));
+  $$('[data-add]', el).forEach(b => b.onclick = async e => {
+    e.stopPropagation(); b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try { const st = await N.addFriend(b.dataset.add); haptic(12); toast(st === 'friends' ? 'Sunteți prieteni' : 'Cerere trimisă', `@${b.dataset.add}`); b.outerHTML = `<span class="fr-tag">${st === 'friends' ? `${icon('userCheck', 15)}Prieteni` : 'Cerere trimisă'}</span>`; }
+    catch (err) { toast('Nu a mers', err.message); b.disabled = false; b.textContent = 'Adaugă'; }
+  });
+  $$('[data-no]', el).forEach(b => b.onclick = async () => { await N.removeFriend(b.dataset.no).catch(() => { }); });
+}
+async function personSheet(handle) {
+  const sh = openSheet(`<div class="pf-sheet"><p class="mute"><span class="spin"></span> Se încarcă @${esc(handle)}…</p></div>`);
+  let f; try { f = await N.person(handle); } catch (e) { sh.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
+  const mine = new Set([...(state.account?.fests || []), ...state.tickets.map(t => t.fest)]);
+  const common = (f.fests || []).filter(x => mine.has(x));
+  const st = friendStatus(f);
+  const draw = () => {
+    sh.innerHTML = `<div class="pf-sheet">
+      <div class="pf-head sm">${ava(f, 'xl')}${f.loc ? '<i class="fr-live big"></i>' : ''}<h2>${esc(f.name)}</h2><p class="pf-handle">@${esc(f.handle)}</p>${f.bio ? `<p class="pf-bio">${esc(f.bio)}</p>` : ''}</div>
+      <div class="pf-stats"><div><b>${(f.fests || []).length}</b><span>festivaluri</span></div><div><b>${f.friends}</b><span>prieteni</span></div><div><b>${common.length}</b><span>în comun</span></div></div>
+      ${f.friend ? `<div class="pf-status ${st.live ? 'on' : ''}">${icon(st.live ? 'pin' : 'calendar', 16)}<span class="grow">${esc(st.txt)}</span>${f.loc ? `<button class="btn small" data-map>${icon('map', 15)}Vezi pe hartă</button>` : ''}</div>` : f.going ? `<div class="pf-status">${icon('calendar', 16)}<span class="grow">Merge la ${esc(BRANDS[f.going]?.name || f.going)}</span></div>` : ''}
+      ${(f.fests || []).length ? `<p class="fr-h">Festivaluri</p><div class="pf-fests sm">${f.fests.map(id => `<div class="pf-fest">${brandTile(id)}<b>${esc(BRANDS[id]?.name || id)}</b>${common.includes(id) ? '<small class="lime">și tu</small>' : ''}</div>`).join('')}</div>` : ''}
+      <div style="margin-top:18px">${f.friend ? `<button class="btn block ghost" data-rm>Elimină din prieteni</button>`
+        : f.requested ? '<button class="btn block ghost" disabled>Cerere trimisă</button>'
+        : `<button class="btn block" data-add>${icon('userPlus', 18)}${f.wantsMe ? 'Acceptă cererea' : 'Adaugă la prieteni'}</button>`}</div>
+      ${!f.friend ? '<p class="note" style="margin-top:12px">Locația o vezi doar la prieteni, și doar cât au pornit modul buddy la festival.</p>' : ''}</div>`;
+    $('[data-add]', sh)?.addEventListener('click', async e => { e.currentTarget.disabled = true; try { const r = await N.addFriend(f.handle); f.friend = r === 'friends'; f.requested = r === 'requested'; draw(); toast(f.friend ? 'Sunteți prieteni' : 'Cerere trimisă', `@${f.handle}`); } catch (err) { toast('Nu a mers', err.message); } });
+    $('[data-rm]', sh)?.addEventListener('click', async () => { await N.removeFriend(f.handle).catch(() => { }); f.friend = false; f.loc = null; draw(); });
+    $('[data-map]', sh)?.addEventListener('click', () => { closeSheet(); showFriendOnMap(f); });
+  };
+  draw();
+}
+function showFriendOnMap(f) {
+  const fest = f.going || 'vyra';
+  if (!festAccount(fest).linked) { toast(`Deschide ${BRANDS[fest]?.name || 'festivalul'}`, 'Harta se vede din aplicația festivalului, după ce adaugi biletul.'); return; }
+  state.activeFest = fest; save(); unmount(); onShowFriend?.(f);
+}
+function editProfile() {
+  const a = state.account; let ok = true, t = 0;
+  const sh = openSheet(`<form class="hub-form" novalidate><h2>Editează profilul</h2>
+    <button type="button" class="photo-pick ${a.photo ? 'has' : ''}" data-photo><span class="pp-ring">${a.photo ? `<img src="${a.photo}" alt="">` : icon('camera', 26)}</span><span><b>${a.photo ? 'Schimbă poza' : 'Adaugă o poză'}</b><small>Prietenii te recunosc după ea.</small></span></button>
+    <input type="file" accept="image/*" capture="user" data-file hidden>
+    <label class="field"><span>Nume</span><input data-name maxlength="40" value="${esc(a.name)}"></label>
+    <label class="field handle"><span>Handle</span><i class="at">@</i><input data-handle autocapitalize="none" spellcheck="false" maxlength="20" value="${esc(a.handle || '')}"><em class="h-state" data-hstate></em></label>
+    <label class="field"><span>Despre tine</span><input data-bio maxlength="120" placeholder="ex. Techno, cafea, repeat." value="${esc(a.bio || '')}"></label>
+    <p class="form-err" data-err hidden></p>
+    <button class="btn block" data-save>Salvează</button></form>`);
+  let photo = a.photo; bindPhoto(sh, p => { photo = p; });
+  const hIn = $('[data-handle]', sh), hs = $('[data-hstate]', sh);
+  hIn.oninput = () => {
+    const h = hIn.value.trim().toLowerCase().replace(/^@/, ''); hIn.value = h; clearTimeout(t);
+    if (h === a.handle) { ok = true; hs.className = 'h-state'; hs.innerHTML = ''; return; }
+    ok = false; if (!HANDLE_RE.test(h)) { hs.className = 'h-state bad'; hs.innerHTML = icon('close', 15); return; }
+    hs.className = 'h-state wait'; hs.innerHTML = '<span class="spin"></span>';
+    t = setTimeout(async () => { let free = true; if (N.net.ok) { try { free = (await N.checkHandle(h)).available; } catch { } } ok = free; hs.className = `h-state ${free ? 'ok' : 'bad'}`; hs.innerHTML = icon(free ? 'check' : 'close', 15); }, 350);
+  };
+  $('form', sh).onsubmit = async e => {
+    e.preventDefault();
+    const err = $('[data-err]', sh), name = $('[data-name]', sh).value.trim(), handle = hIn.value.trim(), bio = $('[data-bio]', sh).value.trim();
+    if (name.length < 2) { err.textContent = 'Scrie-ți numele.'; err.hidden = false; return; }
+    if (!ok) { err.textContent = `@${handle} nu e disponibil.`; err.hidden = false; return; }
+    if (online()) { try { await N.updateProfile({ name, handle, bio }); } catch (x) { err.textContent = x.message; err.hidden = false; return; } }
+    Object.assign(a, { name, handle, bio, photo }); save(); persistUser(); closeSheet(); profile(); toast('Profil salvat');
+  };
+}
+function signOut() {
+  persistUser(); N.signOutServer();
+  Object.assign(state, { account: null, tickets: [], festAccounts: {}, activeFest: null }); save(); welcome();
+}
+function deleteAccountSheet() {
+  const sh = openSheet(`<div><h2>Ștergi contul?</h2><p class="mute" style="margin-top:8px">Se șterg profilul, prietenii, biletele salvate și soldul de pe telefon. Nu se poate anula.</p>
+    <button class="btn block danger" data-yes style="margin-top:18px">Șterge definitiv</button><button class="btn block ghost" data-no style="margin-top:10px">Renunț</button></div>`);
+  $('[data-no]', sh).onclick = closeSheet;
+  $('[data-yes]', sh).onclick = async () => {
+    if (state.account?.email === TEST_ACCOUNT.email) { closeSheet(); toast('Contul de test rămâne', 'Ieși din cont dacă vrei să încerci alt cont.'); return; }
+    try { if (online()) await N.deleteAccount(); } catch { }
+    const all = users(); delete all[state.account?.email]; localStorage.setItem(USERS, JSON.stringify(all));
+    Object.assign(state, { account: null, tickets: [], festAccounts: {}, activeFest: null }); save(); closeSheet(); welcome(); toast('Cont șters');
+  };
 }
 
 // intrarea în hub: bun venit (fără cont) sau lista de festivaluri
@@ -489,3 +724,4 @@ export function openHub() {
   closeSheet();
   if (!state.account) welcome(); else home();
 }
+export function openProfile() { document.querySelector('.page.open')?.classList.remove('open'); closeSheet(); profile(); }

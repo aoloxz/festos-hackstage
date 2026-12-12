@@ -191,14 +191,21 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   }
   const POI_3D = {
     food(p) {
-      if (p.menu === 'court') {
+      if (p.id === 'f1') {
         box(411, 616, 70, 66, .4, '#3a332c');
         box(410, 594, 58, 26, 13, '#5a4c40', { poi: p.id });
         truck(392, 647, 0, POI_TYPES.food.color, p.id); truck(422, 649, 0, '#e8e8ed', p.id);
-      } else if (p.menu === 'street') {
+      } else if (p.id === 'f2') {
         box(812, 560, 34, 80, .4, '#3e372e');
         [530, 558, 586].forEach((y, i) => truck(782, y, 1, i % 2 ? '#e8e8ed' : POI_TYPES.food.color, p.id));
         [[808, 532], [822, 560], [808, 588]].forEach(([x, y]) => umbrella(x, y, '#e6dfd2'));
+      } else if (p.id !== 'f3') {
+        // spațiu generic (ca în 2D): chioșc rotund cu umbrele sau food truck cu platformă
+        box(p.x, p.y + 10, 70, 50, .4, '#3a332c');
+        if (p.menu === 'coffee' || p.menu === 'sweets') {
+          cyl(p.x, p.y - 6, 12, 9, '#5a4c40', { poi: p.id });
+          [[p.x - 22, p.y + 16], [p.x + 22, p.y + 16], [p.x, p.y + 26]].forEach(([x, y]) => umbrella(x, y, '#ece6da'));
+        } else truck(p.x, p.y - 8, 0, POI_TYPES.food.color, p.id);
       } else {
         box(590, 1134, 56, 26, .4, '#3a332c');
         box(590, 1106, 50, 28, 13, '#6a463a', { poi: p.id });

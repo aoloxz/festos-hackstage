@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import CoreLocation
 
 struct PlayView: View {
     @Environment(FestStore.self) private var store
@@ -151,59 +152,207 @@ struct QuizView: View {
 }
 
 // MARK: Fit Check
+// 3 categorii: SOLO (1 persoană), DUO (2), GRUP (3+). Poza se face doar cu camera, iar locația GPS din momentul pozei
+// trebuie să fie în perimetrul festivalului. Nu e nevoie de grup: contul anonim se face din numele tău la primul like.
+struct FitCat: Identifiable { let id: String; let label: String; let sub: String; let art: String }
+let fitCats = [FitCat(id: "solo", label: "SOLO", sub: "1 persoană", art: "FitCatSolo"),
+               FitCat(id: "duo", label: "DUO", sub: "2 persoane", art: "FitCatDuo"),
+               FitCat(id: "grup", label: "GRUP", sub: "3+ persoane", art: "FitCatGrup")]
+
+private struct DemoFit { let id: String; let user: String; let votes: Int; let image: String; let category: String }
+private let demoFits: [DemoFit] = [
+    DemoFit(id: "fit-solo1", user: "ana.mrc", votes: 418, image: "FitSolo1", category: "solo"),
+    DemoFit(id: "fit-solo2", user: "vlad.cargo", votes: 377, image: "FitSolo2", category: "solo"),
+    DemoFit(id: "fit-solo3", user: "denisa.blue", votes: 351, image: "FitSolo3", category: "solo"),
+    DemoFit(id: "fit-solo4", user: "tudor.92", votes: 264, image: "FitSolo4", category: "solo"),
+    DemoFit(id: "fit-solo5", user: "rares.linen", votes: 203, image: "FitSolo5", category: "solo"),
+    DemoFit(id: "fit-solo6", user: "ilinca.plaid", votes: 171, image: "FitSolo6", category: "solo"),
+    DemoFit(id: "fit-duo1", user: "maria&alex", votes: 395, image: "FitDuo1", category: "duo"),
+    DemoFit(id: "fit-duo2", user: "bia_si_ioana", votes: 338, image: "FitDuo2", category: "duo"),
+    DemoFit(id: "fit-duo3", user: "mihnea.duo", votes: 246, image: "FitDuo3", category: "duo"),
+    DemoFit(id: "fit-grup1", user: "gasca_sunset", votes: 402, image: "FitGrup1", category: "grup"),
+    DemoFit(id: "fit-grup2", user: "night_crew", votes: 311, image: "FitGrup2", category: "grup"),
+    DemoFit(id: "fit-grup3", user: "vyra_squad", votes: 229, image: "FitGrup3", category: "grup"),
+]
+private struct LocalFit: Identifiable { let id = UUID().uuidString; let category: String; let image: UIImage }
+private struct FitItem: Identifiable {
+    let id: String; let user: String; let votes: Int; let liked: Bool; let mine: Bool; let remote: Bool
+    var asset: String? = nil; var url: URL? = nil; var local: UIImage? = nil
+}
+
 struct FitCheckView: View {
     @Environment(FestStore.self) private var store
-    @State private var item: PhotosPickerItem?
-    @State private var mine: [UIImage] = []
+    @State private var cat: String?
+    @State private var remote: [CloudFit] = []
+    @State private var mine: [LocalFit] = []
     @State private var camera = false
-    private let demo: [(String, String, Int, Double)] = [("fit1", "andreea.v", 412, 0.83), ("fit2", "mihnea", 389, 0.53), ("fit3", "cami_rave", 356, 0.11), ("fit4", "tudor.fx", 241, 0.72), ("fit5", "ilinca", 198, 0.94), ("fit6", "dragos.m", 150, 0.33)]
+    @State private var posting = false
+    // perimetrul demo VYRA; când serverul răspunde, folosim perimetrul lui (nil = verificare oprită)
+    @State private var geofence: FitGeofence? = FitGeofence(lat: 44.2465, lon: 28.6232, r: 1200)
+    private let likeRed = Color(hex: "#FF3040")
+    private var online: Bool { store.cloud.reachable }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Postează-ți ținuta, votează-le pe ale altora. Top 3 la 23:59 câștigă premii.").foregroundStyle(Theme.mute)
-                HStack {
-                    Button { camera = true } label: { Label("Fă o poză", systemImage: "camera") }.buttonStyle(GradButtonStyle())
-                    PhotosPicker(selection: $item, matching: .images) { Label("Din galerie", systemImage: "photo") }.buttonStyle(GradButtonStyle(ghost: true))
-                }
-                let sorted = demo.sorted { v($0) > v($1) }
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(mine.indices, id: \.self) { k in
-                        Image(uiImage: mine[k]).resizable().scaledToFill().frame(height: 220).clipped().clipShape(RoundedRectangle(cornerRadius: 20))
-                            .overlay(alignment: .bottomLeading) { Text("@tu").font(.system(size: 12, weight: .bold)).padding(10) }
+                Text("Alege categoria, postează-ți ținuta și dă like celor care îți plac. Top 3 din fiecare categorie la 23:59 câștigă premii.").foregroundStyle(Theme.mute)
+                HStack(spacing: 10) { ForEach(fitCats) { c in catCard(c) } }
+                if let c = fitCats.first(where: { $0.id == cat }) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "mappin.and.ellipse").foregroundStyle(Theme.lime)
+                        (Text("Doar poze făcute în festival. ").bold() + Text("Poza se face din aplicație, cu camera, iar locația GPS din momentul pozei trebuie să fie în interiorul festivalului. Pozele din galerie sau din afara festivalului nu sunt eligibile."))
+                            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(Array(sorted.enumerated()), id: \.element.0) { item in
-                        let rank = item.offset, f = item.element
-                        ZStack(alignment: .bottom) {
-                            LinearGradient(colors: [Color(hue: f.3, saturation: 0.8, brightness: 0.85), Color(hue: f.3, saturation: 0.7, brightness: 0.2)], startPoint: .top, endPoint: .bottom)
-                            Image(systemName: "figure.stand").resizable().scaledToFit().padding(40).foregroundStyle(.black.opacity(0.6))
-                            HStack {
-                                Text("@\(f.1)").font(.system(size: 12, weight: .semibold))
-                                Spacer()
-                                Button { store.saved.fitVotes[f.0] = !(store.saved.fitVotes[f.0] ?? false) } label: {
-                                    Label("\(v(f))", systemImage: store.saved.fitVotes[f.0] == true ? "heart.fill" : "heart").font(.system(size: 12, weight: .bold))
-                                        .padding(.horizontal, 10).padding(.vertical, 6).background(store.saved.fitVotes[f.0] == true ? AnyShapeStyle(Theme.grad) : AnyShapeStyle(.white.opacity(0.15)), in: Capsule())
-                                }.buttonStyle(.plain).sensoryFeedback(.impact, trigger: store.saved.fitVotes[f.0])
-                            }.padding(10).background(LinearGradient(colors: [.clear, Theme.ink.opacity(0.9)], startPoint: .top, endPoint: .bottom))
-                        }
-                        .frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 20))
-                        .overlay(alignment: .topLeading) { if rank < 3 { Text("\(rank + 1)").font(Theme.display(13)).foregroundStyle(.black).frame(width: 28, height: 28).background(Theme.amber, in: Circle()).padding(8) } }
+                    .padding(12).background(Theme.lime.opacity(0.07), in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.lime.opacity(0.3), lineWidth: 0.5))
+                    Button { openCamera() } label: { Label(posting ? "Se verifică…" : "Postează fit-ul · \(c.label)", systemImage: "camera") }
+                        .buttonStyle(GradButtonStyle()).disabled(posting)
+                    let list = items(c.id)
+                    if list.isEmpty { Text("Încă nu e niciun fit aici. Fii primul.").foregroundStyle(Theme.mute) }
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { e in fitCard(e.element, rank: e.offset) }
                     }
+                } else {
+                    Text("Alege o categorie ca să vezi clasamentul și să-ți postezi fit-ul.").font(.system(size: 13)).foregroundStyle(Theme.mute)
                 }
                 Text("Moderare: pozele trec printr-un filtru automat și pot fi raportate. Le ștergi oricând; după festival dispar.").font(.system(size: 12)).foregroundStyle(Theme.mute)
             }.padding(18)
         }
         .navigationTitle("Fit Check")
-        .onChange(of: item) { _, it in Task { if let d = try? await it?.loadTransferable(type: Data.self), let img = UIImage(data: d) { mine.insert(img, at: 0); store.show("Fit postat!", "Prietenii pot vota de acum.") } } }
-        .fullScreenCover(isPresented: $camera) { CameraPicker { if let img = $0 { mine.insert(img, at: 0); store.show("Fit postat!", "Prietenii pot vota de acum.") } }.ignoresSafeArea() }
+        .task { if online, let g = await store.cloud.fitGeofence() { geofence = g } }
+        .task(id: cat) { while !Task.isCancelled { await reload(); try? await Task.sleep(for: .seconds(15)) } }
+        .fullScreenCover(isPresented: $camera) { CameraPicker(cameraOnly: true) { img in if let img { Task { await post(img) } } }.ignoresSafeArea() }
     }
-    private func v(_ f: (String, String, Int, Double)) -> Int { f.2 + (store.saved.fitVotes[f.0] == true ? 1 : 0) }
+
+    private func catCard(_ c: FitCat) -> some View {
+        let on = cat == c.id
+        let n = (cat == nil || on) ? demoFits.filter { $0.category == c.id }.count + (on ? remote.count : 0) : 0
+        return Button { withAnimation(.snappy) { cat = on ? nil : c.id } } label: {
+            Color.clear.aspectRatio(9 / 16, contentMode: .fit)
+                .overlay { Image(c.art).resizable().scaledToFill() }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.label).font(Theme.display(18, .heavy)).tracking(0.8)
+                        Text(c.sub).font(.system(size: 11, weight: .semibold)).opacity(0.85)
+                        if n > 0 { Text("\(n) fit-uri").font(.system(size: 10, weight: .semibold)).opacity(0.6) }
+                    }.foregroundStyle(.white).padding(10)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(on ? Theme.lime : .white.opacity(0.16), lineWidth: on ? 2 : 0.5))
+                .opacity(cat != nil && !on ? 0.55 : 1)
+        }.buttonStyle(.plain).sensoryFeedback(.selection, trigger: cat)
+    }
+
+    private func items(_ c: String) -> [FitItem] {
+        let live = remote.filter { ($0.category ?? "solo") == c }.sorted { $0.votes > $1.votes }.map {
+            FitItem(id: $0.id, user: $0.user, votes: $0.votes, liked: $0.voted, mine: $0.mine, remote: true, url: store.cloud.mediaURL($0.img))
+        }
+        let local = mine.filter { $0.category == c }.map {
+            FitItem(id: $0.id, user: "tu", votes: store.saved.fitVotes[$0.id] == true ? 1 : 0, liked: store.saved.fitVotes[$0.id] == true, mine: true, remote: false, local: $0.image)
+        }
+        let demo = demoFits.filter { $0.category == c }.map { d -> FitItem in
+            let l = store.saved.fitVotes[d.id] == true
+            return FitItem(id: d.id, user: d.user, votes: d.votes + (l ? 1 : 0), liked: l, mine: false, remote: false, asset: d.image)
+        }
+        return live + (local + demo).sorted { $0.votes > $1.votes }
+    }
+
+    private func fitCard(_ f: FitItem, rank: Int) -> some View {
+        Color.clear.frame(height: 230)
+            .overlay {
+                if let a = f.asset { Image(a).resizable().scaledToFill() }
+                else if let l = f.local { Image(uiImage: l).resizable().scaledToFill() }
+                else { AsyncImage(url: f.url) { $0.resizable().scaledToFill() } placeholder: { Theme.night } }
+            }
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 6) {
+                    Text("@\(f.user)\(f.mine ? " (tu)" : "")\(f.remote ? "" : " · demo")").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button { like(f) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: f.liked ? "heart.fill" : "heart").foregroundStyle(f.liked ? likeRed : .white).symbolEffect(.bounce, value: f.liked)
+                            Text("\(f.votes)").foregroundStyle(.white).monospacedDigit()
+                        }
+                        .font(.system(size: 12, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.black.opacity(0.35), in: Capsule()).overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 0.5))
+                    }.buttonStyle(.plain).disabled(f.remote && f.mine).sensoryFeedback(.impact, trigger: f.liked)
+                }
+                .padding(10).padding(.top, 24)
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .overlay(alignment: .topLeading) { if rank < 3 { Text("\(rank + 1)").font(Theme.display(13)).foregroundStyle(.black).frame(width: 28, height: 28).background(Theme.amber, in: Circle()).padding(8) } }
+            .overlay(alignment: .topTrailing) {
+                if f.remote && f.mine {
+                    Button("Șterge") { Task { try? await store.cloud.deleteFit(f.id); await reload() } }
+                        .font(.system(size: 11, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(0.7), in: Capsule()).padding(8)
+                }
+            }
+    }
+
+    private func reload() async {
+        guard online, let c = cat else { return }
+        if let r = try? await store.cloud.fits(category: c) { remote = r }
+    }
+
+    private func like(_ f: FitItem) {
+        guard f.remote else { store.saved.fitVotes[f.id] = !(store.saved.fitVotes[f.id] ?? false); return }
+        Task {
+            do {
+                try await store.cloud.ensureUser(name: store.saved.displayName)
+                let r = try await store.cloud.voteFit(f.id)
+                if let i = remote.firstIndex(where: { $0.id == f.id }) { remote[i].votes = r.votes; remote[i].voted = r.voted }
+            } catch { store.show("Like-ul nu a mers", error.localizedDescription) }
+        }
+    }
+
+    private func openCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { store.show("Camera nu e disponibilă", "Fit-urile se fac doar cu camera telefonului, din aplicație."); return }
+        store.location.request() // pornim GPS-ul odată cu camera, ca locația să fie cea din momentul pozei
+        camera = true
+    }
+
+    private func post(_ img: UIImage) async {
+        guard let c = cat else { return }
+        let takenAt = Date()
+        posting = true; defer { posting = false }
+        // așteptăm o locație proaspătă (max ~10 s)
+        var loc: CLLocation?
+        for _ in 0..<20 {
+            if let l = store.location.last, Date().timeIntervalSince(l.timestamp) < 120 { loc = l; break }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        guard let l = loc else { store.show("Fit-ul nu a fost postat", "Permite accesul la locație: așa confirmăm că poza e făcută în festival."); return }
+        if let g = geofence, l.distance(from: CLLocation(latitude: g.lat, longitude: g.lon)) > g.r + min(l.horizontalAccuracy, 50) {
+            store.show("Poza nu e eligibilă", "Nu e făcută în interiorul festivalului."); return
+        }
+        let small = resized(img, limit: 900)
+        if online {
+            guard let jpeg = small.jpegData(compressionQuality: 0.8) else { return }
+            do {
+                try await store.cloud.ensureUser(name: store.saved.displayName)
+                try await store.cloud.postFit(jpeg: jpeg, category: c, lat: l.coordinate.latitude, lon: l.coordinate.longitude, accuracy: l.horizontalAccuracy, takenAt: takenAt)
+                store.show("Fit postat!", "Toți participanții îl pot vedea și îi pot da like.")
+                await reload()
+            } catch { store.show("Fit-ul nu a fost postat", error.localizedDescription) }
+        } else {
+            mine.insert(LocalFit(category: c, image: small), at: 0)
+            store.show("Fit postat!", "Salvat pe telefon (mod demo, fără server).")
+        }
+    }
+    private func resized(_ img: UIImage, limit: CGFloat) -> UIImage {
+        let k = min(1, limit / max(img.size.width, img.size.height))
+        guard k < 1 else { return img }
+        let size = CGSize(width: img.size.width * k, height: img.size.height * k)
+        return UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+    }
 }
 
 struct CameraPicker: UIViewControllerRepresentable {
+    var cameraOnly = false // Fit Check: fără galerie
     var done: (UIImage?) -> Void
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let p = UIImagePickerController()
-        p.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        p.sourceType = cameraOnly || UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
         if p.sourceType == .camera { p.cameraDevice = .front }
         p.delegate = context.coordinator
         return p

@@ -11,6 +11,8 @@ export const net = {
   base: saved.base || '', // gol = același domeniu ca aplicația
   user: saved.user || null,
   squad: null,
+  friends: [],          // prietenii (după @handle), cu locația lor cât au buddy mode pornit
+  requests: [],         // cereri de prietenie primite
   live: false,          // stream-ul realtime e conectat
 };
 const persist = () => localStorage.setItem(LS, JSON.stringify({ base: net.base, user: net.user }));
@@ -49,9 +51,9 @@ export async function connect(base = net.base) {
   return net.ok;
 }
 
-export async function ensureUser(name) {
+export async function ensureUser(name, profile = {}) {
   if (net.user) { if (name && name !== net.user.name) await rename(name); return net.user; }
-  const { user } = await api('/api/users', { method: 'POST', body: { name } });
+  const { user } = await api('/api/users', { method: 'POST', body: { name, ...profile } });
   net.user = user; persist();
   // fiecare telefon pornește din alt loc al festivalului (altfel toți ar sta suprapuși la intrare);
   // cu GPS pornit, deplasarea reală se proiectează de aici încolo
@@ -61,6 +63,21 @@ export async function ensureUser(name) {
   openStream(); emit('net');
   return user;
 }
+// ---------- profil, @handle și prieteni ----------
+export const checkHandle = h => api(`/api/handles/${encodeURIComponent(String(h).replace(/^@/, '').toLowerCase())}`, { timeout: 5000 });
+export async function updateProfile(p) { const { user } = await api('/api/me', { method: 'PATCH', body: p }); net.user = { ...net.user, ...user }; persist(); emit('net'); return net.user; }
+export const searchPeople = q => api(`/api/people?q=${encodeURIComponent(q)}`).then(r => r.people);
+export const person = h => api(`/api/people/${encodeURIComponent(h)}`).then(r => r.person);
+export async function loadFriends() {
+  if (!net.ok || !net.user) return net.friends;
+  try { const r = await api('/api/friends'); net.friends = r.friends; net.requests = r.requests; applySquad(); emit('net:friends'); } catch { }
+  return net.friends;
+}
+export async function addFriend(h) { const r = await api(`/api/friends/${encodeURIComponent(h)}`, { method: 'POST' }); await loadFriends(); return r.status; }
+export async function removeFriend(h) { await api(`/api/friends/${encodeURIComponent(h)}`, { method: 'DELETE' }); await loadFriends(); }
+// iese din contul de pe server de pe acest telefon (contul rămâne; altă persoană poate intra)
+export function signOutServer() { closeStream(); net.user = null; net.squad = null; net.friends = []; net.requests = []; persist(); applySquad(); emit('net'); }
+export function useServerUser(u) { closeStream(); net.user = u; persist(); if (net.ok) { openStream(); loadFriends(); } emit('net'); }
 export async function rename(name) { const { user } = await api('/api/me', { method: 'PATCH', body: { name } }); net.user = { ...net.user, ...user }; persist(); emit('net'); }
 export async function deleteAccount() { await api('/api/me', { method: 'DELETE' }); closeStream(); net.user = null; net.squad = null; persist(); applySquad(); emit('net'); }
 
@@ -77,10 +94,11 @@ function ago(at) {
 }
 // membrii grupului (fără tine) care își partajează locația devin „prieteni” pe hartă
 function applySquad() {
-  const s = net.squad;
-  if (!s) { setLiveFriends(null); return; }
-  setLiveFriends(s.members.filter(m => !m.me && m.loc && Date.now() - m.loc.at < 30 * 60000).map(m => ({
-    id: m.id, name: m.name, color: m.color, x: m.loc.x, y: m.loc.y,
+  const s = net.squad, fr = net.friends.filter(f => f.loc);
+  if (!s && !fr.length) { setLiveFriends(null); return; }
+  const list = [...(s?.members || []).filter(m => !m.me), ...fr.filter(f => !s?.members.some(m => m.id === f.id))];
+  setLiveFriends(list.filter(m => m.loc && Date.now() - m.loc.at < 30 * 60000).map(m => ({
+    id: m.id, name: m.handle ? m.name.split(' ')[0] : m.name, handle: m.handle, color: m.color, x: m.loc.x, y: m.loc.y,
     battery: m.loc.battery ?? '–', seen: `${ago(m.loc.at)}${m.loc.mode === 'gps' ? ' · GPS' : ''}`, live: true,
   })));
 }
@@ -91,7 +109,7 @@ let lastSent = 0, lastPos = '', battery = null;
 navigator.getBattery?.().then(b => { battery = Math.round(b.level * 100); b.onlevelchange = () => { battery = Math.round(b.level * 100); }; }).catch(() => { });
 export function shareNow() { lastSent = 0; lastPos = ''; shareTick(); }
 export function shareTick() {
-  if (!net.ok || !net.user || !net.squad) return;
+  if (!net.ok || !net.user || (!net.squad && !net.friends.length)) return;
   if (!state.buddy) {
     if (lastPos !== 'off') { lastPos = 'off'; api('/api/location', { method: 'POST', body: { sharing: false } }).catch(() => { lastPos = ''; }); }
     return;
@@ -112,8 +130,10 @@ export const sendPing = (kind, to) => api('/api/ping', { method: 'POST', body: {
 export const sendCard = (to, card) => api('/api/cards/send', { method: 'POST', body: { to, artist: card.artist, rarity: card.rarity } });
 
 // ---------- social ----------
-export const fits = () => api('/api/fits');
-export const postFit = (image, caption) => api('/api/fits', { method: 'POST', body: { image, caption }, timeout: 30000 });
+export const fits = category => api('/api/fits' + (category ? `?category=${encodeURIComponent(category)}` : ''));
+export const fitRules = () => api('/api/fits/rules');
+// fit = { image, category, lat, lon, accuracy, takenAt, source: 'camera' }
+export const postFit = fit => api('/api/fits', { method: 'POST', body: fit, timeout: 30000 });
 export const voteFit = id => api(`/api/fits/${id}/vote`, { method: 'POST' });
 export const deleteFit = id => api(`/api/fits/${id}`, { method: 'DELETE' });
 export const reportFit = id => api(`/api/fits/${id}/report`, { method: 'POST' });
@@ -134,9 +154,12 @@ function openStream() {
   const J = f => e => { let d = null; try { d = JSON.parse(e.data); } catch { } f(d); };
   es.addEventListener('hello', J(d => {
     retry = 0; net.live = true; net.squad = d.squad; Object.assign(community, d.queues || {});
-    applySquad(); shareNow(); emit('net'); emit('queues');
+    applySquad(); shareNow(); emit('net'); emit('queues'); loadFriends();
   }));
   es.addEventListener('squad', () => refreshSquad());
+  es.addEventListener('friends', () => loadFriends());
+  es.addEventListener('friend-request', J(d => { loadFriends(); emit('net:friend-request', d); }));
+  es.addEventListener('friend-loc', J(d => { const f = net.friends.find(x => x.id === d.id); if (f) { f.loc = d.loc; applySquad(); } }));
   es.addEventListener('loc', J(d => {
     const m = net.squad?.members.find(x => x.id === d.id); if (!m) return refreshSquad();
     m.loc = d.loc; m.online = true; applySquad();
@@ -151,3 +174,7 @@ function openStream() {
 function closeStream() { es?.close(); es = null; net.live = false; }
 addEventListener('online', () => { if (!net.ok) connect(); });
 setInterval(applySquad, 30000); // reîmprospătează „văzut acum X min”
+
+// ---------- cont FestOS (email + parolă, pe server) ----------
+export async function serverSignup(body) { const { user } = await api('/api/auth/signup', { method: 'POST', body }); useServerUser(user); return user; }
+export async function serverLogin(email, password) { const { user } = await api('/api/auth/login', { method: 'POST', body: { email, password } }); useServerUser(user); return user; }

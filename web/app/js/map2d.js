@@ -182,16 +182,16 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const isMajor = ([a, b]) => MAJOR.has(`${a}-${b}`) || MAJOR.has(`${b}-${a}`);
   const minorD = EDGES.filter(e => !isMajor(e)).map(seg).join(' ');
   const majorD = EDGES.filter(isMajor).map(seg).join(' ');
-  el('path', { d: minorD, stroke: C.pathCase, 'stroke-width': 26, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
-  el('path', { d: majorD, stroke: C.pathCase, 'stroke-width': 34, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
-  el('path', { d: minorD, stroke: C.path, 'stroke-width': 20, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
-  el('path', { d: majorD, stroke: '#424247', 'stroke-width': 28, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  el('path', { d: minorD, stroke: C.pathCase, 'stroke-width': 42, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  el('path', { d: majorD, stroke: C.pathCase, 'stroke-width': 54, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  el('path', { d: minorD, stroke: C.path, 'stroke-width': 34, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  el('path', { d: majorD, stroke: '#424247', 'stroke-width': 46, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
   // pavaj: linie centrală discretă, doar de aproape
   el('path', { d: majorD, stroke: '#fff', 'stroke-opacity': .06, 'stroke-width': 1, 'stroke-dasharray': '10 12', fill: 'none', class: 'lod-near' }, paths);
   // piațete în intersecții importante
   PLAZAS.forEach(([x, y, r]) => {
-    el('circle', { cx: x, cy: y, r: r + 4, fill: C.pathCase }, paths);
-    el('circle', { cx: x, cy: y, r, fill: C.plaza }, paths);
+    el('circle', { cx: x, cy: y, r: r + 18, fill: C.pathCase }, paths);
+    el('circle', { cx: x, cy: y, r: r + 13, fill: C.plaza }, paths);
     el('circle', { cx: x, cy: y, r: r - 9, fill: 'none', stroke: '#fff', 'stroke-opacity': .05, class: 'lod-near' }, paths);
   });
   // numele aleilor (ca străzile din Apple Maps), doar de aproape
@@ -213,17 +213,11 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     tp.textContent = name;
   });
 
-  // ================= zone de public + CrowdPulse =================
-  const crowdG = layer('crowd-floors');
+  // ================= CrowdPulse (zonele de public conturate au fost scoase) =================
   const L = (s, lx, ly) => {
     const a = (FACING[s.id] - 90) * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
     return [s.x + lx * c - ly * sn, s.y + lx * sn + ly * c];
   };
-  for (const s of STAGES) {
-    const g = el('g', { transform: `translate(${s.x} ${s.y}) rotate(${FACING[s.id] - 90})` }, crowdG);
-    el('ellipse', { cx: 0, cy: 92, rx: 94, ry: 64, fill: s.color, opacity: .07 }, g);
-    el('ellipse', { cx: 0, cy: 92, rx: 94, ry: 64, fill: 'none', stroke: s.color, 'stroke-opacity': .3, 'stroke-dasharray': '2 7', 'stroke-linecap': 'round', 'stroke-width': 1.6 }, g);
-  }
   const heat = layer('heat', { 'data-layer': 'heat', filter: 'url(#soft)' });
   const heatBlobs = STAGES.map(s => {
     const a = (FACING[s.id] * Math.PI) / 180;
@@ -269,17 +263,37 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     });
   }
 
+  // spațiu de mâncare generic, desenat în jurul locului: food truck + mese, sau chioșc rotund cu umbrele (cafea, deserturi)
+  function foodStall(p) {
+    const kiosk = p.menu === 'coffee' || p.menu === 'sweets';
+    const accent = { coffee: '#c8a27a', sweets: '#ff8fb1', wok: '#ff5a3c', langos: '#ffd36b' }[p.menu] || POI_TYPES.food.color;
+    deck(p.x, p.y + 10, 70, 50, 10);
+    if (kiosk) {
+      add(p.y + 4, g => {
+        const b = extrude(g, ring(p.x, p.y - 6, 12, 16), 9, { roof: '#4a3f37', wall: '#3a302a' });
+        el('circle', { cx: p.x, cy: p.y - 6, r: 12, fill: 'none', stroke: accent, 'stroke-width': 2.2, opacity: .9 }, b.roofG);
+        tapFor.set(b.g, p.id);
+      });
+      [[p.x - 22, p.y + 16], [p.x + 22, p.y + 16], [p.x, p.y + 26]].forEach(([x, y], i) => umbrella(x, y, i % 2 ? accent : '#ece6da', 6.5, 9));
+    } else {
+      truck(p.x, p.y - 8, 0, accent, p.id);
+      tables(p.x - 20, p.y + 12, 4, 2, 13, 13);
+    }
+  }
+
   const POI_BUILD = {
     food(p) {
-      if (p.menu === 'court') {
+      if (p.id === 'f1') {
         deck(411, 616, 70, 66, 10);
         tables(390, 618, 4, 2, 13, 13);
         add(604, g => { const b = extrude(g, box(410, 594, 58, 26), 13, { roof: '#4b4037' }); stripes(b.roofG, box(410, 594, 58, 26), '#5a4c40', 6); tapFor.set(b.g, p.id); });
         truck(392, 647, 0, POI_TYPES.food.color, p.id); truck(422, 649, 0, '#e8e8ed', p.id);
-      } else if (p.menu === 'street') {
+      } else if (p.id === 'f2') {
         deck(812, 560, 34, 80, 8, '#3a342c');
         [530, 558, 586].forEach((y, i) => truck(782, y, 90, i % 2 ? '#e8e8ed' : POI_TYPES.food.color, p.id));
         [[808, 532], [822, 560], [808, 588]].forEach(([x, y]) => umbrella(x, y, '#e6dfd2', 7, 9));
+      } else if (p.id !== 'f3') {
+        foodStall(p);
       } else {
         deck(590, 1134, 56, 26, 8);
         add(1120, g => {
@@ -431,6 +445,12 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     }
   }
   for (const p of POIS) POI_BUILD[p.type]?.(p);
+  // zone de picnic (decor, fără pin): mese și umbrele în spațiile mari dintre alei, ca festivalul să pară plin
+  [[612, 548], [232, 1062]].forEach(([x, y]) => {
+    deck(x, y, 74, 54, 12, '#2a2a27');
+    tables(x - 24, y - 12, 4, 3, 16, 13);
+    [[x - 30, y + 22], [x + 30, y - 22]].forEach(([ux, uy], i) => umbrella(ux, uy, i ? '#d6ff54' : '#ece6da', 7, 9));
+  });
 
   // scenele nu mai au construcție desenată: în locul ei stă logo-ul mare al scenei (vezi pinii scenelor)
 

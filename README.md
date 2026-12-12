@@ -16,7 +16,8 @@ Demo-ul folosește un festival fictiv, **VYRA Music & Arts Festival 2027** (powe
 1. [railway.com](https://railway.com) → **New Project → Deploy from GitHub repo** → `aoloxz/festos-hackstage` (branch-ul dorit). Railway citește `railway.json` și `package.json`: pornește `node server/server.js`, verifică `/api/health`. Nu e nevoie de build.
 2. În serviciu → **Settings → Networking → Generate Domain**. Primești ceva de genul `https://festos-production.up.railway.app`.
 3. (Recomandat) **Variables**: `FESTOS_STAFF_KEY` = o parolă lungă, pentru dispeceratul de la `/staff/`.
-4. (Opțional, ca datele să rămână după redeploy) **Add Volume** montat la `/data` și variabila `DATA_DIR=/data`. Fără volum, grupurile și fit-urile se resetează la fiecare deploy.
+4. **Fit Check, perimetrul festivalului**: variabila `FESTOS_GEOFENCE` = `lat,lon,rază_în_metri` (ex. `44.2465,28.6232,1200`, perimetrul demo VYRA, folosit implicit). Doar pozele făcute cu camera din aplicație, cu GPS-ul în acest cerc, sunt eligibile. Pentru teste de acasă pune `FESTOS_GEOFENCE=off`.
+5. (Opțional, ca datele să rămână după redeploy) **Add Volume** montat la `/data` și variabila `DATA_DIR=/data`. Fără volum, grupurile și fit-urile se resetează la fiecare deploy.
 
 Linkuri după deploy:
 - `/` site-ul de prezentare
@@ -81,6 +82,7 @@ Pentru test cu prieteni: cu semnal, setează serverul FestOS și intrați în ac
 
 FestOS e hub-ul, iar festivalurile partenere au fiecare aplicația lor pe platformă (VYRA e primul partener, restul sunt fictive și „în curând”).
 - Cont FestOS (nume, email, poză opțională), apoi **Adaugă bilet**: scanezi QR-ul (camera, `BarcodeDetector` unde există; pe iPhone scrii codul) sau scrii codul (orice cod `VYRA-27-…` valid ca format, ex. `VYRA-27-GA-4H2P`).
+- **Rețeaua FestOS**: cont cu email, parolă (scrypt pe server) și **@handle unic** verificat live. Profil „Contul meu” cu festivalurile la care ai fost (logo-uri), statistici, editare. Cauți prieteni după @handle, trimiți sau accepți cereri, vezi la ce festival merg și, la festival, unde sunt pe hartă (doar cu buddy mode pornit de ambele părți). În aplicația VYRA, Social → „Prieteni la VYRA”. API: `/api/auth/signup|login`, `/api/handles/:h`, `/api/people?q=`, `/api/friends`.
 - **Cont de test**: `test@festos.app` / `Vyra2027`, deja înscris la VYRA cu bilet VIP, brățară legată și 240 lei sold. Pe desktop, `/app/` se deschide într-o ramă de iPhone (`?noframe` o dezactivează).
 - Contul la festival: îl legi pe cel existent (email + cod) sau îți faci unul nou cu poza ta (pentru intrare și plata cu brățara).
 - Portofel per festival: sold, top-up (Apple Pay / card, simulate), istoric, bilet cu QR. Comenzile din meniu se plătesc din sold.
