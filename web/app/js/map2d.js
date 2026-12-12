@@ -1,198 +1,619 @@
-// Harta 2D: SVG vectorial (funcționează 100% offline), pan/zoom cu degetele, scene interactive.
+// Harta 2D în stilul Apple Maps (mod întunecat): SVG vectorial, 100% offline.
+// - teren, alei, iarbă, plajă, mare; clădiri pseudo-3D (extrudate) pentru fiecare tip de locație
+// - pini cu mărime constantă pe ecran, oricât de mult faci zoom; clădirile cresc/scad cu zoom-ul
+// - nivel de detaliu (LOD): mese, umbrele, cabine și etichete apar doar de aproape
+// - traseu de navigare în stilul GTA 6 (panglică roz cu margine luminoasă)
 import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES } from './data.js';
 import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById } from './store.js';
 import { portrait, stageLogo, ICONS } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const FACING = { horizon: 90, dome: 0, dune: 180, lagoon: 215, sunset: 10 };
+const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
+const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
+const MINOR_POI = new Set(['wc', 'water', 'charge', 'merch', 'gate']);
+
+// paleta: gri închis ca Apple Maps noaptea, culorile categoriilor apar doar în pini și accente
+const C = {
+  out: '#18181a', ground: '#212124', grass: '#1d2a22', grass2: '#213027', sand: '#35302a',
+  path: '#3b3b3f', pathCase: '#2b2b2f', plaza: '#3a3a3e',
+  roof: '#3e3e43', wall: '#36363a', deck: '#2f2b27',
+};
 
 function el(tag, attrs = {}, parent) {
   const n = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) n.setAttribute(k, v);
   if (parent) parent.appendChild(n);
   return n;
 }
-function html(parent, markup) {
-  const g = el('g', {}, parent);
-  g.innerHTML = markup;
-  return g;
+
+// ---------------- geometrie pentru clădiri ----------------
+// Camera „privește” dinspre sud, ușor de la est: acoperișul se mută în sus și puțin la stânga.
+const OFF = [-0.2, -0.52];
+const f1 = v => Math.round(v * 10) / 10;
+const P = pts => 'M' + pts.map(p => `${f1(p[0])} ${f1(p[1])}`).join(' L') + ' Z';
+function hexRgb(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); }
+function shade(hex, k) { const [r, g, b] = hexRgb(hex); const c = v => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${c(r)},${c(g)},${c(b)})`; }
+function hull(pts) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.reverse()) { while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+function box(cx, cy, w, h, rot = 0) {
+  const a = rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => [cx + x * c - y * s, cy + x * s + y * c]);
+}
+function ring(cx, cy, r, n = 18) { return Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * Math.PI * 2) * r, cy + Math.sin(i / n * Math.PI * 2) * r]); }
+const lift = (pts, z) => pts.map(([x, y]) => [x + OFF[0] * z, y + OFF[1] * z]);
+const up = (p, z) => [p[0] + OFF[0] * z, p[1] + OFF[1] * z];
+
+/** Extrudează un poligon convex: umbră, pereții vizibili (umbriți după orientare), acoperiș.
+ *  Întoarce grupul și un sub-grup „roofG” deja mutat la înălțimea acoperișului, pentru detalii. */
+function extrude(parent, base, ht, o = {}) {
+  const z0 = o.z0 || 0;
+  const g = el('g', { class: o.cls || 'bld' }, parent);
+  const b = lift(base, z0), top = lift(base, z0 + ht);
+  if (o.shadow !== false && !z0) el('path', { d: P(hull([...base, ...base.map(([x, y]) => [x + ht * 0.34 + 1, y + ht * 0.2 + 1])])), class: 'b-shadow' }, g);
+  const cx = base.reduce((s, p) => s + p[0], 0) / base.length, cy = base.reduce((s, p) => s + p[1], 0) / base.length;
+  const wall = o.wall || C.wall;
+  for (let i = 0; i < b.length; i++) {
+    const a = b[i], c = b[(i + 1) % b.length];
+    let nx = c[1] - a[1], ny = -(c[0] - a[0]);
+    const len = Math.hypot(nx, ny) || 1; nx /= len; ny /= len;
+    const mx = (base[i][0] + base[(i + 1) % b.length][0]) / 2 - cx, my = (base[i][1] + base[(i + 1) % b.length][1]) / 2 - cy;
+    if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
+    if (nx * OFF[0] + ny * OFF[1] >= -0.02) continue; // fața nu se vede
+    const k = 0.62 + 0.26 * Math.max(0, ny) - 0.06 * Math.max(0, nx);
+    el('path', { d: P([a, c, top[(i + 1) % b.length], top[i]]), fill: o.faceFill?.(nx, ny) || shade(wall, k / 0.8) }, g);
+  }
+  el('path', { d: P(top), fill: o.roof || C.roof, class: 'b-roof' }, g);
+  const dz = z0 + ht;
+  const roofG = el('g', { transform: `translate(${f1(OFF[0] * dz)} ${f1(OFF[1] * dz)})` }, g);
+  return { g, roofG, top };
 }
 
-const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
-
-export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground }) {
+export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onGesture }) {
   host.innerHTML = '';
   const svg = el('svg', { class: 'map2d', 'aria-label': 'Harta festivalului', role: 'application' }, host);
   svg.innerHTML = `
   <defs>
     <radialGradient id="heat"><stop offset="0" stop-color="#FF3D7F" stop-opacity=".9"/><stop offset=".45" stop-color="#FF6B3D" stop-opacity=".45"/><stop offset="1" stop-color="#FF9F0A" stop-opacity="0"/></radialGradient>
-    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0f2236"/><stop offset="1" stop-color="#08121d"/></linearGradient>
-    <linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c1c1e"/><stop offset="1" stop-color="#161618"/></linearGradient>
-    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-    <pattern id="grain" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".7" fill="#fff" opacity=".05"/><circle cx="4" cy="4" r=".6" fill="#fff" opacity=".04"/></pattern>
-    <pattern id="sandp" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#2a2824"/><circle cx="2" cy="3" r=".8" fill="#4a463f" opacity=".6"/><circle cx="5" cy="6" r=".6" fill="#4a463f" opacity=".5"/></pattern>
-    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#11222f"/><stop offset=".4" stop-color="#0c1824"/><stop offset="1" stop-color="#08111a"/></linearGradient>
+    <linearGradient id="beamg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="lighthouse" cx="0" cy=".5" r="1"><stop offset="0" stop-color="#fff6d0" stop-opacity=".55"/><stop offset="1" stop-color="#fff6d0" stop-opacity="0"/></radialGradient>
+    <pattern id="sandp" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="${C.sand}"/><circle cx="2" cy="3" r=".7" fill="#4b453c" opacity=".55"/><circle cx="5" cy="6" r=".5" fill="#4b453c" opacity=".45"/></pattern>
+    <pattern id="deckp" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#352e27"/><rect width="4" height=".6" fill="#2a241f"/></pattern>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <filter id="soft"><feGaussianBlur stdDeviation="18"/></filter>
   </defs>`;
 
   const world = el('g', { class: 'world' }, svg);
-  // ---- teren ----
-  el('rect', { x: -400, y: -400, width: MAP_W + 800, height: MAP_H + 800, fill: '#111113' }, world);
-  el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, fill: 'url(#sea)' }, world);
-  const waves = el('g', { class: 'waves' }, world);
-  for (let i = 0; i < 4; i++) el('path', { d: COAST, transform: `translate(${28 + i * 26} 0)`, fill: 'none', stroke: '#9fc6ec', 'stroke-opacity': 0.22 - i * 0.04, 'stroke-width': 2, 'stroke-dasharray': '40 26', style: `animation-delay:${-i * 1.3}s` }, waves);
-  el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, transform: 'translate(-48 0)', fill: 'url(#sandp)' }, world);
-  el('path', { d: `M -400 -400 L 865 -400 L 865 0 ${COAST.slice(9)} L 925 1800 L -400 1800 Z`, transform: 'translate(-48 0)', fill: 'url(#land)' }, world);
-  el('rect', { x: -400, y: -400, width: MAP_W + 800, height: MAP_H + 800, fill: 'url(#grain)', 'pointer-events': 'none' }, world);
+  const layer = (cls, extra = {}) => el('g', { class: cls, ...extra }, world);
 
-  // gard incintă
-  el('path', { d: 'M 30 140 Q 30 110 60 110 L 800 110 Q 830 110 828 140 L 800 1300 Q 798 1330 770 1330 L 60 1330 Q 30 1330 30 1300 Z', fill: 'none', stroke: '#ffffff', 'stroke-opacity': .22, 'stroke-width': 3, 'stroke-dasharray': '2 10', 'stroke-linecap': 'round' }, world);
+  // ================= teren =================
+  const terrain = layer('terrain');
+  el('rect', { x: -400, y: -400, width: MAP_W + 800, height: MAP_H + 800, fill: C.out }, terrain);
+  // incinta festivalului: o zonă puțin mai deschisă, ca un campus în Apple Maps
+  const FENCE = 'M 30 140 Q 30 110 60 110 L 800 110 Q 830 110 828 140 L 800 1300 Q 798 1330 770 1330 L 60 1330 Q 30 1330 30 1300 Z';
+  el('path', { d: FENCE, fill: C.ground }, terrain);
+  el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, transform: 'translate(-48 0)', fill: 'url(#sandp)' }, terrain); // plaja
+  el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, fill: 'url(#sea)' }, terrain);
+  el('path', { d: COAST, fill: 'none', stroke: '#1d3a52', 'stroke-width': 3 }, terrain); // linia apei
+  const waves = el('g', { class: 'waves' }, terrain);
+  for (let i = 0; i < 4; i++) el('path', { d: COAST, transform: `translate(${22 + i * 24} 0)`, fill: 'none', stroke: '#7fa7c9', 'stroke-opacity': 0.16 - i * 0.03, 'stroke-width': 1.6, 'stroke-dasharray': '46 30', style: `animation-delay:${-i * 1.3}s` }, waves);
 
-  // camping
-  const camp = el('g', { class: 'camp' }, world);
-  el('rect', { x: 45, y: 125, width: 170, height: 230, rx: 26, fill: '#232325', stroke: '#333336' }, camp);
-  for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) {
-    const x = 70 + c * 40 + (r % 2) * 12, y = 150 + r * 34;
-    el('path', { d: `M${x} ${y + 14} l10 -16 l10 16 z`, fill: ['#8e8e93', '#636366', '#aeaeb2', '#48484a'][(r + c) % 4], opacity: .55 }, camp);
-  }
-  el('text', { x: 130, y: 345, class: 'zone-label' }, camp).textContent = 'Camping';
-
-  // copaci
-  const trees = el('g', { class: 'trees' }, world);
-  const tpos = [[70, 520], [95, 560], [60, 640], [90, 1000], [60, 1080], [110, 1120], [250, 1300], [300, 1290], [600, 150], [650, 160], [380, 170], [340, 140], [560, 1310], [700, 1300], [760, 200]];
-  tpos.forEach(([x, y], i) => { el('circle', { cx: x, cy: y, r: 16 + (i % 3) * 4, fill: '#1d2a22', opacity: .9 }, trees); el('circle', { cx: x - 4, cy: y - 5, r: 7 + (i % 3) * 2, fill: '#27382d' }, trees); });
+  // iarbă
+  const lawns = [
+    'M38 455 Q 125 440 158 515 Q 182 600 146 690 Q 115 748 38 752 Z',
+    'M38 950 Q 135 938 158 1035 Q 166 1130 104 1172 Q 66 1188 38 1184 Z',
+    'M300 116 Q 440 112 655 116 Q 700 142 668 184 Q 560 208 420 198 Q 322 192 300 150 Z',
+    'M190 1268 Q 300 1250 560 1276 Q 720 1266 792 1296 L 790 1324 L 190 1324 Z',
+    'M690 1150 Q 760 1140 790 1170 L 788 1240 Q 740 1260 700 1236 Q 672 1200 690 1150 Z',
+  ];
+  lawns.forEach((d, i) => el('path', { d, fill: i % 2 ? C.grass2 : C.grass }, terrain));
+  // camping (iarbă + parcelă)
+  el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: C.grass }, terrain);
+  el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: 'none', stroke: '#2f4236', 'stroke-width': 1.5 }, terrain);
   // iaz lângă Lagoon
-  el('path', { d: 'M 560 1010 q 30 -40 80 -20 q 40 20 10 60 q -40 30 -80 10 q -30 -20 -10 -50 z', fill: '#12263b', stroke: '#3a5f86', 'stroke-opacity': .5 }, world);
+  el('path', { d: 'M 560 1010 q 30 -40 80 -20 q 40 20 10 60 q -40 30 -80 10 q -30 -20 -10 -50 z', fill: '#0f1f2e', stroke: '#1d3a52', 'stroke-width': 2.5 }, terrain);
 
-  // ---- alei ----
-  const paths = el('g', { class: 'paths' }, world);
-  const pd = EDGES.map(([a, b]) => `M${NODES[a][0]} ${NODES[a][1]} L${NODES[b][0]} ${NODES[b][1]}`).join(' ');
-  el('path', { d: pd, stroke: '#2a2a2d', 'stroke-width': 24, 'stroke-linecap': 'round', fill: 'none' }, paths);
-  el('path', { d: pd, stroke: '#3a3a3d', 'stroke-width': 15, 'stroke-linecap': 'round', fill: 'none' }, paths);
-  el('path', { d: pd, stroke: '#ffffff', 'stroke-opacity': .07, 'stroke-width': 1.5, 'stroke-dasharray': '6 10', fill: 'none' }, paths);
+  // gard
+  el('path', { d: FENCE, fill: 'none', stroke: '#6b6b70', 'stroke-opacity': .5, 'stroke-width': 1.6, 'stroke-dasharray': '1 6', 'stroke-linecap': 'round' }, terrain);
 
-  // ---- CrowdPulse heat ----
-  const heat = el('g', { class: 'heat', 'data-layer': 'heat', filter: 'url(#soft)' }, world);
+  // ================= alei =================
+  const paths = layer('paths');
+  const seg = ([a, b]) => `M${NODES[a][0]} ${NODES[a][1]} L${NODES[b][0]} ${NODES[b][1]}`;
+  const isMajor = ([a, b]) => MAJOR.has(`${a}-${b}`) || MAJOR.has(`${b}-${a}`);
+  const minorD = EDGES.filter(e => !isMajor(e)).map(seg).join(' ');
+  const majorD = EDGES.filter(isMajor).map(seg).join(' ');
+  el('path', { d: minorD, stroke: C.pathCase, 'stroke-width': 26, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  el('path', { d: majorD, stroke: C.pathCase, 'stroke-width': 34, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  el('path', { d: minorD, stroke: C.path, 'stroke-width': 20, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  el('path', { d: majorD, stroke: '#424247', 'stroke-width': 28, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }, paths);
+  // pavaj: linie centrală discretă, doar de aproape
+  el('path', { d: majorD, stroke: '#fff', 'stroke-opacity': .06, 'stroke-width': 1, 'stroke-dasharray': '10 12', fill: 'none', class: 'lod-near' }, paths);
+  // piațete în intersecții importante
+  [[450, 790, 46], [460, 620, 30], [470, 1300, 34], [690, 990, 26]].forEach(([x, y, r]) => {
+    el('circle', { cx: x, cy: y, r: r + 4, fill: C.pathCase }, paths);
+    el('circle', { cx: x, cy: y, r, fill: C.plaza }, paths);
+    el('circle', { cx: x, cy: y, r: r - 9, fill: 'none', stroke: '#fff', 'stroke-opacity': .05, class: 'lod-near' }, paths);
+  });
+  // numele aleilor (ca străzile din Apple Maps), doar de aproape
+  const streetNames = [
+    ['Promenada Nova', ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'], true],
+    ['Aleea Dunelor', ['n9', 'n15']],
+    ['Aleea Horizon', ['n6', 'n18']],
+    ['Aleea Sunset', ['n11', 'n14']],
+    ['Aleea Lagunei', ['n3', 'n10']],
+    ['Aleea Dome', ['n13', 'n8']],
+  ];
+  const defs = svg.querySelector('defs');
+  streetNames.forEach(([name, ns, rev], i) => {
+    let pts = ns.map(k => NODES[k]);
+    if (pts[0][0] > pts[pts.length - 1][0] + 4 && !rev) pts = pts.reverse(); // textul curge de la stânga la dreapta
+    el('path', { id: `st${i}`, d: 'M' + pts.map(p => p.join(' ')).join(' L') }, defs);
+    const t = el('text', { class: 'street-name lod-near', dy: 3.6 }, paths);
+    const tp = el('textPath', { href: `#st${i}`, startOffset: '50%', 'text-anchor': 'middle' }, t);
+    tp.textContent = name;
+  });
+
+  // ================= zone de public + CrowdPulse =================
+  const crowdG = layer('crowd-floors');
+  const L = (s, lx, ly) => {
+    const a = (FACING[s.id] - 90) * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+    return [s.x + lx * c - ly * sn, s.y + lx * sn + ly * c];
+  };
+  for (const s of STAGES) {
+    const g = el('g', { transform: `translate(${s.x} ${s.y}) rotate(${FACING[s.id] - 90})` }, crowdG);
+    el('ellipse', { cx: 0, cy: 92, rx: 94, ry: 64, fill: s.color, opacity: .07 }, g);
+    el('ellipse', { cx: 0, cy: 92, rx: 94, ry: 64, fill: 'none', stroke: s.color, 'stroke-opacity': .3, 'stroke-dasharray': '2 7', 'stroke-linecap': 'round', 'stroke-width': 1.6 }, g);
+    el('path', { d: 'M-78 16 L78 16', stroke: '#9a9aa0', 'stroke-opacity': .45, 'stroke-width': 1.8, 'stroke-dasharray': '3 2' }, g); // barieră
+  }
+  const heat = layer('heat', { 'data-layer': 'heat', filter: 'url(#soft)' });
   const heatBlobs = STAGES.map(s => {
     const a = (FACING[s.id] * Math.PI) / 180;
     return { s, c: el('circle', { cx: s.x + Math.cos(a) * 85, cy: s.y + Math.sin(a) * 85, r: 60, fill: 'url(#heat)' }, heat) };
   });
   const extraHeat = [[430, 640, 0.6], [470, 1290, 0.5], [640, 330, 0.4]].map(([x, y, k]) => ({ k, c: el('circle', { cx: x, cy: y, r: 60, fill: 'url(#heat)' }, heat) }));
 
-  // ---- rută ----
-  const routeG = el('g', { class: 'route' }, world);
+  // ================= decor la sol (punți, mese, șezlonguri) =================
+  const ground = layer('ground-decor');
+  const deck = (x, y, w, h, rx = 6, fill = 'url(#deckp)') => el('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx, fill }, ground);
+  const tables = (x0, y0, cols, rows, dx, dy, r = 3.2) => {
+    const g = el('g', { class: 'lod-near' }, ground);
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      const x = x0 + i * dx, y = y0 + j * dy;
+      el('circle', { cx: x, cy: y, r, fill: '#57524c' }, g);
+      [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([a, b]) => el('circle', { cx: x + a * (r + 2.2), cy: y + b * (r + 2.2), r: 1.2, fill: '#6e6862' }, g));
+    }
+  };
 
-  // ---- scene ----
-  const stageG = el('g', { class: 'stages', 'data-layer': 'stages' }, world);
+  // ================= clădiri =================
+  const bld = layer('buildings');
+  const queueB = []; // [y pentru ordonare, funcție de desen]
+  const add = (y, fn) => queueB.push([y, fn]);
+  const tapFor = new Map(); // grup clădire -> id POI / scenă
+
+  function truck(x, y, rot, accent, poiId) {
+    add(y + 6, g => {
+      const b = extrude(g, box(x, y, 24, 11, rot), 8, { roof: '#bdbab3', wall: '#7c7a75' });
+      const a = box(x, y + (rot ? 0 : 3.6), rot ? 24 : 24, rot ? 11 : 3.4, rot);
+      // copertina în culoarea locației, pe partea din față
+      el('path', { d: P(rot ? box(x - 3.8, y, 3.4, 24, 0) : a), fill: accent, opacity: .85 }, b.roofG);
+      tapFor.set(b.g, poiId);
+    });
+  }
+  function umbrella(x, y, col = '#d9d3c8', r = 7, z = 10) {
+    add(y, g => {
+      const c = el('g', { class: 'lod-near' }, g);
+      el('circle', { cx: x + 4, cy: y + 3, r, fill: '#000', opacity: .22 }, c);
+      el('line', { x1: x, y1: y, x2: up([x, y], z)[0], y2: up([x, y], z)[1], stroke: '#8e8e93', 'stroke-width': .8 }, c);
+      const [ux, uy] = up([x, y], z);
+      el('circle', { cx: ux, cy: uy, r, fill: col }, c);
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; el('line', { x1: ux - Math.cos(a) * r, y1: uy - Math.sin(a) * r, x2: ux + Math.cos(a) * r, y2: uy + Math.sin(a) * r, stroke: '#000', 'stroke-opacity': .18, 'stroke-width': .7 }, c); }
+    });
+  }
+
+  const POI_BUILD = {
+    food(p) {
+      if (p.menu === 'court') {
+        deck(411, 616, 70, 66, 10);
+        tables(390, 618, 4, 2, 13, 13);
+        add(604, g => { const b = extrude(g, box(410, 594, 58, 26), 13, { roof: '#4b4037' }); stripes(b.roofG, box(410, 594, 58, 26), '#5a4c40', 6); tapFor.set(b.g, p.id); });
+        truck(392, 647, 0, POI_TYPES.food.color, p.id); truck(422, 649, 0, '#e8e8ed', p.id);
+      } else if (p.menu === 'street') {
+        deck(812, 560, 34, 80, 8, '#3a342c');
+        [530, 558, 586].forEach((y, i) => truck(782, y, 90, i % 2 ? '#e8e8ed' : POI_TYPES.food.color, p.id));
+        [[808, 532], [822, 560], [808, 588]].forEach(([x, y]) => umbrella(x, y, '#e6dfd2', 7, 9));
+      } else {
+        deck(590, 1134, 56, 26, 8);
+        add(1120, g => {
+          const b = extrude(g, box(590, 1106, 50, 28), 13, { roof: '#5a3d31' });
+          el('rect', { x: 596, y: 1096, width: 7, height: 7, rx: 1.5, fill: '#2a2a2d', class: 'lod-near' }, b.roofG); // horn
+          stripes(b.roofG, box(590, 1106, 50, 28), '#4d342a', 5);
+          tapFor.set(b.g, p.id);
+        });
+        [[572, 1132], [590, 1136], [608, 1132]].forEach(([x, y], i) => umbrella(x, y, i % 2 ? '#c2412d' : '#ece6da', 6.5, 9));
+      }
+    },
+    bar(p) {
+      if (p.menu === 'beach') {
+        deck(842, 826, 74, 56, 10, 'url(#deckp)');
+        add(822, g => {
+          const b = extrude(g, ring(838, 810, 19, 14), 10, { roof: '#6a5a40', wall: '#4a3e2e' });
+          const rg = el('g', { class: 'lod-near' }, b.roofG);
+          for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; el('line', { x1: 838, y1: 810, x2: 838 + Math.cos(a) * 19, y2: 810 + Math.sin(a) * 19, stroke: '#7c6a4c', 'stroke-width': .8 }, rg); }
+          tapFor.set(b.g, p.id);
+        });
+        [[866, 806], [870, 832], [852, 848], [826, 846], [880, 852]].forEach(([x, y], i) => umbrella(x, y, i % 2 ? '#f2ede4' : '#e0b85a', 7, 10));
+        const sb = el('g', { class: 'lod-near' }, ground);
+        [[892, 800], [896, 818], [900, 836]].forEach(([x, y]) => el('rect', { x, y, width: 12, height: 5, rx: 2, fill: '#cfc8bb', opacity: .8 }, sb));
+        return;
+      }
+      deck(p.x, p.y + 8, 76, 56, 10, '#2c2830');
+      tables(p.x - 24, p.y + 26, 4, 1, 16, 0, 2.6);
+      add(p.y + 12, g => {
+        const base = box(p.x, p.y - 4, 56, 28);
+        const b = extrude(g, base, 12, { roof: '#463a4c', wall: '#3a3140' });
+        // acoperiș tensionat (membrană în pânze)
+        const rg = el('g', { class: 'lod-near' }, b.roofG);
+        for (let i = 0; i <= 4; i++) el('line', { x1: p.x - 28 + i * 14, y1: p.y - 18, x2: p.x - 28 + i * 14, y2: p.y + 10, stroke: '#574a5e', 'stroke-width': 1 }, rg);
+        el('line', { x1: p.x - 28, y1: p.y - 4, x2: p.x + 28, y2: p.y - 4, stroke: '#5e5066', 'stroke-width': 1.2 }, rg);
+        // tejghea luminată în culoarea barului
+        el('path', { d: `M${p.x - 24} ${p.y + 9} L${p.x + 24} ${p.y + 9}`, stroke: POI_TYPES.bar.color, 'stroke-width': 1.6, 'stroke-linecap': 'round', opacity: .9, filter: 'url(#glow)' }, g);
+        tapFor.set(b.g, p.id);
+      });
+    },
+    wc(p) {
+      deck(p.x, p.y + 2, 74, 40, 6, '#2b2c30');
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) {
+        const x = p.x - 26 + c * 13, y = p.y - 6 + r * 14;
+        add(y + 5, g => { const b = extrude(g, box(x, y, 10, 10), 10, { roof: '#4c5a78', wall: '#3a455c' }); el('circle', { cx: x, cy: y, r: 1.6, fill: '#2d3547', class: 'lod-near' }, b.roofG); tapFor.set(b.g, p.id); });
+      }
+      add(p.y + 20, g => { const b = extrude(g, box(p.x + 34, p.y + 12, 8, 14), 7, { roof: '#9aa3b5' }); tapFor.set(b.g, p.id); }); // chiuvete
+    },
+    medic(p) {
+      add(p.y + 11, g => {
+        const b = extrude(g, box(p.x, p.y, 42, 22), 11, { roof: '#d9d9de', wall: '#8e8e93' });
+        el('rect', { x: p.x - 2.5, y: p.y - 8, width: 5, height: 16, fill: '#ff453a' }, b.roofG);
+        el('rect', { x: p.x - 8, y: p.y - 2.5, width: 16, height: 5, fill: '#ff453a' }, b.roofG);
+        tapFor.set(b.g, p.id);
+      });
+      add(p.y + 16, g => { // ambulanță
+        const b = extrude(g, box(p.x + 32, p.y + 11, 18, 9), 7, { roof: '#f2f2f7', wall: '#a1a1a6', cls: 'bld lod-near' });
+        el('rect', { x: p.x + 23, y: p.y + 10, width: 18, height: 2, fill: '#ff453a' }, b.roofG);
+      });
+    },
+    water(p) {
+      add(p.y + 7, g => {
+        const b = extrude(g, ring(p.x, p.y, 8, 14), 8, { roof: '#2b5a6e', wall: '#28414d' });
+        el('circle', { cx: p.x, cy: p.y, r: 3.2, fill: '#64d2ff', opacity: .8, class: 'lod-near' }, b.roofG);
+        tapFor.set(b.g, p.id);
+      });
+    },
+    merch(p) {
+      add(p.y + 11, g => {
+        const b = extrude(g, box(p.x, p.y, 58, 22), 11, { roof: '#4a3640', wall: '#3c2c34' });
+        const rg = el('g', { class: 'lod-near' }, b.roofG);
+        for (let i = 1; i < 12; i++) el('line', { x1: p.x - 29 + i * 4.8, y1: p.y - 11, x2: p.x - 29 + i * 4.8, y2: p.y + 11, stroke: '#3a2a32', 'stroke-width': .9 }, rg);
+        tapFor.set(b.g, p.id);
+      });
+    },
+    charge(p) {
+      add(p.y + 7, g => {
+        const b = extrude(g, box(p.x, p.y, 20, 13), 9, { roof: '#2f4a37', wall: '#26392c' });
+        el('rect', { x: p.x - 7, y: p.y - 1.5, width: 14, height: 3, rx: 1.5, fill: '#30d158', class: 'lod-near' }, b.roofG);
+        tapFor.set(b.g, p.id);
+      });
+    },
+    gate(p) {
+      const rot = p.id === 'g2' ? 0 : 90;
+      const ax = rot ? 0 : 1, ay = rot ? 1 : 0;
+      const L1 = [p.x - ax * 28, p.y - ay * 28], R1 = [p.x + ax * 28, p.y + ay * 28];
+      const lanes = el('g', { class: 'lod-near' }, ground);
+      for (let i = -2; i <= 2; i++) el('line', { x1: p.x + ax * i * 9 - ay * 12, y1: p.y + ay * i * 9 - ax * 12, x2: p.x + ax * i * 9 + ay * 12, y2: p.y + ay * i * 9 + ax * 12, stroke: '#7c7c80', 'stroke-width': 1.2 }, lanes);
+      add(p.y + 8, g => {
+        [L1, R1].forEach(q => { const b = extrude(g, box(q[0], q[1], 8, 8), 26, { roof: '#5a5a5f' }); tapFor.set(b.g, p.id); });
+        const beam = extrude(g, box(p.x, p.y, rot ? 4 : 60, rot ? 60 : 4), 6, { roof: '#e5e5ea', wall: '#9a9aa0', z0: 20, shadow: false });
+        tapFor.set(beam.g, p.id);
+      });
+    },
+    meet(p) {
+      if (p.id === 'mp1') { // turnul cu ceas
+        add(p.y + 8, g => {
+          const b = extrude(g, box(450, 784, 14, 14), 48, { roof: '#5c5c61', wall: '#4a4a4f' });
+          const fc = up([450, 791], 38);
+          el('circle', { cx: fc[0], cy: fc[1], r: 4.2, fill: '#f2f2f7' }, g);
+          el('path', { d: `M${fc[0]} ${fc[1]} l0 -3 M${fc[0]} ${fc[1]} l2.2 1`, stroke: '#1c1c1e', 'stroke-width': .9, 'stroke-linecap': 'round' }, g);
+          tapFor.set(b.g, p.id);
+        });
+      } else if (p.id === 'mp2') { // roata mare
+        add(918, g => {
+          const b = extrude(g, box(150, 912, 44, 12), 4, { roof: '#4a4a4f' });
+          const c = up([150, 912], 64), R = 30;
+          const w = el('g', { class: 'wheel' }, g);
+          [[-16, 0], [16, 0]].forEach(([dx]) => el('line', { x1: up([150 + dx, 912], 4)[0], y1: up([150 + dx, 912], 4)[1], x2: c[0], y2: c[1], stroke: '#8e8e93', 'stroke-width': 2 }, w));
+          const spin = el('g', { class: 'spin', style: `transform-origin:${f1(c[0])}px ${f1(c[1])}px` }, w);
+          el('circle', { cx: c[0], cy: c[1], r: R, fill: 'none', stroke: '#d1d1d6', 'stroke-width': 1.8 }, spin);
+          el('circle', { cx: c[0], cy: c[1], r: R - 5, fill: 'none', stroke: '#8e8e93', 'stroke-width': .8 }, spin);
+          for (let i = 0; i < 12; i++) {
+            const a = i / 12 * Math.PI * 2;
+            el('line', { x1: c[0], y1: c[1], x2: c[0] + Math.cos(a) * R, y2: c[1] + Math.sin(a) * R, stroke: '#8e8e93', 'stroke-width': .7 }, spin);
+            el('circle', { cx: c[0] + Math.cos(a) * R, cy: c[1] + Math.sin(a) * R, r: 2.6, fill: ['#ff9f0a', '#bf5af2', '#40c8e0', '#ff6482'][i % 4] }, spin);
+          }
+          el('circle', { cx: c[0], cy: c[1], r: 3, fill: '#e5e5ea' }, w);
+          tapFor.set(b.g, p.id); tapFor.set(w, p.id);
+        });
+      } else if (p.id === 'mp3') { // steagul FestOS
+        add(p.y + 4, g => {
+          const b = extrude(g, box(p.x, p.y + 2, 10, 10), 3, { roof: '#55555a' });
+          const top = up([p.x, p.y + 2], 62);
+          el('line', { x1: p.x, y1: p.y + 2, x2: top[0], y2: top[1], stroke: '#d1d1d6', 'stroke-width': 1.6 }, g);
+          el('path', { d: `M${top[0]} ${top[1]} q 10 -4 20 0 t 20 0 l 0 14 q -10 -4 -20 0 t -20 0 z`, fill: '#f5f5f7', class: 'flag-cloth' }, g);
+          tapFor.set(b.g, p.id);
+        });
+      } else if (p.id === 'mp4') { // farul
+        add(p.y + 9, g => {
+          const base = ring(p.x, p.y, 9, 16);
+          const parts = [[0, 14, '#ececf0'], [14, 12, '#c0392b'], [26, 12, '#ececf0'], [38, 10, '#c0392b']];
+          let first = null;
+          parts.forEach(([z0, h, col], i) => { const b = extrude(g, base, h, { z0, roof: col, wall: col === '#c0392b' ? '#a3301f' : '#c8c8cc', shadow: i === 0 }); first ||= b; });
+          const lan = extrude(g, ring(p.x, p.y, 6.5, 12), 7, { z0: 48, roof: '#2a2a2d', wall: '#fff3b0' });
+          const lc = up([p.x, p.y], 52);
+          const beam = el('g', { class: 'lh-beam', style: `transform-origin:${f1(lc[0])}px ${f1(lc[1])}px` }, g);
+          el('path', { d: `M${lc[0]} ${lc[1]} L${lc[0] + 230} ${lc[1] - 34} L${lc[0] + 230} ${lc[1] + 34} Z`, fill: 'url(#lighthouse)' }, beam);
+          tapFor.set(first.g, p.id); tapFor.set(lan.g, p.id);
+        });
+      }
+    },
+  };
+  function stripes(parent, base, col, n) {
+    const g = el('g', { class: 'lod-near' }, parent);
+    const [a, b, , d] = base;
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      el('line', { x1: a[0] + (b[0] - a[0]) * t, y1: a[1] + (b[1] - a[1]) * t, x2: d[0] + (b[0] - a[0]) * t, y2: d[1] + (b[1] - a[1]) * t, stroke: col, 'stroke-width': 1.4 }, g);
+    }
+  }
+  for (const p of POIS) POI_BUILD[p.type]?.(p);
+
+  // ---- scene: platformă, acoperiș cu truss, ecran LED, turnuri de sunet, backstage, FOH ----
+  const stageBeams = [];
+  for (const s of STAGES) {
+    const fx = Math.cos(FACING[s.id] * Math.PI / 180), fy = Math.sin(FACING[s.id] * Math.PI / 180); // direcția publicului
+    const deckPts = [L(s, -68, -46), L(s, 68, -46), L(s, 68, 2), L(s, -68, 2)];
+    const ys = deckPts.map(p => p[1]);
+    // backstage
+    [[-42, -74], [0, -76], [42, -74]].forEach(([lx, ly]) => {
+      const c = L(s, lx, ly);
+      add(c[1] + 6, g => { const b = extrude(g, box(c[0], c[1], 30, 12, FACING[s.id] - 90), 10, { roof: '#47474c', cls: 'bld' }); tapFor.set(b.g, `stage:${s.id}`); });
+    });
+    // FOH (masa de mixaj) în mijlocul publicului
+    const foh = L(s, 0, 128);
+    add(foh[1] + 6, g => extrude(g, box(foh[0], foh[1], 20, 14, FACING[s.id] - 90), 8, { roof: '#3a3a3f', cls: 'bld lod-near' }));
+    add(Math.max(...ys), g => {
+      const ht = 30;
+      const b = extrude(g, deckPts, ht, {
+        roof: '#2c2c31', wall: '#25252a',
+        faceFill: (nx, ny) => (nx * fx + ny * fy > 0.7 ? s.color : null), // fața spre public = ecranul LED
+      });
+      // truss pe acoperiș
+      const tg = el('g', { class: 'lod-near' }, b.roofG);
+      for (let i = -3; i <= 3; i++) { const a = L(s, i * 19, -46), c = L(s, i * 19, 2); el('line', { x1: a[0], y1: a[1], x2: c[0], y2: c[1], stroke: '#3c3c42', 'stroke-width': 1 }, tg); }
+      // marginea din față luminează (vizibilă oricum ar fi orientată scena)
+      const e1 = L(s, -60, 2), e2 = L(s, 60, 2);
+      el('path', { d: `M${e1[0]} ${e1[1]} L${e2[0]} ${e2[1]}`, stroke: s.color, 'stroke-width': 3.5, 'stroke-linecap': 'round', filter: 'url(#glow)' }, b.roofG);
+      tapFor.set(b.g, `stage:${s.id}`);
+      // turnuri de sunet
+      [-82, 82].forEach(lx => { const c = L(s, lx, -6); const t = extrude(g, box(c[0], c[1], 12, 12, FACING[s.id] - 90), 40, { roof: '#1f1f23', wall: '#2a2a2f' }); tapFor.set(t.g, `stage:${s.id}`); });
+      // fascicule de lumină spre public
+      const beams = el('g', { class: 'beams', transform: `translate(${f1(up([s.x, s.y], ht)[0])} ${f1(up([s.x, s.y], ht)[1])}) rotate(${FACING[s.id] - 90})` }, g);
+      [-40, -14, 14, 40].forEach((bx, i) => el('path', { d: `M${bx - 1.5} 4 L${bx - 16} 170 L${bx + 16} 170 L${bx + 1.5} 4 Z`, class: 'beam', style: `fill:${s.color};animation-delay:${-i * 0.7}s` }, beams));
+      stageBeams.push(beams);
+    });
+  }
+
+  // ---- camping: corturi mici ----
+  const TENT = ['#4a4a4f', '#56565b', '#3d4a43', '#4a3f47', '#5a5249', '#3f4656'];
+  for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) {
+    const x = 66 + c * 31 + (r % 2) * 9, y = 146 + r * 29;
+    if (x > 205) continue;
+    add(y + 5, g => {
+      const b = extrude(g, box(x, y, 15, 11), 5, { roof: TENT[(r * 3 + c) % TENT.length], cls: 'bld tent' });
+      el('line', { x1: x - 7, y1: y, x2: x + 7, y2: y, stroke: '#000', 'stroke-opacity': .25, 'stroke-width': .8, class: 'lod-near' }, b.roofG);
+    });
+  }
+  // ---- copaci (coroane rotunde, umbră spre sud-est) ----
+  const TREES = [[70, 520], [95, 560], [60, 640], [118, 610], [90, 1000], [60, 1080], [110, 1120], [70, 1150], [250, 1300], [300, 1290], [345, 1298], [600, 150], [650, 160], [380, 170], [340, 140], [440, 150], [520, 160], [560, 1310], [700, 1300], [760, 200], [740, 1180], [770, 1215], [712, 1210], [52, 860], [60, 940], [400, 1306], [620, 1296]];
+  TREES.forEach(([x, y], i) => add(y + 8, g => {
+    const r = 11 + (i % 3) * 3;
+    el('circle', { cx: x + 5, cy: y + 4, r, fill: '#000', opacity: .25 }, g);
+    el('circle', { cx: x, cy: y, r, fill: '#24372b' }, g);
+    el('circle', { cx: x - r * .3, cy: y - r * .3, r: r * .6, fill: '#2c4434' }, g);
+  }));
+
+  queueB.sort((a, b) => a[0] - b[0]).forEach(([, fn]) => fn(bld));
+  for (const [g, id] of tapFor) {
+    g.style.cursor = 'pointer';
+    g._tap = () => (id.startsWith('stage:') ? onStage?.(id.slice(6)) : onPoi?.(id));
+  }
+
+  // ---- etichete de zonă ----
+  const areaG = layer('area-labels');
+  const areaLabel = (x, y, t, rot = 0, cls = '') => { const n = el('text', { x, y, class: `area-label ${cls}`, transform: rot ? `rotate(${rot} ${x} ${y})` : null }, areaG); n.textContent = t; };
+  areaLabel(131, 116, 'CAMPING');
+  areaLabel(842, 960, 'PLAJA', -84);
+  areaLabel(985, 640, 'MAREA', 90, 'sea-label');
+  areaLabel(112, 600, 'PARC', 0, 'park-label');
+
+  // ================= traseu (stil GTA 6) =================
+  const routeG = layer('route');
+  // ================= comoara =================
+  const huntG = layer('hunt', { 'data-layer': 'hunt' });
+  // ================= poziția mea (precizia e în metri reali, deci nu se scalează) =================
+  const accG = layer('me-acc-layer');
+  const meAcc = el('circle', { r: 34, class: 'me-acc' }, accG);
+
+  // ================= pini (mărime constantă pe ecran) =================
+  const pinsG = layer('pins');
+  const scaled = []; // grupuri interioare care primesc scale(k)
+  const pinWrap = (parent, x, y, attrs = {}) => {
+    const outer = el('g', { ...attrs, transform: `translate(${x} ${y})` }, parent);
+    const inner = el('g', { class: 'pin' }, outer);
+    scaled.push(inner);
+    return { outer, inner };
+  };
+  const glyph = (parent, name, size, color = '#fff') => {
+    if (name === 'wc') { const t = el('text', { class: 'wc-glyph', y: size * 0.18, 'font-size': size * 0.62, fill: color }, parent); t.textContent = 'WC'; return t; }
+    const s = size / 24;
+    const g = el('g', { transform: `translate(${-size / 2} ${-size / 2}) scale(${s})`, fill: name === 'medic' ? color : 'none', stroke: name === 'medic' ? 'none' : color, 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, parent);
+    g.innerHTML = ICONS[name] || '';
+    return g;
+  };
+
+  const poiG = el('g', { class: 'pois' }, pinsG);
+  const poiRefs = {};
+  for (const p of POIS) {
+    const t = POI_TYPES[p.type];
+    const lay = p.type === 'water' ? 'water' : (p.type === 'food' || p.type === 'bar') ? 'food' : 'services';
+    const gname = p.icon || t.icon;
+    const { outer, inner } = pinWrap(poiG, p.x, p.y, { class: `poi poi-${p.type}${MINOR_POI.has(p.type) ? ' minor' : ''}`, 'data-layer': lay, tabindex: 0, role: 'button', 'aria-label': p.name });
+    const body = el('g', { class: 'pin-body' }, inner);
+    el('circle', { r: 12.4, cy: 1.4, fill: '#000', opacity: .45 }, body);
+    el('circle', { r: 12, fill: '#fff', opacity: .92 }, body);
+    el('circle', { r: 10.8, fill: t.color }, body);
+    glyph(el('g', { class: 'pin-glyph' }, body), gname, 13);
+    const bal = el('g', { class: 'pin-balloon' }, inner);
+    el('path', { d: 'M0 0 C-3 -6 -17 -15 -17 -30 A17 17 0 1 1 17 -30 C17 -15 3 -6 0 0Z', fill: '#000', opacity: .4, transform: 'translate(0 2)' }, bal);
+    el('path', { d: 'M0 0 C-3 -6 -17 -15 -17 -30 A17 17 0 1 1 17 -30 C17 -15 3 -6 0 0Z', fill: t.color, stroke: '#fff', 'stroke-width': 1.6 }, bal);
+    glyph(el('g', { transform: 'translate(0 -30)' }, bal), gname, 19);
+    el('circle', { r: 3, fill: '#fff', stroke: t.color, 'stroke-width': 1.5 }, bal);
+    const lab = el('text', { y: 25, class: 'poi-label', fill: shade(t.color, 1.15) }, inner); lab.textContent = p.name;
+    let badge = null;
+    if (p.q != null) {
+      badge = el('g', { class: 'qbadge', 'data-layer': 'queues', transform: 'translate(7 -18)' }, inner);
+      el('rect', { x: 0, y: -8, width: 36, height: 16, rx: 8 }, badge);
+      el('text', { x: 18, y: 3.6 }, badge);
+    }
+    poiRefs[p.id] = { g: outer, badge };
+    outer._tap = () => onPoi?.(p.id);
+    outer.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPoi?.(p.id); } });
+  }
+
+  // ---- scene: emblema ca pin + chip cu artistul live ----
+  const stageG = el('g', { class: 'stages', 'data-layer': 'stages' }, pinsG);
   const stageRefs = {};
   for (const s of STAGES) {
-    const g = el('g', { class: 'stage', tabindex: 0, role: 'button', 'aria-label': `Scena ${s.name}`, 'data-stage': s.id }, stageG);
-    const rot = el('g', { transform: `translate(${s.x} ${s.y}) rotate(${FACING[s.id] - 90})` }, g);
-    // fascicule de lumină
-    const beams = el('g', { class: 'beams' }, rot);
-    [-38, -14, 14, 38].forEach((bx, i) => {
-      el('path', { d: `M${bx - 2} 4 L${bx - 24} 175 L${bx + 24} 175 L${bx + 2} 4 Z`, class: 'beam', style: `fill:${i % 2 ? s.color : '#fff'};animation-delay:${-i * 0.7}s;opacity:.13` }, beams);
-    });
-    // zona publicului
-    el('ellipse', { cx: 0, cy: 90, rx: 92, ry: 62, fill: s.color, opacity: .08, stroke: s.color, 'stroke-opacity': .35, 'stroke-dasharray': '3 6' }, rot);
-    // platforma
-    el('rect', { x: -66, y: -40, width: 132, height: 44, rx: 10, fill: '#0a0a0a', stroke: s.color, 'stroke-width': 2.5 }, rot);
-    el('rect', { x: -54, y: -8, width: 108, height: 8, rx: 4, fill: s.color, filter: 'url(#glow)' }, rot);
-    // puls
-    el('circle', { cx: s.x, cy: s.y - 18, r: 40, class: 'pulse', fill: 'none', stroke: s.color, 'stroke-width': 3 }, g);
-    // emblema
-    const logo = html(g, stageLogo(s, 64));
-    const lsvg = logo.querySelector('svg'); lsvg.setAttribute('x', s.x - 32); lsvg.setAttribute('y', s.y - 50);
-    const name = el('text', { x: s.x, y: s.y + 34, class: 'stage-name' }, g); name.textContent = s.name;
-    // chip "live" cu artistul
-    const chip = el('g', { class: 'live-chip', transform: `translate(${s.x} ${s.y - 74})` }, g);
-    const bg = el('rect', { x: -80, y: -22, width: 160, height: 40, rx: 20, class: 'chip-bg' }, chip);
-    const av = html(chip, '');
-    const dot = el('circle', { cx: 0, cy: -11, r: 4, class: 'live-dot' }, chip);
-    const t1 = el('text', { x: 0, y: -4, class: 'chip-name' }, chip);
-    const t2 = el('text', { x: 0, y: 11, class: 'chip-sub' }, chip);
+    const pos = up(L(s, 0, -22), 30);
+    const { outer: g, inner } = pinWrap(stageG, f1(pos[0]), f1(pos[1]), { class: 'stage', tabindex: 0, role: 'button', 'aria-label': `Scena ${s.name}`, 'data-stage': s.id });
+    el('circle', { r: 24, class: 'pulse', fill: 'none', stroke: s.color, 'stroke-width': 2.5 }, inner);
+    el('rect', { x: -19, y: -17, width: 38, height: 38, rx: 12, fill: '#000', opacity: .45 }, inner);
+    const logo = el('g', {}, inner); logo.innerHTML = stageLogo(s, 36);
+    const lsvg = logo.querySelector('svg'); lsvg.setAttribute('x', -18); lsvg.setAttribute('y', -18);
+    const name = el('text', { y: 33, class: 'stage-name' }, inner); name.textContent = s.name;
+    const chip = el('g', { class: 'live-chip', transform: 'translate(0 -42)' }, inner);
+    const bg = el('rect', { x: -60, y: -15, width: 120, height: 30, rx: 15, class: 'chip-bg' }, chip);
+    const av = el('g', {}, chip);
+    const dot = el('circle', { cx: 0, cy: 0, r: 3.2, class: 'live-dot' }, chip);
+    const t1 = el('text', { x: 0, y: -1.5, class: 'chip-name' }, chip);
+    const t2 = el('text', { x: 0, y: 9.5, class: 'chip-sub' }, chip);
     stageRefs[s.id] = { g, chip, bg, av, dot, t1, t2, last: null };
     const open = () => onStage?.(s.id);
     g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     g._tap = open;
   }
 
-  // ---- puncte de interes ----
-  const poiG = el('g', { class: 'pois' }, world);
-  const poiRefs = {};
-  for (const p of POIS) {
-    const t = POI_TYPES[p.type];
-    const layer = p.type === 'water' ? 'water' : (p.type === 'food' || p.type === 'bar') ? 'food' : 'services';
-    const g = el('g', { class: `poi poi-${p.type}`, 'data-layer': layer, transform: `translate(${p.x} ${p.y})`, tabindex: 0, role: 'button', 'aria-label': p.name }, poiG);
-    el('circle', { r: 17, class: 'poi-bg', stroke: t.color }, g);
-    const ic = el('g', { transform: 'translate(-10 -10) scale(.84)', stroke: t.color, fill: 'none', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
-    ic.innerHTML = ICONS[t.icon];
-    const lab = el('text', { y: 32, class: 'poi-label' }, g); lab.textContent = p.name;
-    let badge = null;
-    if (p.q != null) {
-      badge = el('g', { class: 'qbadge', 'data-layer': 'queues', transform: 'translate(14 -24)' }, g);
-      el('rect', { x: 0, y: -11, width: 44, height: 22, rx: 11 }, badge);
-      el('text', { x: 22, y: 4.5 }, badge);
-    }
-    poiRefs[p.id] = { g, badge };
-    g._tap = () => onPoi?.(p.id);
-  }
-
-  // ---- treasure hunt ----
-  const huntG = el('g', { class: 'hunt', 'data-layer': 'hunt' }, world);
-
   // ---- prieteni ----
-  const friendG = el('g', { class: 'friends', 'data-layer': 'friends' }, world);
+  const friendG = el('g', { class: 'friends', 'data-layer': 'friends' }, pinsG);
   const friendRefs = {};
-  // prietenii pot apărea/dispărea (grup real pe server), așa că îi sincronizăm la fiecare update
   function syncFriends() {
     const list = friends(); const ids = new Set(list.map(f => f.id));
-    for (const k of Object.keys(friendRefs)) if (!ids.has(k)) { friendRefs[k].remove(); delete friendRefs[k]; }
+    for (const k of Object.keys(friendRefs)) if (!ids.has(k)) { const i = scaled.indexOf(friendRefs[k]._inner); if (i >= 0) scaled.splice(i, 1); friendRefs[k].remove(); delete friendRefs[k]; }
     for (const f of list) {
       let g = friendRefs[f.id];
       if (!g || g._name !== f.name || g._color !== f.color) {
-        g?.remove();
-        g = el('g', { class: 'friend', role: 'button', tabindex: 0, 'aria-label': f.name }, friendG);
-        el('circle', { r: 22, fill: f.color, opacity: .18, class: 'f-halo' }, g);
-        el('circle', { r: 14, fill: '#0a0a0a', stroke: f.color, 'stroke-width': 3 }, g);
-        const tx = el('text', { y: 5, class: 'f-initial', fill: f.color }, g); tx.textContent = (f.name[0] || '?').toUpperCase();
-        const lab = el('text', { y: 32, class: 'f-label' }, g); lab.textContent = f.name;
+        if (g) { const i = scaled.indexOf(g._inner); if (i >= 0) scaled.splice(i, 1); g.remove(); }
+        const w = pinWrap(friendG, f.x, f.y, { class: 'friend', role: 'button', tabindex: 0, 'aria-label': f.name });
+        g = w.outer; g._inner = w.inner; w.inner.setAttribute('transform', `scale(${kNow})`);
+        el('circle', { r: 17, fill: f.color, opacity: .2, class: 'f-halo' }, w.inner);
+        el('circle', { r: 12.5, cy: 1.5, fill: '#000', opacity: .45 }, w.inner);
+        el('circle', { r: 12, fill: '#1c1c1e', stroke: f.color, 'stroke-width': 2.5 }, w.inner);
+        const tx = el('text', { y: 4, class: 'f-initial', fill: f.color }, w.inner); tx.textContent = (f.name[0] || '?').toUpperCase();
+        const lab = el('text', { y: 27, class: 'f-label' }, w.inner); lab.textContent = f.name;
         g._name = f.name; g._color = f.color; g._tap = () => onFriend?.(f.id);
         friendRefs[f.id] = g;
       }
       g.setAttribute('transform', `translate(${f.x} ${f.y})`);
     }
   }
-  syncFriends();
+
+  // ---- destinația navigării (waypoint stil GTA) ----
+  const destW = pinWrap(pinsG, -999, -999, { class: 'nav-dest' });
+  el('circle', { r: 16, class: 'dest-pulse' }, destW.inner);
+  el('circle', { r: 11, cy: 1.5, fill: '#000', opacity: .45 }, destW.inner);
+  el('circle', { r: 10, fill: '#FF2E97', stroke: '#fff', 'stroke-width': 2.5 }, destW.inner);
+  el('circle', { r: 3, fill: '#fff' }, destW.inner);
 
   // ---- eu ----
-  const meG = el('g', { class: 'me' }, world);
-  el('circle', { r: 46, class: 'me-acc' }, meG);
-  el('path', { d: 'M0 0 L-22 -60 A 64 64 0 0 1 22 -60 Z', class: 'me-cone' }, meG);
-  el('circle', { r: 13, fill: '#fff' }, meG);
-  el('circle', { r: 9, fill: '#3B82F6' }, meG);
+  const meW = pinWrap(pinsG, state.me.x, state.me.y, { class: 'me' });
+  const meG = meW.outer;
+  const meRot = el('g', {}, meW.inner);
+  el('path', { d: 'M0 0 L-15 -42 A 45 45 0 0 1 15 -42 Z', class: 'me-cone' }, meRot);
+  el('circle', { r: 11, cy: 1.5, fill: '#000', opacity: .4 }, meW.inner);
+  el('circle', { r: 10.5, fill: '#fff' }, meW.inner);
+  el('circle', { r: 7.5, fill: '#0A84FF' }, meW.inner);
   meG._tap = () => onMe?.();
+
+  // scara (ca în Apple Maps, apare cât faci zoom)
+  const scaleBar = document.createElement('div');
+  scaleBar.className = 'scale-bar';
+  scaleBar.innerHTML = '<i></i><span></span>';
+  host.appendChild(scaleBar);
+  let scaleT = 0;
 
   // ================= interacțiune: pan / zoom / tap =================
   const view = { x: 0, y: 0, w: MAP_W, h: MAP_H };
-  let aspect = 1;
+  let aspect = 1, hostW = 390, kNow = 1, lastW = 0, userZoomed = false, huntLabel = null;
   function resize() {
     const r = host.getBoundingClientRect();
+    hostW = r.width || 390;
     aspect = (r.height || 1) / (r.width || 1);
     view.h = view.w * aspect;
-    apply();
+    apply(true);
   }
   function clamp() {
-    view.w = Math.max(240, Math.min(1300, view.w));
+    view.w = Math.max(150, Math.min(1300, view.w));
     view.h = view.w * aspect;
     view.x = Math.max(-250, Math.min(MAP_W + 250 - view.w, view.x));
     view.y = Math.max(-250, Math.min(MAP_H + 250 - view.h, view.y));
   }
-  function apply() {
+  function apply(force) {
     clamp();
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
-    svg.classList.toggle('zoomed', view.w < 560);
-    svg.classList.toggle('far', view.w > 900);
+    if (!force && Math.abs(view.w - lastW) < 0.5) return;
+    const zoomChanged = lastW && Math.abs(view.w - lastW) > 0.5;
+    lastW = view.w;
+    // k = unități de hartă pe pixel: pinii au aceeași mărime pe ecran la orice zoom (puțin mai mici de departe)
+    kNow = (view.w / hostW) * Math.max(0.72, Math.min(1.08, Math.pow(560 / view.w, 0.3)));
+    const tr = `scale(${kNow.toFixed(4)})`;
+    for (const g of scaled) g.setAttribute('transform', tr);
+    huntLabel?.setAttribute('transform', tr);
+    svg.classList.toggle('near', view.w < 420);
+    svg.classList.toggle('far', view.w > 820);
+    svg.classList.toggle('zoomed', view.w < 600);
+    if (zoomChanged && userZoomed) showScale();
+  }
+  function showScale() {
+    const mPerPx = view.w * 0.9 / hostW;
+    const nice = [5, 10, 20, 25, 50, 100, 200, 250, 500];
+    const m = nice.find(n => n / mPerPx >= 56) || 500;
+    scaleBar.querySelector('i').style.width = `${Math.round(m / mPerPx)}px`;
+    scaleBar.querySelector('span').textContent = `${m} m`;
+    scaleBar.classList.add('on');
+    clearTimeout(scaleT); scaleT = setTimeout(() => scaleBar.classList.remove('on'), 1400);
   }
   const ptrs = new Map();
   let start = null, moved = 0, anim = null;
@@ -228,6 +649,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       view.x = wx - (mx1 - r.left) / r.width * view.w;
       view.y = wy - (my1 - r.top) / r.height * view.h;
     }
+    if (moved > 8) { userZoomed = true; onGesture?.(); }
     apply();
   });
   const end = e => {
@@ -238,13 +660,13 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       while (n && n !== svg && !n._tap) n = n.parentNode;
       if (n && n._tap) n._tap(); else onBackground?.(toWorld(e.clientX, e.clientY));
     }
-    // după pinch, reia pan-ul cu degetul rămas
     if (ptrs.size) start = { view: { ...view }, ptrs: new Map(ptrs), target: null };
   };
   svg.addEventListener('pointerup', end);
   svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', e => {
     e.preventDefault();
+    userZoomed = true; onGesture?.();
     const [wx, wy] = toWorld(e.clientX, e.clientY);
     const k = Math.exp(e.deltaY * 0.0015);
     const r = svg.getBoundingClientRect();
@@ -264,7 +686,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const ease = t => 1 - Math.pow(1 - t, 4);
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const step = now => {
-      const t = reduce ? 1 : Math.min(1, (now - t0) / dur), k = ease(t);
+      const t = reduce || dur <= 0 ? 1 : Math.min(1, (now - t0) / dur), k = ease(t);
       view.w = from.w + (to.w - from.w) * k; view.h = view.w * aspect;
       view.x = from.x + (to.x - from.x) * k; view.y = from.y + (to.y - from.y) * k;
       apply();
@@ -284,14 +706,14 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
         const a = slot ? artistById[slot.artist] : null;
         ref.t1.textContent = a ? a.name : 'Pauză de scenă';
         ref.t2.textContent = a ? 'LIVE acum' : 'urmează în curând';
-        const w = Math.max(130, (a ? a.name.length : 15) * 9.5 + 70);
+        const w = Math.max(104, (a ? a.name.length : 15) * 7.2 + 60);
         ref.bg.setAttribute('x', -w / 2); ref.bg.setAttribute('width', w);
         ref.av.innerHTML = a ? portrait(a, { round: true }) : '';
         const ps = ref.av.querySelector('svg');
-        if (ps) { ps.setAttribute('x', -w / 2 + 4); ps.setAttribute('y', -18); ps.setAttribute('width', 32); ps.setAttribute('height', 32); }
-        const tx = a ? -w / 2 + 44 : -w / 2 + 18;
+        if (ps) { ps.setAttribute('x', -w / 2 + 4); ps.setAttribute('y', -11); ps.setAttribute('width', 22); ps.setAttribute('height', 22); }
+        const tx = a ? -w / 2 + 31 : -w / 2 + 14;
         ref.t1.setAttribute('x', tx); ref.t2.setAttribute('x', tx);
-        ref.dot.setAttribute('cx', w / 2 - 14); ref.dot.setAttribute('cy', 0);
+        ref.dot.setAttribute('cx', w / 2 - 11);
         ref.chip.classList.toggle('idle', !a);
       }
     }
@@ -306,36 +728,54 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     }
     syncFriends();
     friendG.classList.toggle('off', !state.buddy);
-    meG.setAttribute('transform', `translate(${state.me.x} ${state.me.y}) rotate(${state.heading || 0})`);
+    meG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
+    accG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
+    meRot.setAttribute('transform', `rotate(${state.heading || 0})`);
     meG.classList.toggle('gps', state.me.mode === 'gps');
+    meAcc.classList.toggle('gps', state.me.mode === 'gps');
     // treasure hunt: o zonă aproximativă, nu punctul exact
     const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
     huntG.innerHTML = '';
     if (tr) {
       const ox = Math.sin(tr.x) * 40, oy = Math.cos(tr.y) * 40;
       el('circle', { cx: tr.x + ox, cy: tr.y + oy, r: 95, class: 'hunt-zone' }, huntG);
-      const t = el('text', { x: tr.x + ox, y: tr.y + oy - 100, class: 'hunt-label' }, huntG); t.textContent = 'Zona comorii';
+      const lg = el('g', { transform: `translate(${tr.x + ox} ${tr.y + oy - 95})` }, huntG);
+      const t = el('text', { class: 'hunt-label', transform: `scale(${kNow.toFixed(4)})` }, lg); t.textContent = 'Zona comorii';
+      huntLabel = t;
     }
   }
 
-  function showRoute(r, color = '#fff') {
+  // Traseul: panglică roz ca în GTA 6 (umbră, margine deschisă, corp roz, luciu în centru).
+  // Grosimea e în pixeli de ecran (non-scaling-stroke), deci rămâne clară la orice zoom.
+  function showRoute(r, { fit = true } = {}) {
     routeG.innerHTML = '';
-    const d = r.pts.map((p, i) => `${i ? 'L' : 'M'}${p[0]} ${p[1]}`).join(' ');
-    el('path', { d, class: 'route-under' }, routeG);
-    el('path', { d, class: 'route-line', style: `stroke:${color}` }, routeG);
+    const d = r.pts.map((p, i) => `${i ? 'L' : 'M'}${f1(p[0])} ${f1(p[1])}`).join(' ');
+    ['rt-glow', 'rt-shadow', 'rt-edge', 'rt-body', 'rt-shine', 'rt-flow'].forEach(c => el('path', { d, class: `rt ${c}` }, routeG));
     const end = r.pts[r.pts.length - 1];
-    el('circle', { cx: end[0], cy: end[1], r: 10, class: 'route-end', style: `stroke:${color}` }, routeG);
-    const xs = r.pts.map(p => p[0]), ys = r.pts.map(p => p[1]);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const w = Math.max(420, (Math.max(...xs) - Math.min(...xs)) + 200, ((Math.max(...ys) - Math.min(...ys)) + 260) / aspect);
-    flyTo(cx, cy, w, 800, 0.12);
+    destW.outer.setAttribute('transform', `translate(${end[0]} ${end[1]})`);
+    svg.classList.add('has-route');
+    if (fit) fitPoints(r.pts);
   }
-  function clearRoute() { routeG.innerHTML = ''; }
+  function fitPoints(pts, dur = 800) {
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    // doar ~55% din înălțime e liberă între bannerul de sus și cardul de jos
+    const w = Math.max(380, (Math.max(...xs) - Math.min(...xs)) + 160, ((Math.max(...ys) - Math.min(...ys)) / 0.52 + 60) / aspect);
+    flyTo(cx, cy, w, dur, 0.04);
+  }
+  function clearRoute() { routeG.innerHTML = ''; svg.classList.remove('has-route'); destW.outer.setAttribute('transform', 'translate(-999 -999)'); }
   function setLayer(name, on) { svg.classList.toggle(`hide-${name}`, !on); }
+  function setNav(on) { svg.classList.toggle('nav', on); }
+  function select(id) {
+    for (const [k, r] of Object.entries(poiRefs)) r.g.classList.toggle('sel', k === id);
+    poiG.classList.toggle('has-sel', !!id);
+    if (id) poiG.appendChild(poiRefs[id].g); // pinul selectat deasupra celorlalți
+  }
 
-  new ResizeObserver(resize).observe(host);
+  new ResizeObserver(() => resize()).observe(host);
   resize();
-  view.w = 700; view.h = view.w * aspect; view.x = 470 - 350; view.y = 690 - view.h / 2; apply();
+  view.w = 560; view.h = view.w * aspect; view.x = 470 - 280; view.y = 700 - view.h / 2; apply(true);
+  userZoomed = false;
   update();
-  return { update, flyTo, showRoute, clearRoute, setLayer, get view() { return view; } };
+  return { update, flyTo, fitPoints, showRoute, clearRoute, setLayer, setNav, select, get view() { return view; } };
 }

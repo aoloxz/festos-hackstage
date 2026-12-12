@@ -7,6 +7,8 @@ import {
 import { portrait, stageLogo, icon } from './art.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
+import { openMenu, hasMenu } from './menu.js';
+import * as Nav from './nav.js';
 import * as play from './play.js';
 import * as N from './net.js';
 const { net } = N;
@@ -151,11 +153,19 @@ function ensureMap() {
       <button class="fab" data-act="daynight" aria-label="Zi / noapte" hidden>${icon('sun', 20)}</button>
       <button class="fab" data-act="locate" aria-label="Poziția mea">${icon('locate', 20)}</button>
     </div>
-    <div class="map-rail"></div>`;
+    <div class="map-rail"></div>
+    <div class="nav-ui"></div>`;
   map2d = createMap2D($('#m2'), {
     onStage: openStage, onPoi: openPoi, onFriend: openFriend,
     onMe: () => toast('Tu ești aici', state.me.mode === 'gps' ? 'Poziție din GPS, proiectată pe harta demo.' : 'Mod demo: atinge harta ca să te muți.'),
     onBackground: ([x, y]) => { if (state.me.mode === 'demo') { setMe(x, y); map2d.update(); } },
+    onGesture: () => Nav.onGesture(),
+  });
+  Nav.initNav({
+    map: () => map2d, root: () => $('#map'),
+    // la sosire: scurtături utile în funcție de loc
+    arrivalActions: (d, p) => p && hasMenu(p) ? [{ label: 'Vezi meniul', icon: 'menu', run: () => openMenu(p) }]
+      : p && p.q != null ? [{ label: 'Raportează coada', icon: 'clock', run: () => openPoi(p.id) }] : [],
   });
   for (const [k, v] of Object.entries(layers)) map2d.setLayer(k, v);
   $$('[data-layer-t]', el).forEach(b => b.onclick = () => {
@@ -187,6 +197,7 @@ async function setView(v) {
   $('#m3').classList.toggle('hidden', v !== '3d');
   $('#map [data-act="daynight"]').hidden = v !== '3d';
   if (v === '3d') {
+    Nav.stopNav();
     if (!map3d) {
       $('#m3').innerHTML = '<div class="loading3d">Se încarcă scena 3D…</div>';
       try {
@@ -204,13 +215,16 @@ function locate() {
   }
   map2d?.flyTo(state.me.x, state.me.y, 420);
 }
-export function goMap({ routeTo, color, focus, layer } = {}) {
+// routeTo pornește modul de navigare; dest = { name, sub, poiId } pentru instrucțiuni și ecranul de sosire
+export function goMap({ routeTo, color, focus, layer, dest = {}, simulate } = {}) {
   go('map');
   if (mapView !== '2d') setView('2d');
   if (layer && !layers[layer]) $(`#map [data-layer-t="${layer}"]`)?.click();
   setTimeout(() => {
-    if (routeTo) map2d.showRoute(route([state.me.x, state.me.y], routeTo), color);
-    else if (focus) map2d.flyTo(focus[0], focus[1], 420, 700, 0.12);
+    if (routeTo) {
+      Nav.startNav({ to: routeTo, color, name: dest.name || 'Destinație', sub: dest.sub, poiId: dest.poiId });
+      if (simulate) Nav.simulate();
+    } else if (focus) map2d.flyTo(focus[0], focus[1], 420, 700, 0.12);
   }, 60);
 }
 
@@ -238,7 +252,7 @@ function openStage(id) {
     <div class="btn-row"><button class="btn" data-nav>${icon('route', 18)}Navighează</button>${a ? `<button class="btn ghost" data-artist="${a.id}">Profil artist</button>` : ''}</div>
     <div class="section"><h3 style="margin-bottom:6px">Mai târziu pe ${s.name}</h3>
       <div class="list">${later.map(x => { const ar = artistById[x.artist]; return `<button data-artist="${ar.id}"><span class="avatar">${portrait(ar)}</span><span class="grow"><h3>${ar.name}</h3><p class="mute" style="font-size:13px">${fmt(x.start)} – ${fmt(x.end)} · ${ar.genre}</p></span>${icon('chev', 18)}</button>`; }).join('')}</div></div>`);
-  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [s.x, s.y], color: s.color }); toast(`Spre ${s.name}`, `${r.minutes} min · ${r.meters} m pe aleile cele mai libere`); };
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [s.x, s.y], color: s.color, dest: { name: s.name, sub: 'scenă' } }); };
   bindCommon(sh);
   if (current === 'map' && mapView === '2d') map2d.flyTo(s.x, s.y, 520, 700, 0.18);
   if (current === 'map' && mapView === '3d') map3d?.focusStage(id);
@@ -247,18 +261,22 @@ function openStage(id) {
 function openPoi(id) {
   const p = POIS.find(x => x.id === id), T = POI_TYPES[p.type];
   const q = queue(p), r = route([state.me.x, state.me.y], [p.x, p.y]);
+  const menu = hasMenu(p);
+  if (current === 'map' && map2d) { map2d.select(id); if (!Nav.isNav()) map2d.flyTo(p.x, p.y, Math.min(map2d.view.w, 420), 700, 0.2); }
   const sh = openSheet(`
-    <div class="row" style="margin-bottom:14px"><span class="avatar round" style="display:grid;place-items:center;background:rgba(255,255,255,.06);color:${T.color};width:54px;height:54px">${icon(T.icon, 26)}</span>
-      <div class="grow"><p class="mute" style="font-size:13px">${T.label}</p><h2>${p.name}</h2></div></div>
+    <div class="poi-head"><span class="poi-ic" style="--c:${T.color}">${icon(p.icon || T.icon, 26)}</span>
+      <div class="grow"><p class="mute" style="font-size:13px">${T.label}${menu ? ' · meniu disponibil' : ''}</p><h2>${p.name}</h2></div></div>
     <div class="stats">
       ${q ? `<div class="stat"><b class="q-${queueLevel(q.min)}">${q.min} min</b><span>coadă ${q.trend === 'up' ? '↑ crește' : '↓ scade'}</span></div>` : `<div class="stat"><b>${p.type === 'water' ? 'Gratuit' : 'Deschis'}</b><span>non-stop</span></div>`}
       <div class="stat"><b>${r.minutes} min</b><span>de mers</span></div>
       <div class="stat"><b>${q ? Math.max(1, r.minutes + q.min) : r.minutes} min</b><span>total estimat</span></div>
     </div>
-    ${q ? `<div class="card" style="margin-bottom:14px"><h3>Cât e coada acum?</h3><p class="mute" style="font-size:13px;margin:4px 0 10px">Raportările voastre corectează estimarea pentru toată lumea, ca în Waze.</p>
-      <div class="btn-row">${[[3, 'Mică'], [10, 'Medie'], [22, 'Mare']].map(([m, l]) => `<button class="btn small ghost" data-rep="${m}">${l}</button>`).join('')}</div></div>` : ''}
-    <button class="btn block" data-nav>${icon('route', 18)}Navighează</button>`);
-  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [p.x, p.y], color: T.color }); };
+    <div class="btn-row" style="margin-bottom:14px">${menu ? `<button class="btn menu-btn" data-menu>${icon('menu', 18)}Meniu</button>` : ''}<button class="btn${menu ? ' ghost' : ''}" data-nav>${icon('route', 18)}Navighează</button></div>
+    ${q ? `<div class="card"><h3>Cât e coada acum?</h3><p class="mute" style="font-size:13px;margin:4px 0 10px">Raportările voastre corectează estimarea pentru toată lumea, ca în Waze.</p>
+      <div class="btn-row">${[[3, 'Mică'], [10, 'Medie'], [22, 'Mare']].map(([m, l]) => `<button class="btn small ghost" data-rep="${m}">${l}</button>`).join('')}</div></div>` : ''}`,
+  { onClose: () => { if (!Nav.isNav()) map2d?.select(null); } });
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [p.x, p.y], color: T.color, dest: { name: p.name, sub: T.label, poiId: p.id } }); };
+  const mb = sh.querySelector('[data-menu]'); if (mb) mb.onclick = () => { closeSheet(); openMenu(p); };
   $$('[data-rep]', sh).forEach(b => b.onclick = () => { reportQueue(p.id, +b.dataset.rep); haptic(15); toast('Mulțumim!', 'Raportul tău a actualizat coada pentru toți.'); closeSheet(); map2d?.update(); });
 }
 
@@ -271,7 +289,7 @@ function openFriend(id) {
     ${f.live ? `<div class="chips" style="margin-bottom:12px">${[['where', 'Unde ești?'], ['coming', 'Vin spre tine'], ['stage', 'Ne vedem la scenă']].map(([k, l]) => `<button class="chip" data-fping="${k}">${l}</button>`).join('')}</div>` : ''}
     <button class="btn block" data-nav>${icon('route', 18)}Mergi la ${esc(f.name)}</button>`);
   $$('[data-fping]', sh).forEach(b => b.onclick = async () => { try { await N.sendPing(b.dataset.fping, f.id); toast('Trimis', `${f.name} a primit „${b.textContent}”.`); } catch (e) { toast('Nu a mers', e.message); } });
-  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [f.x, f.y], color: f.color }); };
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [f.x, f.y], color: f.color, dest: { name: f.name, sub: 'prieten' } }); };
 }
 
 export function openArtist(id) {
@@ -286,7 +304,7 @@ export function openArtist(id) {
     <div class="stats"><div class="stat"><b>${fmt(slot.start)}</b><span>început</span></div><div class="stat"><b>${slot.end - slot.start} min</b><span>durată set</span></div><div class="stat"><b>${has ? has.rarity : '—'}</b><span>cartonaș</span></div></div>
     <p class="mute" style="font-size:14px;margin-bottom:14px">Artist fictiv pentru demo. Aici apar bio-ul, piesele de top și linkuri de streaming.</p>
     <div class="btn-row"><button class="btn ghost" data-fav="${id}" aria-pressed="${fav}">${icon('star', 18, fav ? 'fill="currentColor"' : '')}${fav ? 'În plan' : 'Adaugă în plan'}</button><button class="btn" data-nav>${icon('route', 18)}Spre scenă</button></div>`);
-  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [st.x, st.y], color: st.color }); };
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [st.x, st.y], color: st.color, dest: { name: st.name, sub: `scena lui ${a.name}` } }); };
   bindCommon(sh);
 }
 
@@ -378,7 +396,7 @@ function triggerSos() {
 function meetUp() {
   const pts = [{ x: state.me.x, y: state.me.y }, ...friends()];
   const m = bestMeetingPoint(pts);
-  goMap({ routeTo: [m.x, m.y], color: '#FDE047', layer: 'friends' });
+  goMap({ routeTo: [m.x, m.y], color: '#FDE047', layer: 'friends', dest: { name: m.name, sub: 'punct de întâlnire', poiId: m.id } });
   if (net.ok && net.squad) N.sendMeet(m).catch(e => toast('Nu am putut anunța grupul', e.message));
   toast(`Ne vedem la ${m.name}`, `Toți ajung în maxim ${m.worst} min. Am trimis ruta fiecăruia.`);
   notify('Punct de întâlnire', `${m.name} · toți ajung în ≤ ${m.worst} min`, { tag: 'meet' });
@@ -410,7 +428,7 @@ function bindCommon(root) {
   $$('[data-poi]', root).forEach(b => b.onclick = () => openPoi(b.dataset.poi));
   $$('[data-friend]', root).forEach(b => b.onclick = () => { goMap({ focus: (() => { const f = friends().find(x => x.id === b.dataset.friend); return [f.x, f.y]; })(), layer: 'friends' }); });
   $$('[data-go]', root).forEach(b => b.onclick = () => { if (b.dataset.layer) goMap({ layer: b.dataset.layer }); else go(b.dataset.go); });
-  $$('[data-route-poi]', root).forEach(b => b.onclick = () => { const p = POIS.find(x => x.id === b.dataset.routePoi); goMap({ routeTo: [p.x, p.y], color: POI_TYPES[p.type].color }); });
+  $$('[data-route-poi]', root).forEach(b => b.onclick = () => { const p = POIS.find(x => x.id === b.dataset.routePoi); goMap({ routeTo: [p.x, p.y], color: POI_TYPES[p.type].color, dest: { name: p.name, sub: POI_TYPES[p.type].label, poiId: p.id } }); });
   $$('[data-fav]', root).forEach(b => b.onclick = e => {
     e.stopPropagation();
     const id = b.dataset.fav; const i = state.favorites.indexOf(id);
@@ -490,7 +508,7 @@ on('net:joined', d => { notify(`${nameOf(d)} a intrat în grup`, 'Vă vedeți pe
 on('net:ping', d => { haptic(30); notify(`${nameOf(d)}: ${d.text}`, 'Atinge ca să vezi unde e pe hartă.', { tag: 'ping-' + d.from.id }); });
 on('net:meet', d => {
   notify(`Punct de întâlnire: ${d.name}`, `Propus de ${nameOf(d)}. Ruta e pe hartă.`, { tag: 'meet' });
-  goMap({ routeTo: [d.x, d.y], color: '#FDE047', layer: 'friends' });
+  goMap({ routeTo: [d.x, d.y], color: '#FDE047', layer: 'friends', dest: { name: d.name, sub: 'punct de întâlnire' } });
 });
 on('net:sos', d => {
   if (!d.active) { notify(`${nameOf(d)} e OK`, 'Alerta SOS a fost anulată.', { tag: 'sos-' + d.user.id }); return; }
@@ -500,7 +518,7 @@ on('net:sos', d => {
   const sh = openSheet(`<h2 style="color:#FF7B92">SOS de la ${esc(nameOf(d))}</h2>
     <p style="margin:8px 0 14px">A apăsat butonul de urgență ${r ? `la ${r.meters} m de tine (${r.minutes} min)` : ''}. Echipa medicală a festivalului a primit și ea alerta.</p>
     <div class="btn-row">${r ? '<button class="btn" data-go-sos>Mergi la ea/el</button>' : ''}<a class="btn danger" href="tel:112">Sună 112</a></div>`);
-  const g = sh.querySelector('[data-go-sos]'); if (g) g.onclick = () => { closeSheet(); goMap({ routeTo: [d.x, d.y], color: '#FF4D6D', layer: 'friends' }); };
+  const g = sh.querySelector('[data-go-sos]'); if (g) g.onclick = () => { closeSheet(); goMap({ routeTo: [d.x, d.y], color: '#FF4D6D', layer: 'friends', dest: { name: nameOf(d), sub: 'SOS' } }); };
 });
 
 function toggleBuddy() {
@@ -634,7 +652,7 @@ function tick() {
   }
 }
 on('tick', () => { lastMin = -1; tick(); if (current === 'home') renderHome(); if (current === 'lineup') renderLineup(); });
-on('me', () => { map2d?.update(); play.onMove(ctx); });
+on('me', () => { map2d?.update(); play.onMove(ctx); Nav.onMove(); });
 
 // ======================= start =======================
 const start = (location.hash || '#home').slice(1);

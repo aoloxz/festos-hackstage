@@ -110,6 +110,27 @@ export const ICONS = {
   sparkles: '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
   invite: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>',
   nav: '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/>',
+  // glife pentru pini și navigare
+  martini: '<path d="M8 22h8"/><path d="M12 11v11"/><path d="m19 3-7 8-7-8Z"/>',
+  burger: '<path d="M4.5 10a7.5 6 0 0 1 15 0Z"/><path d="M3 14h18"/><path d="M5 17.5h14a0 0 0 0 1 0 0 2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5"/>',
+  pizza: '<path d="M12 3 3.6 18.4a1 1 0 0 0 .7 1.5 40 40 0 0 0 15.4 0 1 1 0 0 0 .7-1.5Z"/><circle cx="12" cy="10.5" r="1.1"/><circle cx="9.3" cy="15.2" r="1.1"/><circle cx="14.6" cy="15.8" r="1.1"/>',
+  ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
+  flag: '<path d="M5 22V3"/><path d="M5 3.5h12.5L15 8l2.5 4.5H5"/>',
+  umbrella: '<path d="M12 12v8a2 2 0 0 0 4 0"/><path d="M3 12a9 9 0 0 1 18 0Z"/><path d="M12 3v.5"/>',
+  menu: '<path d="M4 4h16v16H4z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h5"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  walk: '<circle cx="13" cy="4" r="2"/><path d="m9 20 3-6 3 3v4"/><path d="m6 8 3-2 4 1 2 4 3 1"/><path d="m12 14-1-5"/>',
+  recenter: '<path d="M3 11 22 2l-9 19-2-8z"/>',
+  'nav-straight': '<path d="M12 21V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/>',
+  'nav-right': '<path d="M6 21v-7a5 5 0 0 1 5-5h9"/><path d="m14.5 3.5 5.5 5.5-5.5 5.5"/>',
+  'nav-left': '<path d="M18 21v-7a5 5 0 0 0-5-5H4"/><path d="M9.5 3.5 4 9l5.5 5.5"/>',
+  'nav-slight-right': '<path d="M8 21v-7l9-9"/><path d="M10 5h7v7"/>',
+  'nav-slight-left': '<path d="M16 21v-7L7 5"/><path d="M14 5H7v7"/>',
+  'nav-uturn': '<path d="M8 21V9a5 5 0 0 1 10 0v6"/><path d="m13.5 11.5 4.5 4.5 4.5-4.5"/>',
+  'nav-arrive': '<path d="M5 22V3"/><path d="M5 3.5h12.5L15 8l2.5 4.5H5"/>',
 };
 
 export function icon(name, size = 22, extra = '') {

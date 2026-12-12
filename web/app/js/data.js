@@ -80,16 +80,17 @@ export const SCHEDULE = (() => {
   return out.sort((a, b) => a.start - b.start);
 })();
 
+// Culori în stilul pinilor Apple Maps (mod întunecat): fiecare categorie are culoarea și glifa ei.
 export const POI_TYPES = {
-  gate: { label: 'Intrare', icon: 'gate', color: '#FFFFFF' },
-  food: { label: 'Mâncare', icon: 'food', color: '#FFB547' },
-  bar: { label: 'Bar', icon: 'bar', color: '#F472B6' },
-  water: { label: 'Apă gratuită', icon: 'water', color: '#38BDF8' },
-  wc: { label: 'Toalete', icon: 'wc', color: '#A3A3C2' },
-  medic: { label: 'Prim ajutor', icon: 'medic', color: '#F43F5E' },
-  merch: { label: 'Merch', icon: 'merch', color: '#C084FC' },
-  charge: { label: 'Încărcare telefon', icon: 'charge', color: '#4ADE80' },
-  meet: { label: 'Punct de întâlnire', icon: 'meet', color: '#FDE047' },
+  gate: { label: 'Intrare', icon: 'ticket', color: '#8E8E93' },
+  food: { label: 'Mâncare', icon: 'food', color: '#FF9F0A' },
+  bar: { label: 'Bar', icon: 'martini', color: '#BF5AF2' },
+  water: { label: 'Apă gratuită', icon: 'water', color: '#40C8E0' },
+  wc: { label: 'Toalete', icon: 'wc', color: '#5E5CE6' },
+  medic: { label: 'Prim ajutor', icon: 'medic', color: '#FF453A' },
+  merch: { label: 'Merch', icon: 'merch', color: '#FF6482' },
+  charge: { label: 'Încărcare telefon', icon: 'charge', color: '#30D158' },
+  meet: { label: 'Punct de întâlnire', icon: 'flag', color: '#FFD60A' },
 };
 
 // q = minute de coadă estimate (pornire), cap = debit (oameni/min)
@@ -97,13 +98,13 @@ export const POIS = [
   { id: 'g1', type: 'gate', name: 'Poarta A · Nord', x: 90, y: 1250, q: 18 },
   { id: 'g2', type: 'gate', name: 'Poarta B · Sud', x: 470, y: 1345, q: 6 },
   { id: 'g3', type: 'gate', name: 'Poarta C · Camping', x: 60, y: 420, q: 11 },
-  { id: 'f1', type: 'food', name: 'Food Court Central', x: 430, y: 610, q: 14 },
-  { id: 'f2', type: 'food', name: 'Street Food Dune', x: 790, y: 560, q: 7 },
-  { id: 'f3', type: 'food', name: 'Pizza Lagoon', x: 590, y: 1110, q: 4 },
-  { id: 'b1', type: 'bar', name: 'Bar Horizon', x: 640, y: 330, q: 12 },
-  { id: 'b2', type: 'bar', name: 'Bar Dome', x: 330, y: 470, q: 9 },
-  { id: 'b3', type: 'bar', name: 'Beach Bar', x: 845, y: 820, q: 3 },
-  { id: 'b4', type: 'bar', name: 'Bar Sunset', x: 200, y: 1040, q: 5 },
+  { id: 'f1', type: 'food', name: 'Food Court Central', x: 430, y: 610, q: 14, menu: 'court' },
+  { id: 'f2', type: 'food', name: 'Street Food Dune', x: 790, y: 560, q: 7, menu: 'street', icon: 'burger' },
+  { id: 'f3', type: 'food', name: 'Pizza Lagoon', x: 590, y: 1110, q: 4, menu: 'pizza', icon: 'pizza' },
+  { id: 'b1', type: 'bar', name: 'Bar Horizon', x: 640, y: 330, q: 12, menu: 'bar' },
+  { id: 'b2', type: 'bar', name: 'Bar Dome', x: 330, y: 470, q: 9, menu: 'bar' },
+  { id: 'b3', type: 'bar', name: 'Beach Bar', x: 845, y: 820, q: 3, menu: 'beach', icon: 'umbrella' },
+  { id: 'b4', type: 'bar', name: 'Bar Sunset', x: 200, y: 1040, q: 5, menu: 'bar' },
   { id: 'w1', type: 'water', name: 'Apă · Horizon', x: 330, y: 330 },
   { id: 'w2', type: 'water', name: 'Apă · Central', x: 520, y: 520 },
   { id: 'w3', type: 'water', name: 'Apă · Dune', x: 770, y: 740 },

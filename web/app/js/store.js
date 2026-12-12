@@ -23,12 +23,13 @@ export const state = Object.assign({
   hunt: { active: 'tr1', found: [] },
   attended: {},
   memories: 0,
+  allergies: [],
 }, saved);
 
 // păstrăm doar ce e serializabil
 export function save() {
-  const { onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories } = state;
-  localStorage.setItem(LS, JSON.stringify({ onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories }));
+  const { onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies } = state;
+  localStorage.setItem(LS, JSON.stringify({ onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies }));
 }
 
 export function resetAll() { localStorage.removeItem(LS); location.reload(); }
