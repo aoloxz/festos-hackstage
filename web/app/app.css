@@ -1754,3 +1754,15 @@ body.fit-over .page { z-index: 110; }
 .fv-like[aria-pressed="true"] .ic { color: #ff3040; fill: #ff3040; stroke: #ff3040; animation: like-pop .45s var(--spring); }
 .fv-like:disabled { opacity: .75; }
 @media (prefers-reduced-motion: reduce) { .fv-frame, .fv-card, .fv-meta, .fv-bg { transition: none; } .fv-frame.in-r > img, .fv-frame.in-l > img, .fv-pop.go { animation: none; } }
+
+/* Fit Check: poză din galerie, cu acordul utilizatorului */
+.fc-gal { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); }
+.fc-consent { position: absolute; inset: 0; z-index: 3; display: flex; align-items: flex-end; justify-content: center; padding: 16px 16px calc(var(--safe-b, 0px) + 16px); background: rgba(4, 2, 10, .6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: fcc-in .25s ease; }
+.fc-consent[hidden] { display: none; }
+.fcc-card { width: min(100%, 440px); padding: 22px 20px 16px; border-radius: 26px; background: var(--night-2); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14), 0 30px 70px -20px rgba(0, 0, 0, .8); text-align: center; animation: fcc-up .35s var(--spring); }
+.fcc-ic { display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; color: var(--lime, #d6ff54); background: rgba(214, 255, 84, .1); box-shadow: inset 0 0 0 .5px rgba(214, 255, 84, .35); }
+.fcc-card h3 { margin: 14px 0 6px; font: 800 19px var(--display); color: #fff; }
+.fcc-card p { margin: 0 0 16px; font-size: 14px; line-height: 1.45; color: var(--mute); }
+.fcc-card .btn + .btn { margin-top: 8px; }
+@keyframes fcc-in { from { opacity: 0; } }
+@keyframes fcc-up { from { transform: translateY(40px); opacity: 0; } }
