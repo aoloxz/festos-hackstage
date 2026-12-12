@@ -24,7 +24,7 @@ export const state = Object.assign({
   fitVotes: {},
   myFits: [],
   cards: [],
-  hunt: { active: 'tr1', found: [] },
+  hunt: { joined: false, active: 'tr1', found: [] }, // vânătoarea de comori: doar după înscriere
   attended: {},
   memories: 0,
   allergies: [],
@@ -241,6 +241,8 @@ export function stopGps() { if (watchId != null) navigator.geolocation.clearWatc
 
 // ---------- notificări ----------
 export async function notify(title, body, { tag, urgent } = {}) {
+  if (!state.account) return; // fără cont FestOS: nicio notificare
+  if (tag === 'hunt' && !state.hunt?.joined) return; // vânătoarea de comori doar dacă te-ai înscris
   emit('toast', { title, body, urgent });
   if (!state.consent.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
   try {

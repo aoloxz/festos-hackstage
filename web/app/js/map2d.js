@@ -711,8 +711,28 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const b = bounded(view);
     if (rubber) { view.x = b.x + (view.x - b.x) * .3; view.y = b.y + (view.y - b.y) * .3; } else { view.x = b.x; view.y = b.y; }
   }
+  // ---- fluiditate: în timpul gesturilor (pinch, tragere, rotiță, zbor) mutăm doar imaginea deja desenată
+  // cu un transform CSS (GPU); viewBox-ul real (care redesenează tot SVG-ul) se aplică o singură dată, la final ----
+  let cv = null, commitT = 0, moving = false;
+  function preview() {
+    if (rot || !cv) { apply(); return; }
+    clamp();
+    const W = host.clientWidth || hostW, sc = cv.w / view.w;
+    const tx = (cv.x - view.x) * W / view.w, ty = (cv.y - view.y) * W / view.w;
+    if (!moving) { moving = true; svg.classList.add('moving'); host.classList.add('map-moving'); }
+    svg.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sc.toFixed(5)})`;
+  }
+  function commit(force) {
+    clearTimeout(commitT);
+    if (moving) { moving = false; svg.classList.remove('moving'); host.classList.remove('map-moving'); }
+    svg.style.transform = '';
+    apply(force);
+  }
+  const commitSoon = (ms = 140) => { clearTimeout(commitT); commitT = setTimeout(() => commit(), ms); };
   function apply(force) {
     clamp();
+    if (moving) { moving = false; svg.classList.remove('moving'); host.classList.remove('map-moving'); svg.style.transform = ''; }
+    cv = { ...view };
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
     scheduleDeclutter();
     if (!force && Math.abs(view.w - lastW) < 0.5) return;
@@ -826,7 +846,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const ptrs = new Map();
   let start = null, moved = 0, anim = null;
   // coordonate ecran -> viewBox (ecranul) -> lume (inversăm rotația hărții în jurul pivotului)
-  const toView = (cx, cy) => { const r = svg.getBoundingClientRect(); return [view.x + (cx - r.left) / r.width * view.w, view.y + (cy - r.top) / r.height * view.h]; };
+  const toView = (cx, cy) => { const r = host.getBoundingClientRect(); return [view.x + (cx - r.left) / r.width * view.w, view.y + (cy - r.top) / r.height * view.h]; };
   const rotPt = ([x, y], deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = x - pivot[0], dy = y - pivot[1]; return [pivot[0] + dx * c - dy * s, pivot[1] + dx * s + dy * c]; };
   const toWorld = (cx, cy) => rotPt(toView(cx, cy), rot);
   const worldToView = p => rotPt(p, -rot);
@@ -845,7 +865,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   svg.addEventListener('pointermove', e => {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    const r = svg.getBoundingClientRect();
+    const r = host.getBoundingClientRect();
     const pts = [...ptrs.values()], sp = [...start.ptrs.values()];
     if (pts.length === 1 && sp.length === 1) {
       const dx = pts[0][0] - sp[0][0], dy = pts[0][1] - sp[0][1];
@@ -866,7 +886,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       view.y = wy - (my1 - r.top) / r.height * view.h;
     }
     if (moved > 8) { userZoomed = true; onGesture?.(); }
-    apply();
+    preview();
   });
   const end = e => {
     if (!ptrs.has(e.pointerId)) return;
@@ -882,11 +902,11 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   };
   // după tragere: dacă harta a ieșit din limite (elastic), revine lin
   function settle() {
-    if (rot) return;
+    if (rot) { if (moving) commit(); return; }
     const b = bounded(view);
-    if (Math.abs(b.x - view.x) < .5 && Math.abs(b.y - view.y) < .5) return;
+    if (Math.abs(b.x - view.x) < .5 && Math.abs(b.y - view.y) < .5) { if (moving) commit(); return; }
     const from = { x: view.x, y: view.y }, t0 = performance.now();
-    const step = t => { const k = Math.min(1, (t - t0) / 320), e = 1 - Math.pow(1 - k, 3); view.x = from.x + (b.x - from.x) * e; view.y = from.y + (b.y - from.y) * e; rubber = true; apply(); rubber = false; if (k < 1) anim = requestAnimationFrame(step); };
+    const step = t => { const k = Math.min(1, (t - t0) / 320), e = 1 - Math.pow(1 - k, 3); view.x = from.x + (b.x - from.x) * e; view.y = from.y + (b.y - from.y) * e; rubber = true; preview(); rubber = false; if (k < 1) anim = requestAnimationFrame(step); else commit(); };
     anim = requestAnimationFrame(step);
   }
   svg.addEventListener('pointerup', end);
@@ -896,11 +916,11 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     userZoomed = true; onGesture?.();
     const [wx, wy] = toView(e.clientX, e.clientY);
     const k = Math.exp(e.deltaY * 0.0015);
-    const r = svg.getBoundingClientRect();
+    const r = host.getBoundingClientRect();
     view.w *= k; view.h = view.w * aspect;
     view.x = wx - (e.clientX - r.left) / r.width * view.w;
     view.y = wy - (e.clientY - r.top) / r.height * view.h;
-    apply();
+    preview(); commitSoon();
   }, { passive: false });
   svg.addEventListener('dblclick', e => { const [x, y] = toWorld(e.clientX, e.clientY); flyTo(x, y, view.w * 0.6); });
 
@@ -917,8 +937,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       const t = reduce || dur <= 0 ? 1 : Math.min(1, (now - t0) / dur), k = ease(t);
       view.w = from.w + (to.w - from.w) * k; view.h = view.w * aspect;
       view.x = from.x + (to.x - from.x) * k; view.y = from.y + (to.y - from.y) * k;
-      apply();
-      if (t < 1) anim = requestAnimationFrame(step);
+      if (t < 1) { preview(); anim = requestAnimationFrame(step); } else commit();
     };
     anim = requestAnimationFrame(step);
   }
@@ -966,7 +985,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     meG.classList.toggle('gps', state.me.mode === 'gps');
     meAcc.classList.toggle('gps', state.me.mode === 'gps');
     // treasure hunt: o zonă aproximativă, nu punctul exact
-    const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
+    const tr = state.hunt.joined ? TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id)) : null;
     if ((tr?.id || '') === huntG.dataset.k) { /* zona nu s-a schimbat: nu o redesenăm (animațiile continuă) */ } else {
     huntG.dataset.k = tr?.id || '';
     huntG.innerHTML = ''; huntLabel = null;
