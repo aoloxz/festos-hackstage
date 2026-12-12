@@ -8,6 +8,7 @@ const saved = JSON.parse(localStorage.getItem(LS) || '{}');
 export const state = Object.assign({
   onboarded: false,
   consent: { location: false, notifications: false, camera: false, nearby: false, analytics: false },
+  demoMode: true, // mod prezentare: ora festivalului 22:40 + prietenii demo; conturile noi pornesc pe ora reală
   clock: { base: 22 * 60 + 40, at: Date.now(), speed: 1 },
   favorites: ['kairo', 'halcyon', 'tidewalker'],
   me: { x: 470, y: 1290, mode: 'demo' },
@@ -37,8 +38,8 @@ export const state = Object.assign({
 
 // păstrăm doar ce e serializabil
 export function save() {
-  const { onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest } = state;
-  localStorage.setItem(LS, JSON.stringify({ onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest }));
+  const { demoMode, onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest } = state;
+  localStorage.setItem(LS, JSON.stringify({ demoMode, onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest }));
 }
 
 export function resetAll() { localStorage.removeItem(LS); location.reload(); }

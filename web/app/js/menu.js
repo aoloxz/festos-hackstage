@@ -4,7 +4,7 @@
 // Detaliile fiecărui produs: alergeni (cele 14 din regulamentul UE 1169/2011), kcal, macronutrienți, sare, alcool.
 import { POI_TYPES } from './data.js';
 import { state, save, queue, queueLevel, notify, emit, on, route } from './store.js';
-import { icon } from './art.js';
+import { icon, qrSvg as artQr } from './art.js';
 import { $, $$, esc, openPage, openSheet, closeSheet, toast, haptic } from './ui.js';
 import { balance, charge, openTopUp } from './hub.js';
 
@@ -431,6 +431,7 @@ export function tickOrders() {
   }
 }
 function qrSvg(seed) {
+  if (window.qrcode) return artQr(seed, 132);
   let h = hash(seed), cells = '';
   for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
     const f = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13);

@@ -211,7 +211,16 @@ export const GAMES = {
 };
 
 // cod QR stilizat (demo, nu e un QR valid), deterministic după seed
+// QR real (scanabil) cu qrcode-generator din vendor/qrcode.js; fără el, un model decorativ
 export function qrSvg(seed, size = 132, fg = '#000', bg = '#fff') {
+  if (window.qrcode) {
+    try {
+      const q = window.qrcode(0, 'M'); q.addData(String(seed)); q.make();
+      const n = q.getModuleCount(); let d = '';
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+      return `<svg class="qr" viewBox="-3 -3 ${n + 6} ${n + 6}" width="${size}" height="${size}" style="background:${bg};border-radius:16px" shape-rendering="crispEdges"><path fill="${fg}" d="${d}"/></svg>`;
+    } catch { }
+  }
   let h = hash(String(seed)), cells = '';
   for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) {
     const f = (x < 7 && y < 7) || (x > 17 && y < 7) || (x < 7 && y > 17);

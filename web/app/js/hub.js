@@ -3,7 +3,7 @@
 // (sau îți faci unul cu poza ta) → ai brățară cashless cu sold, top-up și istoric.
 // Contul de test (test@festos.app) vine gata înscris la VYRA, cu bilet VIP și sold pe brățară.
 import { FESTIVAL, ARTISTS } from './data.js';
-import { state, save, emit, on } from './store.js';
+import { state, save, emit, on, setClock } from './store.js';
 import * as N from './net.js';
 import { icon, logoUrl, artistPhoto, qrSvg } from './art.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, toast, haptic } from './ui.js';
@@ -224,7 +224,7 @@ function login(prefill = '') {
     </form>`, 'form');
   bindEye(sc);
   $('[data-back]', sc).onclick = welcome;
-  $('[data-forgot]', sc).onclick = () => { const e = $('[data-email]', sc).value.trim(); toast('Verifică emailul', e ? `Ți-am trimis un link de resetare pe ${e}.` : 'Scrie emailul și îți trimitem un link de resetare.'); };
+  $('[data-forgot]', sc).onclick = () => forgotView($('[data-email]', sc).value.trim().toLowerCase());
   $('form', sc).onsubmit = ev => {
     ev.preventDefault();
     const email = $('[data-email]', sc).value.trim().toLowerCase(), pw = $('[data-pw]', sc).value, err = $('[data-err]', sc), btn = $('[data-next]', sc);
@@ -239,14 +239,14 @@ function login(prefill = '') {
     const enter = (account) => {
       const u = users()[email];
       const data = email === TEST_ACCOUNT.email ? (u?.data || TEST_PROFILE()) : (u?.data || { tickets: [], festAccounts: {} });
-      Object.assign(state, { tickets: data.tickets || [], festAccounts: data.festAccounts || {} }, { account: { ...(u?.account || {}), ...account, photo: u?.account?.photo || account.photo || null, at: Date.now() }, activeFest: null });
+      Object.assign(state, { tickets: data.tickets || [], festAccounts: data.festAccounts || {} }, { account: { ...(u?.account || {}), ...account, photo: account.photo || u?.account?.photo || null, at: Date.now() }, activeFest: null });
       const all = users(); all[email] = { ...(all[email] || {}), hash: all[email]?.hash || hashPw(email, pw), account: state.account, data: { tickets: state.tickets, festAccounts: state.festAccounts } }; localStorage.setItem(USERS, JSON.stringify(all));
       save(); home(); toast(`Salut, ${state.account.name.split(' ')[0]}`, state.tickets.length ? 'Biletele tale sunt în portofel.' : 'Adaugă biletul și se deschide aplicația festivalului.');
     };
     const go = async () => {
       if (!N.net.ok) await N.connect().catch(() => { });
       if (N.net.ok) {
-        try { const u = await N.serverLogin(email, pw); done(); enter({ name: u.name, email, handle: u.handle, bio: u.bio, fests: u.fests, going: u.going }); }
+        try { const u = await N.serverLogin(email, pw); done(); enter({ name: u.name, email, handle: u.handle, bio: u.bio, fests: u.fests, going: u.going, ...(u.photo ? { photo: N.media(u.photo) } : {}) }); if (u.demo !== undefined && !!u.demo !== !!state.demoMode) setDemoMode(!!u.demo, { quiet: true }); if (u.verified === false) verifyEmailView(home); }
         catch (e) { done(); fail(e.message); }
         return;
       }
@@ -257,6 +257,75 @@ function login(prefill = '') {
     setTimeout(go, 350);
   };
   setTimeout(() => $(prefill ? '[data-pw]' : '[data-email]', sc)?.focus(), 450);
+}
+
+// ---- verificarea emailului: cod de 6 cifre trimis la crearea contului ----
+const codeField = () => `<label class="field code6"><span>Codul din email</span><input data-code inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="••••••"></label>`;
+export function verifyEmailView(then = home) {
+  const email = state.account?.email || N.net.user?.email || '';
+  const sc = view(`${hubTop()}
+    <form class="hub-form stagger" novalidate>
+      <span class="verify-ic">${icon('mail', 30)}</span>
+      <h1 class="hub-h">Verifică emailul</h1>
+      <p class="mute">Am trimis un cod de 6 cifre la <b>${esc(email)}</b>. Scrie-l aici ca să-ți activezi contul. Dacă nu-l vezi, uită-te și în Spam sau Promoții.</p>
+      ${codeField()}
+      <p class="form-err" data-err hidden></p>
+      <button class="btn block" data-next type="submit">Confirmă</button>
+      <button type="button" class="link-btn" data-resend>Trimite codul din nou</button>
+      <button type="button" class="link-btn" data-out>Ieși din cont</button>
+    </form>`, 'form');
+  const inp = $('[data-code]', sc), err = $('[data-err]', sc), btn = $('[data-next]', sc);
+  const fail = m => { err.textContent = m; err.hidden = false; $('form', sc).classList.remove('shake'); void sc.offsetWidth; $('form', sc).classList.add('shake'); haptic([20, 40, 20]); };
+  const submit = async () => {
+    const code = inp.value.replace(/\D/g, '');
+    if (code.length !== 6) return fail('Codul are 6 cifre.');
+    err.hidden = true; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Verificăm…';
+    try { await N.verifyEmail(code); haptic([15, 40, 15]); toast('Email confirmat', 'Contul tău FestOS e activ.'); then(); }
+    catch (e) { btn.disabled = false; btn.textContent = 'Confirmă'; fail(e.message); }
+  };
+  inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 6); if (inp.value.length === 6) submit(); };
+  $('form', sc).onsubmit = e => { e.preventDefault(); submit(); };
+  $('[data-resend]', sc).onclick = async () => { try { await N.resendVerify(); toast('Cod nou trimis', `Verifică ${email}.`); } catch (e) { fail(e.message); } };
+  $('[data-out]', sc).onclick = signOut;
+  setTimeout(() => inp?.focus(), 450);
+}
+// ---- parola uitată: cod pe email + parolă nouă ----
+function forgotView(prefill = '') {
+  let sent = false, email = prefill;
+  const draw = () => {
+    const sc = view(`${hubTop(backBtn)}
+      <form class="hub-form stagger" novalidate>
+        <h1 class="hub-h">${sent ? 'Parolă nouă' : 'Ai uitat parola?'}</h1>
+        <p class="mute">${sent ? `Dacă există un cont pentru <b>${esc(email)}</b>, ți-am trimis un cod de 6 cifre. Scrie-l și alege parola nouă.` : 'Scrie emailul contului și îți trimitem un cod ca să-ți alegi o parolă nouă.'}</p>
+        ${sent ? `${codeField()}${pwField('Parola nouă', 'minim 6 caractere', 'new-password')}` : `<label class="field"><span>Email</span><input data-email type="email" autocomplete="username" inputmode="email" placeholder="nume@email.com" value="${esc(email)}"></label>`}
+        <p class="form-err" data-err hidden></p>
+        <button class="btn block" data-next type="submit">${sent ? 'Schimbă parola' : 'Trimite codul'}</button>
+      </form>`, 'form');
+    if (sent) bindEye(sc);
+    $('[data-back]', sc).onclick = () => sent ? (sent = false, draw()) : login(email);
+    const err = $('[data-err]', sc), btn = $('[data-next]', sc);
+    const fail = m => { err.textContent = m; err.hidden = false; haptic([20, 40, 20]); };
+    $('form', sc).onsubmit = async e => {
+      e.preventDefault(); err.hidden = true;
+      if (!N.net.ok) await N.connect().catch(() => { });
+      if (!N.net.ok) return fail('Serverul FestOS nu răspunde. Încearcă din nou când ai semnal.');
+      btn.disabled = true;
+      try {
+        if (!sent) {
+          email = $('[data-email]', sc).value.trim().toLowerCase();
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { btn.disabled = false; return fail('Scrie emailul contului.'); }
+          await N.forgotPassword(email); sent = true; draw();
+        } else {
+          const code = $('[data-code]', sc).value.replace(/\D/g, ''), pw = $('[data-pw]', sc).value;
+          if (code.length !== 6) { btn.disabled = false; return fail('Codul are 6 cifre.'); }
+          if (pw.length < 6) { btn.disabled = false; return fail('Parola are nevoie de minim 6 caractere.'); }
+          await N.resetPassword(email, code, pw);
+          toast('Parola a fost schimbată', 'Intră cu parola nouă.'); login(email);
+        }
+      } catch (x) { btn.disabled = false; fail(x.message); }
+    };
+  };
+  draw();
 }
 
 const HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{1,18})[a-z0-9]$/;
@@ -312,10 +381,12 @@ function signup() {
     if (pw.length < 6) return fail('Parola are nevoie de minim 6 caractere.');
     if (email === TEST_ACCOUNT.email || users()[email]) return fail('Există deja un cont cu emailul ăsta. Intră în cont.');
     btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Se creează contul…';
-    if (N.net.ok) { try { await N.serverSignup({ name, email, password: pw, handle }); } catch (e) { btn.disabled = false; btn.textContent = 'Continuă'; return fail(e.message); } }
-    createAccount({ name, email, photo, handle });
+    let su = null;
+    if (N.net.ok) { try { su = await N.serverSignup({ name, email, password: pw, handle, photo }); } catch (e) { btn.disabled = false; btn.textContent = 'Continuă'; return fail(e.message); } }
+    createAccount({ name, email, photo: su?.photo ? N.media(su.photo) : photo, handle });
     const all = users(); all[email] = { hash: hashPw(email, pw), account: state.account }; localStorage.setItem(USERS, JSON.stringify(all));
-    pickFests({ first: true });
+    if (su) setDemoMode(false, { quiet: true });
+    if (su && su.verified === false) verifyEmailView(() => pickFests({ first: true })); else pickFests({ first: true });
   };
   setTimeout(() => $('[data-name]', sc)?.focus(), 450);
 }
@@ -454,13 +525,32 @@ function addTicketView(hint) {
   chk.onclick = () => { stopScan(); addTicket(inp.value.trim()); };
   $('[data-scan]', sc).onclick = () => startScan(sc, code => { inp.value = code.toUpperCase(); inp.oninput(); addTicket(inp.value); });
 }
+// iPhone (Safari și aplicația iOS) nu are BarcodeDetector: citim QR-ul din cadrele camerei cu jsQR
+let jsqrLoad = null;
+const loadJsQR = () => jsqrLoad ||= new Promise((res, rej) => { if (window.jsQR) return res(window.jsQR); const s = document.createElement('script'); s.src = '../vendor/jsqr.js'; s.onload = () => res(window.jsQR); s.onerror = rej; document.head.append(s); });
+async function scanWithJsQR(video, found) {
+  let jsQR; try { jsQR = await loadJsQR(); } catch { toast('Camera e pornită', 'Nu am putut porni cititorul de QR. Scrie codul de sub el.'); return; }
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  const loop = () => {
+    if (!scanStream) return;
+    const w = video.videoWidth, h = video.videoHeight;
+    if (w && h) {
+      const k = Math.min(1, 640 / Math.max(w, h)); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+      cx.drawImage(video, 0, 0, cv.width, cv.height);
+      const r = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'dontInvert' });
+      if (r?.data) { haptic(20); stopScan(); found(r.data); return; }
+    }
+    setTimeout(loop, 180);
+  };
+  loop();
+}
 async function startScan(sc, found) {
   const box = $('[data-scanner]', sc), video = $('video', box);
   try {
     scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
     video.srcObject = scanStream; await video.play();
     box.classList.add('on'); state.consent.camera = true; save();
-    if (!('BarcodeDetector' in window)) { toast('Camera e pornită', 'Pe iPhone, browserul nu citește QR-ul: scrie codul de sub el.'); return; }
+    if (!('BarcodeDetector' in window)) { scanWithJsQR(video, found); return; }
     const det = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'aztec', 'pdf417'] });
     const loop = async () => {
       if (!scanStream) return;
@@ -587,6 +677,10 @@ export function profile() {
       <div class="hub-sec-head"><h2>Prieteni</h2></div>
       ${online() ? `<label class="search-field">${icon('search', 18)}<input data-q type="search" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Caută după @handle sau nume"></label>
         <div data-results></div><div data-flist></div>` : `<p class="note">Prietenii și căutarea după @handle merg cu internet. Biletele și portofelul merg și offline.</p>`}
+      <div class="card pf-demo">
+        <div class="row"><span class="pi">${icon('sparkles', 20)}</span><div class="grow"><h3>Mod prezentare</h3><p class="mute">Ora festivalului sare la 22:40, cu seturi live, iar prietenii demo (Ioana, Vlad, Ana, Radu) apar pe hartă. Oprit, aplicația merge pe ora reală și doar cu prietenii tăi.</p></div>
+        <button class="switch" role="switch" data-demo aria-checked="${!!state.demoMode}" aria-label="Mod prezentare"></button></div>
+      </div>
       <div class="card list pf-acc">
         <button data-out>${icon('logout', 18)}<span class="grow">Ieși din cont</span></button>
         <button data-del class="danger">${icon('trash', 18)}<span class="grow">Șterge contul</span></button>
@@ -604,6 +698,7 @@ export function profile() {
   };
   $('[data-out]', sc).onclick = signOut;
   $('[data-del]', sc).onclick = deleteAccountSheet;
+  $('[data-demo]', sc).onclick = async e => { const b = e.currentTarget; const on = !state.demoMode; b.setAttribute('aria-checked', on); haptic(8); await setDemoMode(on); $('[data-fcount]', sc).textContent = N.net.friends.length; drawFriends?.(); };
   if (online()) {
     const q = $('[data-q]', sc), res = $('[data-results]', sc); let t = 0;
     q.oninput = () => {
@@ -698,7 +793,12 @@ function editProfile() {
     const err = $('[data-err]', sh), name = $('[data-name]', sh).value.trim(), handle = hIn.value.trim(), bio = $('[data-bio]', sh).value.trim();
     if (name.length < 2) { err.textContent = 'Scrie-ți numele.'; err.hidden = false; return; }
     if (!ok) { err.textContent = `@${handle} nu e disponibil.`; err.hidden = false; return; }
-    if (online()) { try { await N.updateProfile({ name, handle, bio }); } catch (x) { err.textContent = x.message; err.hidden = false; return; } }
+    if (online()) {
+      try {
+        const u = await N.updateProfile({ name, handle, bio, ...(photo !== a.photo ? { photo: photo || '' } : {}) });
+        if (photo !== a.photo) photo = u.photo ? N.media(u.photo) : null;
+      } catch (x) { err.textContent = x.message; err.hidden = false; return; }
+    }
     Object.assign(a, { name, handle, bio, photo }); save(); persistUser(); closeSheet(); profile(); toast('Profil salvat');
   };
 }
@@ -727,6 +827,15 @@ export function openHub() {
 // sesiunea de pe server a expirat (ex. serverul a pornit cu date noi): contul de test se reconectează singur,
 // celelalte conturi ajung la login cu emailul completat, ca prietenii și locația să meargă din nou
 let relogging = false;
+// mod prezentare: ceasul festivalului la 22:40 (seturi live) + prietenii demo pe hartă; oprit = ora reală, doar prietenii tăi
+export async function setDemoMode(on, { quiet = false } = {}) {
+  state.demoMode = on;
+  const d = new Date(); setClock(on ? 22 * 60 + 40 : d.getHours() * 60 + d.getMinutes() + (d.getHours() < 6 ? 1440 : 0), 1);
+  save();
+  if (online()) { try { await N.setDemo(on); await N.loadFriends(); } catch { } }
+  if (!quiet) toast(on ? 'Mod prezentare pornit' : 'Mod prezentare oprit', on ? 'E 22:40 la VYRA, iar prietenii demo sunt pe hartă.' : 'Aplicația merge pe ora reală, doar cu prietenii tăi.');
+}
+export function needsVerify() { if (state.account && N.net.user && N.net.user.verified === false) { document.querySelector('.page.open')?.classList.remove('open'); closeSheet(); verifyEmailView(home); return true; } return false; }
 export async function sessionExpired() {
   const a = state.account; if (!a?.email || relogging || N.net.user) return;
   relogging = true;

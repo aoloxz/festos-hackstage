@@ -24,6 +24,11 @@ const GEOFENCE = (() => {
   const [lat, lon, r] = v.split(',').map(Number);
   return [lat, lon, r].every(Number.isFinite) ? { lat, lon, r } : null;
 })();
+// Email (verificare cont, resetare parolă) prin Resend: setează RESEND_API_KEY în Railway.
+// Fără domeniu verificat în Resend, expeditorul onboarding@resend.dev trimite doar pe emailul contului Resend.
+const RESEND_KEY = process.env.RESEND_API_KEY || '';
+const MAIL_FROM = process.env.MAIL_FROM || 'FestOS <onboarding@resend.dev>';
+const mailOn = () => !!RESEND_KEY;
 const FIT_CATS = ['solo', 'duo', 'grup'];
 const metersBetween = (a, b, c, d) => { const R = 6371000, k = Math.PI / 180, x = (d - b) * k * Math.cos((a + c) / 2 * k), y = (c - a) * k; return Math.hypot(x, y) * R; };
 const VERSION = '2.0.0';
@@ -181,8 +186,9 @@ api('POST', '/api/users', async ({ body }) => {
   return { user: { ...publicUser(u), token: u.token } };
 });
 api('GET', '/api/me', ({ user }) => ({ user: { ...meView(user), token: undefined }, squad: squadView(db.squads[user.squad], user), squads: squadsView(user) }));
-api('PATCH', '/api/me', ({ user, body }) => {
-  if (body.name) user.name = clean(body.name, 24) || user.name;
+api('PATCH', '/api/me', async ({ user, body }) => {
+  if (body.name) user.name = clean(body.name, 40) || user.name;
+  if (body.photo !== undefined) { if (body.photo) await savePhoto(user, body.photo); else if (user.photo) { unlink(path.join(MEDIA, path.basename(user.photo))).catch(() => {}); user.photo = null; } }
   if (body.handle !== undefined) claimHandle(user, body.handle);
   if (body.bio !== undefined) user.bio = clean(body.bio, 120);
   if (body.fests !== undefined) user.fests = cleanFests(body.fests);
@@ -210,8 +216,42 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const hashPw = (pw, salt = randomBytes(16).toString('hex')) => `${salt}:${scryptSync(String(pw), salt, 32).toString('hex')}`;
 const checkPw = (pw, stored) => { if (!stored) return false; const [salt, h] = stored.split(':'); const a = Buffer.from(h, 'hex'), b = scryptSync(String(pw), salt, 32); return a.length === b.length && timingSafeEqual(a, b); };
 const byEmail = e => Object.values(db.users).find(u => u.email === e);
-const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, bio: u.bio || '', fests: u.fests || [], going: u.going || null, fest: festView(u, u, true) });
-api('POST', '/api/auth/signup', ({ body }) => {
+const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, verified: !u.verify, mail: mailOn(), demo: !!u.demo, bio: u.bio || '', fests: u.fests || [], going: u.going || null, fest: festView(u, u, true) });
+// ---- emailuri: cod de 6 cifre pentru verificarea contului și pentru parola uitată ----
+async function sendMail(to, subject, html) {
+  if (!mailOn()) throw new HttpError(503, 'Trimiterea de emailuri nu e configurată pe server.');
+  let r;
+  try {
+    r = await fetch(process.env.RESEND_API_URL || 'https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${RESEND_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: MAIL_FROM, to: [to], subject, html }), signal: AbortSignal.timeout(10000) });
+  } catch { throw new HttpError(502, 'Serviciul de email nu răspunde. Încearcă din nou.'); }
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    console.error('Resend', r.status, j.message || '');
+    throw new HttpError(502, r.status === 403 ? 'Nu putem trimite încă emailuri pe adresa asta (domeniul de expeditor nu e verificat).' : 'Emailul nu a putut fi trimis. Încearcă din nou.');
+  }
+}
+const mailHtml = (title, intro, code, outro) => `<!doctype html><html><body style="margin:0;background:#0b0614;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#f5f5f7">
+<table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px"><tr><td align="center"><table width="100%" style="max-width:440px;background:#160d24;border-radius:24px;padding:32px" cellpadding="0" cellspacing="0">
+<tr><td style="font:800 22px -apple-system,Helvetica,Arial;letter-spacing:-.02em">FestOS</td></tr>
+<tr><td style="padding-top:22px;font:800 26px -apple-system,Helvetica,Arial;letter-spacing:-.03em">${title}</td></tr>
+<tr><td style="padding-top:10px;font-size:15px;line-height:1.5;color:#c9c3d6">${intro}</td></tr>
+<tr><td style="padding:24px 0"><div style="background:#d6ff54;color:#0b0614;border-radius:16px;text-align:center;font:800 34px ui-monospace,Menlo,monospace;letter-spacing:.3em;padding:18px 0">${code}</div></td></tr>
+<tr><td style="font-size:13px;line-height:1.5;color:#8e8a99">${outro}</td></tr></table></td></tr></table></body></html>`;
+const mailCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
+const CODE_MS = 15 * 60000;
+function checkCode(rec, code) {
+  if (!rec || Date.now() > rec.exp) throw new HttpError(400, 'Codul a expirat. Cere unul nou.');
+  if ((rec.tries = (rec.tries || 0) + 1) > 6) throw new HttpError(429, 'Prea multe încercări. Cere un cod nou.');
+  const a = Buffer.from(hashPw(String(code || '').trim(), rec.salt).split(':')[1], 'hex'), b = Buffer.from(rec.hash, 'hex');
+  if (!timingSafeEqual(a, b)) { persist(); throw new HttpError(400, 'Codul nu e corect.'); }
+}
+const codeRec = code => { const salt = randomBytes(8).toString('hex'); return { salt, hash: hashPw(code, salt).split(':')[1], exp: Date.now() + CODE_MS, sent: Date.now(), tries: 0 }; };
+async function sendVerify(u) {
+  const code = mailCode();
+  await sendMail(u.email, `${code} e codul tău FestOS`, mailHtml('Confirmă-ți emailul', `Salut, ${u.name.split(' ')[0].replace(/[<>&]/g, '')}! Scrie codul de mai jos în aplicația FestOS ca să-ți activezi contul.`, code, 'Codul expiră în 15 minute. Dacă nu tu ai creat contul, ignoră emailul.'));
+  u.verify = codeRec(code);
+}
+api('POST', '/api/auth/signup', async ({ body }) => {
   const email = clean(body.email, 80).toLowerCase(), name = clean(body.name, 40);
   if (name.length < 2) throw new HttpError(400, 'Scrie-ți numele.');
   if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Emailul nu pare corect.');
@@ -220,8 +260,44 @@ api('POST', '/api/auth/signup', ({ body }) => {
   const u = { id: id(6), token: id(24), name, email, pw: hashPw(body.password), color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, squads: [], friends: [], reqIn: [] };
   claimHandle(u, body.handle);
   u.fests = cleanFests(body.fests); u.going = cleanFests([body.going])[0] || null;
+  // emailul se trimite înainte să salvăm contul: dacă nu ajunge, nu rămâne un cont blocat
+  if (mailOn()) await sendVerify(u);
+  if (body.photo) await savePhoto(u, body.photo).catch(() => {});
   db.users[u.id] = u; persist();
   return { user: meView(u) };
+});
+api('POST', '/api/auth/verify', ({ user, body }) => {
+  if (!user.verify) return { user: { ...meView(user), token: undefined } };
+  checkCode(user.verify, body.code);
+  delete user.verify; user.verified = Date.now(); persist();
+  return { user: { ...meView(user), token: undefined } };
+});
+api('POST', '/api/auth/verify/resend', async ({ user }) => {
+  if (!user.verify) return { ok: true };
+  if (Date.now() - (user.verify.sent || 0) < 45000) throw new HttpError(429, 'Așteaptă puțin înainte să ceri alt cod.');
+  await sendVerify(user); persist(); return { ok: true };
+});
+// parola uitată: cod pe email, apoi parolă nouă. Răspunsul e același și pentru emailuri inexistente.
+api('POST', '/api/auth/forgot', async ({ body }) => {
+  const email = clean(body.email, 80).toLowerCase(), u = byEmail(email);
+  if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Scrie emailul contului.');
+  if (!mailOn()) throw new HttpError(503, 'Resetarea parolei pe email nu e încă activă.');
+  if (u && !u.seed && (!u.reset || Date.now() - u.reset.sent > 45000)) {
+    const code = mailCode();
+    await sendMail(u.email, `${code} e codul de resetare FestOS`, mailHtml('Parolă nouă', 'Ai cerut să-ți schimbi parola FestOS. Scrie codul în aplicație și alege o parolă nouă.', code, 'Codul expiră în 15 minute. Dacă nu tu ai cerut, ignoră emailul: parola rămâne aceeași.'));
+    u.reset = codeRec(code); persist();
+  }
+  return { ok: true };
+});
+api('POST', '/api/auth/reset', ({ body }) => {
+  const u = byEmail(clean(body.email, 80).toLowerCase());
+  if (!u || !u.reset) throw new HttpError(400, 'Codul a expirat. Cere unul nou.');
+  if (u.id === 'test-andrei') throw new HttpError(403, 'Parola contului de test nu se schimbă.');
+  if (String(body.password || '').length < 6) throw new HttpError(400, 'Parola are nevoie de minim 6 caractere.');
+  checkCode(u.reset, body.code);
+  delete u.reset; u.pw = hashPw(body.password); u.token = id(24);
+  if (u.verify) { delete u.verify; u.verified = Date.now(); } // codul a ajuns pe email, deci emailul e confirmat
+  persist(); return { user: meView(u) };
 });
 const loginFails = new Map();
 api('POST', '/api/auth/login', ({ body }) => {
@@ -263,6 +339,7 @@ api('GET', '/api/friends', ({ user }) => ({
   requests: (user.reqIn || []).map(f => db.users[f]).filter(Boolean).map(u => profileView(u, user)),
 }));
 api('POST', '/api/friends/:handle', ({ user, params }) => {
+  if (user.verify) throw new HttpError(403, 'Confirmă-ți emailul ca să adaugi prieteni.');
   const o = friendTarget(user, params);
   if (user.friends?.includes(o.id)) return { status: 'friends' };
   if (o.blocked?.includes(user.id) || user.blocked?.includes(o.id)) throw new HttpError(403, 'Nu poți trimite cerere acestei persoane.');
@@ -270,6 +347,15 @@ api('POST', '/api/friends/:handle', ({ user, params }) => {
   o.reqIn = [...new Set([...(o.reqIn || []), user.id])]; persist();
   push(o.id, 'friend-request', { from: publicUser(user) });
   return { status: 'requested' };
+});
+// mod prezentare: participanții de pornire (ioana.m, vlad.rave…) devin prietenii tăi și apar pe hartă; oprit, dispar
+api('POST', '/api/me/demo', ({ user, body }) => {
+  const seeds = Object.values(db.users).filter(u => u.seed);
+  if (body.on) { for (const f of seeds) if (f.home && !user.friends?.includes(f.id)) befriend(user, f); }
+  else if (user.id !== 'test-andrei') for (const f of seeds) { user.friends = (user.friends || []).filter(x => x !== f.id); f.friends = (f.friends || []).filter(x => x !== user.id); user.reqIn = (user.reqIn || []).filter(x => x !== f.id); }
+  user.demo = !!body.on; persist();
+  push(user.id, 'friends', {});
+  return { demo: user.demo };
 });
 api('DELETE', '/api/friends/:handle', ({ user, params }) => {
   const o = friendTarget(user, params);
@@ -734,7 +820,7 @@ const server = http.createServer(async (req, res) => {
       for (const r of routes) {
         if (r.method !== req.method) continue;
         const m = r.re.exec(p); if (!m) continue;
-        const open = p === '/api/health' || p.startsWith('/api/handles/') || p === '/api/fits/rules' || (p === '/api/users' && req.method === 'POST') || p.startsWith('/api/auth/') || p.startsWith('/api/staff/') || p.endsWith('/preview');
+        const open = p === '/api/health' || p.startsWith('/api/handles/') || p === '/api/fits/rules' || (p === '/api/users' && req.method === 'POST') || (p.startsWith('/api/auth/') && !p.startsWith('/api/auth/verify')) || p.startsWith('/api/staff/') || p.endsWith('/preview');
         const ctx = { req, url, params: m.groups || {}, body: req.method === 'GET' ? {} : await readBody(req) };
         // lista de fit-uri se vede și fără cont (votul și postarea cer doar un nume, fără grup)
         if (p === '/api/fits' && req.method === 'GET') { try { ctx.user = auth(req, url); } catch { ctx.user = { id: null }; } }
@@ -807,6 +893,7 @@ for (const p of SEED) {
 {
   let t = byEmail('test@festos.app');
   if (!t) { t = { id: 'test-andrei', token: id(24), created: Date.now(), squad: null, squads: [], friends: [], reqIn: [], color: '#D6FF54' }; db.users[t.id] = t; }
+  if (t.demo === undefined) t.demo = true;
   Object.assign(t, { email: 'test@festos.app', name: 'Andrei Popescu', handle: 'andrei.popescu', bio: 'Primul la poartă, ultimul la after.', fests: ['vyra', 'moko', 'playa-rush', 'lunex', 'bassyard'], going: 'vyra' });
   if (!checkPw('Vyra2027', t.pw)) t.pw = hashPw('Vyra2027');
   for (const h of ['ioana.m', 'vlad.rave', 'ana.popa', 'radu.s', 'tudor.fx']) { const f = byHandle(h); if (f && !t.friends.includes(f.id)) befriend(t, f); }
