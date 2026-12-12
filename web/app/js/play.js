@@ -198,6 +198,7 @@ const catLabel = id => FIT_CATS.find(c => c.id === id)?.label || 'SOLO';
 function fitCheck(ctx, focus = null, onClose = null) {
   const body = openPage('Fit Check', '', { onClose });
   let remote = null, counts = null, rules = null; // fit-urile reale de pe server
+  let shown = [], viewer = null; // fit-urile din grilă, în ordinea clasamentului, și ecranul de zoom deschis
   const live = () => net.ok;
   const load = async () => {
     if (!live()) return;
@@ -209,6 +210,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
   if (live()) N.fitRules().then(r => { rules = r; }).catch(() => { });
   const geofence = () => (live() ? rules?.geofence : FESTIVAL.geo) ?? null;
 
+  const liked = f => (f.remote ? f.voted : !!state.fitVotes[f.id]);
   const vote = async (id, isRemote) => {
     haptic(12);
     if (!isRemote) { state.fitVotes[id] = !state.fitVotes[id]; save(); draw(); return; }
@@ -225,7 +227,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
     const inCat = list => list.filter(f => f.category === fitCat).sort((a, b) => b.votes - a.votes);
     const all = fitCat ? [...inCat(liveFits), ...inCat(demo)] : []; // fit-urile reale primele
     const cat = FIT_CATS.find(c => c.id === fitCat);
-    const liked = f => (f.remote ? f.voted : !!state.fitVotes[f.id]);
+    shown = all;
     const ff = focus && (remote?.find(x => x.id === focus.fit.id) || focus.fit);
     const focusHtml = ff ? `<div class="fit-focus enter-pop">
         <div class="ff-img"><img src="${N.media(ff.img)}" alt="Fit ${esc(ff.user)}"><span class="ff-tag">Fit Check · ${catLabel(ff.category)}</span></div>
@@ -239,10 +241,12 @@ function fitCheck(ctx, focus = null, onClose = null) {
         <div class="fit-rule">${icon('pin', 18)}<p><b>Doar poze făcute în festival.</b> Poza se face din aplicație, cu camera, iar locația GPS din momentul pozei trebuie să fie în interiorul festivalului. Pozele din galerie sau din afara festivalului nu sunt eligibile.</p></div>
         <button class="btn block" style="margin:14px 0 16px" data-shoot>${icon('camera', 18)}Postează fit-ul · ${cat.label}</button>
         ${live() ? `<p class="mute" style="font-size:12px;margin-bottom:10px"><span class="live-dot"></span>Live · ${inCat(liveFits).length} ${inCat(liveFits).length === 1 ? 'fit postat' : 'fit-uri postate'} în ${cat.label}, plus exemple demo</p>` : ''}
-        <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" loading="lazy" decoding="async">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
+        <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" data-fit="${esc(f.id)}" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" loading="lazy" decoding="async">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
           <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span>${f.remote && f.mine ? `<span class="vote" aria-disabled="true">${icon('heart', 15)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${liked(f)}" aria-label="${liked(f) ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 15, liked(f) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button><button class="del share" data-share="${f.id}" aria-label="Distribuie">${icon('send', 13)}</button>` : ''}</div>`).join('') || '<p class="mute">Încă nu e niciun fit aici. Fii primul.</p>'}</div>
       </div>` : '<p class="note section">Alege o categorie ca să vezi clasamentul și să-ți postezi fit-ul.</p>'}
       <p class="note section">Moderare: pozele trec printr-un filtru automat și pot fi raportate. Le ștergi oricând; după festival dispar.</p>`;
+    $$('[data-fit]', body).forEach(el => el.onclick = e => { if (!e.target.closest('button')) openViewer(el.dataset.fit, el); });
+    viewer?.refresh();
     $$('[data-cat]', body).forEach(b => b.onclick = () => { fitCat = fitCat === b.dataset.cat ? null : b.dataset.cat; haptic(8); draw(); });
     $$('[data-vote]', body).forEach(b => b.onclick = () => vote(b.dataset.vote, b.hasAttribute('data-remote')));
     $$('[data-del]', body).forEach(b => b.onclick = async () => { if (!confirm('Ștergi fit-ul?')) return; try { await N.deleteFit(b.dataset.del); await load(); } catch (e) { toast('Nu a mers', e.message); } });
@@ -251,6 +255,88 @@ function fitCheck(ctx, focus = null, onClose = null) {
       shareFitSheet({ id: f.id, img: N.media(f.img), user: f.user, handle: f.handle || net.user?.handle, category: catLabel(f.category) });
     });
     const sh = $('[data-shoot]', body); if (sh) sh.onclick = () => fitCamera(fitCat, post);
+  };
+
+  // zoom pe un fit: poza crește din card pe tot ecranul, dedesubt inima cu like-urile.
+  // Swipe stânga/dreapta = fit-ul următor/anterior, swipe în jos sau tap pe fundal = închide, dublu-tap = like.
+  const openViewer = (id, fromEl) => {
+    viewer?.close(true);
+    let curId = id, lastTap = 0, drag = null;
+    const o = document.createElement('div'); o.className = 'fit-view';
+    o.innerHTML = `<div class="fv-bg" data-close></div><button class="glass-btn fv-x" data-close aria-label="Închide">${icon('close', 20)}</button>
+      <div class="fv-card"><div class="fv-frame"></div><div class="fv-meta"></div></div>`;
+    document.body.appendChild(o);
+    const card = $('.fv-card', o), frame = $('.fv-frame', o), meta = $('.fv-meta', o);
+    const idx = () => shown.findIndex(f => f.id === curId);
+    const canVote = f => !(f.remote && f.mine);
+    const paintMeta = () => {
+      const i = idx(), f = shown[i]; if (!f) return;
+      const on = liked(f);
+      meta.innerHTML = `<div class="grow"><b>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</b><small>Locul ${i + 1} din ${shown.length} · ${catLabel(f.category)}</small></div>
+        <button class="fv-like" ${canVote(f) ? '' : 'disabled'} aria-pressed="${on}" aria-label="${on ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 24, on ? 'fill="currentColor"' : '')}<span>${f.votes}</span></button>`;
+      $('.fv-like', meta).onclick = () => { if (canVote(f)) vote(f.id, !!f.remote); };
+    };
+    const paint = dir => {
+      const i = idx(), f = shown[i]; if (!f) return;
+      frame.className = 'fv-frame' + (dir ? ` in-${dir}` : '');
+      frame.innerHTML = `${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" draggable="false">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}<span class="fv-pop">${icon('heart', 92, 'fill="currentColor"')}</span>`;
+      paintMeta();
+    };
+    const step = d => {
+      const n = shown[idx() + d];
+      if (!n) { card.animate([{ transform: `translateX(${-d * 14}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' }); return; }
+      curId = n.id; haptic(6); paint(d > 0 ? 'r' : 'l');
+    };
+    const like2 = () => {
+      const f = shown[idx()]; if (!f) return;
+      const pop = $('.fv-pop', frame); pop.classList.remove('go'); void pop.offsetWidth; pop.classList.add('go');
+      if (canVote(f) && !liked(f)) vote(f.id, !!f.remote); else haptic(10);
+    };
+    // FLIP: pornim din dreptunghiul cardului din grilă
+    const flipFrom = el => {
+      if (!el?.isConnected) return null;
+      const a = el.getBoundingClientRect(), b = frame.getBoundingClientRect();
+      return `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`;
+    };
+    const onKey = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1); };
+    const close = (now = false) => {
+      if (!o.isConnected) return;
+      document.removeEventListener('keydown', onKey); viewer = null;
+      if (now) { o.remove(); return; }
+      const t = flipFrom(body.querySelector(`[data-fit="${CSS.escape(curId)}"]`));
+      card.style.transition = 'transform .3s ease'; card.style.transform = '';
+      o.classList.remove('open'); o.classList.add('closing');
+      if (t) frame.style.transform = t; else frame.style.opacity = '0';
+      setTimeout(() => o.remove(), 380);
+    };
+    o.addEventListener('click', e => { if (e.target.closest('[data-close]')) close(); });
+    document.addEventListener('keydown', onKey);
+
+    frame.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY }; frame.setPointerCapture(e.pointerId); card.style.transition = 'none'; };
+    frame.onpointermove = e => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (dy > 0 && dy > Math.abs(dx)) { card.style.transform = `translateY(${dy}px) scale(${1 - Math.min(dy, 400) / 1600})`; o.style.setProperty('--fv-a', String(1 - Math.min(dy, 320) / 420)); }
+      else card.style.transform = `translateX(${dx * .55}px)`;
+    };
+    const end = e => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = null;
+      card.style.transition = ''; o.style.removeProperty('--fv-a');
+      if (e.type === 'pointerup' && dy > 110 && dy > Math.abs(dx)) { close(); return; }
+      card.style.transform = '';
+      if (e.type !== 'pointerup') return;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { step(dx < 0 ? 1 : -1); return; }
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) { const t = Date.now(); if (t - lastTap < 320) { lastTap = 0; like2(); } else lastTap = t; }
+    };
+    frame.onpointerup = end; frame.onpointercancel = end;
+
+    paint();
+    const t = flipFrom(fromEl);
+    if (t) { frame.style.transition = 'none'; frame.style.transform = t; void frame.offsetWidth; frame.style.transition = ''; }
+    requestAnimationFrame(() => { o.classList.add('open'); frame.style.transform = ''; });
+    haptic(8);
+    viewer = { close, refresh: () => { if (!body.isConnected || idx() < 0) close(true); else paintMeta(); } };
   };
 
   // după poză: verificăm perimetrul și publicăm (pe server sau, fără server, doar pe telefon)
@@ -280,7 +366,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
 async function fitCamera(category, onPost) {
   const cat = FIT_CATS.find(c => c.id === category);
   const o = document.createElement('div'); o.className = 'fitcam';
-  o.innerHTML = `<video playsinline autoplay muted></video><canvas hidden></canvas><img hidden alt="">
+  o.innerHTML = `<div class="fc-frame"><video playsinline autoplay muted></video><img hidden alt=""></div><canvas hidden></canvas>
     <div class="fc-top"><button class="glass-btn" data-x aria-label="Închide">${icon('close', 20)}</button><span class="glass-pill">${cat.label} · ${cat.sub}</span><button class="glass-btn" data-flip aria-label="Schimbă camera">${icon('flip', 20)}</button></div>
     <p class="fc-gps" data-gps>${icon('pin', 14)}Caut locația…</p>
     <div class="fc-bottom"><button class="fc-shutter" data-snap aria-label="Fă poza"></button></div>
@@ -304,11 +390,13 @@ async function fitCamera(category, onPost) {
   $('[data-flip]', o).onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; start(); };
   $('[data-snap]', o).onclick = () => {
     if (!video.videoWidth) return;
-    const k = Math.min(1, 900 / Math.max(video.videoWidth, video.videoHeight));
-    canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
+    // toate fit-urile au același format: 3:4, tăiat din centrul cadrului, 720 x 960
+    const vw = video.videoWidth, vh = video.videoHeight, R = 3 / 4;
+    const sw = vw / vh > R ? vh * R : vw, sh = vw / vh > R ? vh : vw / R;
+    canvas.width = 720; canvas.height = 960;
     const c = canvas.getContext('2d');
     if (facing === 'user') { c.translate(canvas.width, 0); c.scale(-1, 1); }
-    c.drawImage(video, 0, 0, canvas.width, canvas.height);
+    c.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
     shot = { image: canvas.toDataURL('image/jpeg', .82), takenAt: Date.now() };
     img.src = shot.image; img.hidden = false; video.hidden = true; haptic(14);
     $('[data-snap]', o).parentElement.hidden = true; $('[data-confirm]', o).hidden = false;
