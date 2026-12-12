@@ -8,7 +8,19 @@ import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artist
 import { portrait, stageLogo, ICONS } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
+// geometria comună cu harta 3D (aceleași forme, ca cele două hărți să arate la fel)
+export const FENCE = 'M 30 140 Q 30 110 60 110 L 800 110 Q 830 110 828 140 L 800 1300 Q 798 1330 770 1330 L 60 1330 Q 30 1330 30 1300 Z';
+export const LAWNS = [
+    'M38 455 Q 125 440 158 515 Q 182 600 146 690 Q 115 748 38 752 Z',
+    'M38 950 Q 135 938 158 1035 Q 166 1130 104 1172 Q 66 1188 38 1184 Z',
+    'M300 116 Q 440 112 655 116 Q 700 142 668 184 Q 560 208 420 198 Q 322 192 300 150 Z',
+    'M190 1268 Q 300 1250 560 1276 Q 720 1266 792 1296 L 790 1324 L 190 1324 Z',
+    'M690 1150 Q 760 1140 790 1170 L 788 1240 Q 740 1260 700 1236 Q 672 1200 690 1150 Z',
+  ];
+export const POND = 'M 560 1010 q 30 -40 80 -20 q 40 20 10 60 q -40 30 -80 10 q -30 -20 -10 -50 z';
+export const PLAZAS = [[450, 790, 46], [460, 620, 30], [470, 1300, 34], [690, 990, 26]];
+export const TREES = [[70, 520], [95, 560], [60, 640], [118, 610], [90, 1000], [60, 1080], [110, 1120], [70, 1150], [250, 1300], [300, 1290], [345, 1298], [600, 150], [650, 160], [380, 170], [340, 140], [440, 150], [520, 160], [560, 1310], [700, 1300], [760, 200], [740, 1180], [770, 1215], [712, 1210], [52, 860], [60, 940], [400, 1306], [620, 1296]];
+export const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
 const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
 const MINOR_POI = new Set(['wc', 'water', 'charge', 'merch', 'gate']);
 
@@ -146,7 +158,6 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const terrain = layer('terrain');
   el('rect', { x: -400, y: -400, width: MAP_W + 800, height: MAP_H + 800, fill: C.out }, terrain);
   // incinta festivalului: o zonă puțin mai deschisă, ca un campus în Apple Maps
-  const FENCE = 'M 30 140 Q 30 110 60 110 L 800 110 Q 830 110 828 140 L 800 1300 Q 798 1330 770 1330 L 60 1330 Q 30 1330 30 1300 Z';
   el('path', { d: FENCE, fill: C.ground }, terrain);
   el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, transform: 'translate(-48 0)', fill: 'url(#sandp)' }, terrain); // plaja
   el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, fill: 'url(#sea)' }, terrain);
@@ -155,19 +166,12 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   for (let i = 0; i < 4; i++) el('path', { d: COAST, transform: `translate(${22 + i * 24} 0)`, fill: 'none', stroke: '#7fa7c9', 'stroke-opacity': 0.16 - i * 0.03, 'stroke-width': 1.6, 'stroke-dasharray': '46 30', style: `animation-delay:${-i * 1.3}s` }, waves);
 
   // iarbă
-  const lawns = [
-    'M38 455 Q 125 440 158 515 Q 182 600 146 690 Q 115 748 38 752 Z',
-    'M38 950 Q 135 938 158 1035 Q 166 1130 104 1172 Q 66 1188 38 1184 Z',
-    'M300 116 Q 440 112 655 116 Q 700 142 668 184 Q 560 208 420 198 Q 322 192 300 150 Z',
-    'M190 1268 Q 300 1250 560 1276 Q 720 1266 792 1296 L 790 1324 L 190 1324 Z',
-    'M690 1150 Q 760 1140 790 1170 L 788 1240 Q 740 1260 700 1236 Q 672 1200 690 1150 Z',
-  ];
-  lawns.forEach((d, i) => el('path', { d, fill: i % 2 ? C.grass2 : C.grass }, terrain));
+  LAWNS.forEach((d, i) => el('path', { d, fill: i % 2 ? C.grass2 : C.grass }, terrain));
   // camping (iarbă + parcelă)
   el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: C.grass }, terrain);
   el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: 'none', stroke: '#2f4236', 'stroke-width': 1.5 }, terrain);
   // iaz lângă Lagoon
-  el('path', { d: 'M 560 1010 q 30 -40 80 -20 q 40 20 10 60 q -40 30 -80 10 q -30 -20 -10 -50 z', fill: '#0f1f2e', stroke: '#1d3a52', 'stroke-width': 2.5 }, terrain);
+  el('path', { d: POND, fill: '#0f1f2e', stroke: '#1d3a52', 'stroke-width': 2.5 }, terrain);
 
   // gard
   el('path', { d: FENCE, fill: 'none', stroke: '#6b6b70', 'stroke-opacity': .5, 'stroke-width': 1.6, 'stroke-dasharray': '1 6', 'stroke-linecap': 'round' }, terrain);
@@ -185,7 +189,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   // pavaj: linie centrală discretă, doar de aproape
   el('path', { d: majorD, stroke: '#fff', 'stroke-opacity': .06, 'stroke-width': 1, 'stroke-dasharray': '10 12', fill: 'none', class: 'lod-near' }, paths);
   // piațete în intersecții importante
-  [[450, 790, 46], [460, 620, 30], [470, 1300, 34], [690, 990, 26]].forEach(([x, y, r]) => {
+  PLAZAS.forEach(([x, y, r]) => {
     el('circle', { cx: x, cy: y, r: r + 4, fill: C.pathCase }, paths);
     el('circle', { cx: x, cy: y, r, fill: C.plaza }, paths);
     el('circle', { cx: x, cy: y, r: r - 9, fill: 'none', stroke: '#fff', 'stroke-opacity': .05, class: 'lod-near' }, paths);
@@ -476,7 +480,6 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     });
   }
   // ---- copaci (coroane rotunde, umbră spre sud-est) ----
-  const TREES = [[70, 520], [95, 560], [60, 640], [118, 610], [90, 1000], [60, 1080], [110, 1120], [70, 1150], [250, 1300], [300, 1290], [345, 1298], [600, 150], [650, 160], [380, 170], [340, 140], [440, 150], [520, 160], [560, 1310], [700, 1300], [760, 200], [740, 1180], [770, 1215], [712, 1210], [52, 860], [60, 940], [400, 1306], [620, 1296]];
   TREES.forEach(([x, y], i) => add(y + 8, g => {
     const r = 11 + (i % 3) * 3;
     el('circle', { cx: x + 5, cy: y + 4, r, fill: '#000', opacity: .25 }, g);
@@ -811,7 +814,6 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     huntG.innerHTML = ''; huntLabel = null;
     if (tr) {
       const ox = Math.sin(tr.x) * 40, oy = Math.cos(tr.y) * 40;
-      el('circle', { cx: tr.x + ox, cy: tr.y + oy, r: 95, class: 'hunt-zone' }, huntG);
       treasureZone(huntG, tr.x + ox, tr.y + oy, 95);
       const lg = el('g', { transform: `translate(${tr.x + ox} ${tr.y + oy - 112})` }, huntG);
       const t = el('g', { class: 'hunt-label' }, lg);
