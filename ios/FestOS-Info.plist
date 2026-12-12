@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>FestOS îți arată unde ești pe harta festivalului și cel mai scurt drum spre scene, apă și prieteni. Localizarea e folosită doar cât e aplicația deschisă.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Bluetooth te ajută să-ți găsești prietenii din grup și fără semnal și să schimbi cartonașe de artist, doar cu acordul fiecăruia.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>FestOS conectează direct telefoanele din grupul tău (fără internet), ca să vă vedeți pe hartă și să trimiteți SOS.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Camera e folosită pentru Fit Check și pentru amintirile din after-movie. Nimic nu se publică fără să apeși tu.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Alegi poze din galerie pentru Fit Check și after-movie.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_festos-squad._tcp</string>
+		<string>_festos-squad._udp</string>
+	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Montserrat-Bold.ttf</string>
+		<string>Montserrat-ExtraBold.ttf</string>
+	</array>
+</dict>
+</plist>

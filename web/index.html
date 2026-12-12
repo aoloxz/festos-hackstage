@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FestOS · sistemul de operare al festivalului</title>
+  <meta name="description" content="FestOS: hartă live care merge offline, cozi în timp real, siguranță, prieteni fără semnal și jocuri pentru festivaluri.">
+  <meta name="theme-color" content="#07051A">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/img/favicon.png">
+  <link rel="apple-touch-icon" href="assets/img/icon-180.png">
+  <link rel="preload" href="assets/fonts/montserrat-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="nav">
+    <a href="#" class="nav-logo" aria-label="FestOS acasă"><img src="assets/img/logo-dark.png" alt="FestOS"></a>
+    <nav class="nav-links" aria-label="Secțiuni">
+      <a href="#functii">Funcții</a>
+      <a href="#organizatori">Organizatori</a>
+      <a href="#offline">Offline</a>
+      <a href="#instalare">Instalare</a>
+    </nav>
+    <a class="btn" href="app/">Deschide aplicația</a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="beams" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="hero-copy">
+        <h1>Sistemul de operare al festivalului tău.</h1>
+        <p class="lead">FestOS pune harta, cozile, siguranța și prietenii tăi într-o singură aplicație. Merge și când rețeaua cade în fața scenei principale.</p>
+        <div class="cta">
+          <a class="btn big" href="app/">Încearcă demo-ul</a>
+          <a class="btn big ghost" href="#instalare">Instalează pe iPhone</a>
+        </div>
+        <p class="small">Demo pentru Hackstage, secțiunea Live &amp; Festivals. Festivalul Nova Shore și artiștii sunt fictivi.</p>
+      </div>
+      <div class="phone" aria-label="Aplicația FestOS, live">
+        <div class="phone-notch"></div>
+        <iframe src="app/?embed#map" title="Demo live FestOS: harta" loading="eager"></iframe>
+      </div>
+    </section>
+
+    <section class="ticker" aria-label="Acum pe scene"><div class="ticker-track" data-ticker></div></section>
+
+    <section id="functii" class="features">
+      <div class="feature lead-feature">
+        <div class="f-copy">
+          <h2>Festival Waze</h2>
+          <p>Cozile la intrări, baruri, mâncare și toalete, estimate live din fluxul de oameni și corectate de rapoartele publicului. Aplicația te trimite pe aleea mai liberă și îți arată totalul real: drum plus coadă.</p>
+        </div>
+        <div class="f-visual queue-vis" data-queues></div>
+      </div>
+
+      <div class="grid">
+        <article class="feature">
+          <h3>Harta care nu se încarcă, ci există</h3>
+          <p>Vectorială, salvată pe telefon. Scenele au logo, artistul live, aglomerarea și ruta în două atingeri. Plus o vedere 3D ușoară, fără descărcări grele.</p>
+        </article>
+        <article class="feature">
+          <h3>Siguranță din datele brățării</h3>
+          <p>E 34°C și n-ai mai cumpărat apă de 4 ore? Primești notificare cu cel mai apropiat punct de apă gratuită. SOS cu o apăsare lungă, direct la echipa medicală.</p>
+        </article>
+        <article class="feature">
+          <h3>Squad fără semnal</h3>
+          <p>Buddy mode cu acordul fiecăruia. Telefoanele își trimit pozițiile direct, prin Bluetooth și Wi-Fi, iar FestOS calculează cel mai bun punct de întâlnire pentru tot grupul.</p>
+        </article>
+        <article class="feature">
+          <h3>Liga Line-up</h3>
+          <p>Primul 11 de artiști, căpitan cu puncte duble, predicții pe seară. Puncte după publicul real de la fiecare set, premii pentru top 3.</p>
+        </article>
+        <article class="feature">
+          <h3>Fit Check, quiz și comori</h3>
+          <p>Votează ținute, răspunde la quiz despre artiști, rezolvă ghicitori care te trimit prin festival după merch ascuns.</p>
+        </article>
+        <article class="feature">
+          <h3>Cartonașe și after-movie</h3>
+          <p>Cartonașul artistului îl primești doar dacă ai fost la set: rar pentru setul întreg, legendar după ora 2. La final, un montaj video din pozele tale.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="organizatori" class="org">
+      <div class="org-copy">
+        <h2>CrowdPulse, pentru cei care fac line-up-ul</h2>
+        <p>Prezența anonimă la scene arată ce gen muzical ține publicul în fața scenei și de unde vine. Festivalul anunță artiștii potriviți mai devreme, vinde bilete din primul anunț și țintește publicul din afara țării.</p>
+        <ul class="checks">
+          <li>Afinitate pe gen și pe oră, pentru fiecare scenă</li>
+          <li>Simulare de impact pentru anunțul unui headliner</li>
+          <li>Doar date agregate, doar de la cine a acceptat</li>
+        </ul>
+      </div>
+      <div class="org-card" data-pulse></div>
+    </section>
+
+    <section id="offline" class="offline">
+      <h2>Gândit pentru zero bare de semnal</h2>
+      <div class="offline-grid">
+        <div><h3>Totul e pe telefon</h3><p>Harta, programul și jocurile sunt salvate local de la prima deschidere. Fără semnal, aplicația merge la fel.</p></div>
+        <div><h3>Telefon la telefon</h3><p>În aplicația iOS, pozițiile prietenilor și schimbul de cartonașe circulă direct între telefoane, prin MultipeerConnectivity (Bluetooth și Wi-Fi peer-to-peer).</p></div>
+        <div><h3>Permisiuni explicite</h3><p>Localizare, notificări, cameră, Bluetooth: fiecare cerută separat, cu motivul spus clar. Le poți retrage oricând din aplicație.</p></div>
+      </div>
+    </section>
+
+    <section id="instalare" class="install">
+      <h2>Instalează-l pe iPhone în 20 de secunde</h2>
+      <ol>
+        <li>Deschide această pagină în Safari pe iPhone.</li>
+        <li>Apasă butonul de partajare, apoi „Adaugă pe ecranul principal”.</li>
+        <li>Deschide FestOS de pe ecranul principal. De acum merge și offline, cu notificări.</li>
+      </ol>
+      <a class="btn big" href="app/">Deschide aplicația</a>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <img src="assets/img/logo-dark.png" alt="FestOS" height="20">
+    <p>Proiect Hackstage 2026 · Live &amp; Festivals. Demo cu date simulate.</p>
+  </footer>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

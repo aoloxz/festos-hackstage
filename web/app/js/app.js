@@ -1,0 +1,534 @@
+// FestOS PWA — punctul de intrare.
+import { STAGES, POIS, POI_TYPES, SCHEDULE, ARTISTS, TREASURES, FESTIVAL } from './data.js';
+import {
+  state, save, on, emit, now, fmt, playing, upNext, setProgress, crowd, people, queue, queueLevel, reportQueue,
+  friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
+} from './store.js';
+import { portrait, stageLogo, icon } from './art.js';
+import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
+import { createMap2D } from './map2d.js';
+import * as play from './play.js';
+
+const TABS = [
+  { id: 'home', label: 'Acasă', icon: 'home' },
+  { id: 'lineup', label: 'Line-up', icon: 'lineup' },
+  { id: 'map', label: 'Hartă', icon: 'map' },
+  { id: 'squad', label: 'Squad', icon: 'squad' },
+  { id: 'play', label: 'Joacă', icon: 'play' },
+];
+let current = null;
+
+// ======================= tab bar =======================
+const tabbar = $('.tabbar');
+tabbar.insertAdjacentHTML('beforeend', TABS.map(t => `<button class="tab" data-tab="${t.id}">${icon(t.icon, 23)}<span>${t.label}</span></button>`).join(''));
+const ind = $('.tab-ind');
+function placeIndicator() {
+  const b = $(`.tab[data-tab="${current}"]`);
+  ind.style.width = `${b.offsetWidth}px`;
+  ind.style.transform = `translateX(${b.offsetLeft - 8}px)`;
+}
+$$('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
+addEventListener('resize', placeIndicator);
+
+export function go(tab) {
+  if (tab === current && tab !== 'map') { $(`#${tab}`).scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  current = tab;
+  $$('.screen').forEach(s => s.classList.toggle('active', s.id === tab));
+  $$('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
+  placeIndicator();
+  haptic(6);
+  if (tab === 'map') { ensureMap(); mapView === '3d' ? map3d?.start() : null; } else map3d?.stop();
+  if (tab === 'home') renderHome();
+  if (tab === 'squad') renderSquad();
+  if (tab === 'lineup') renderLineup();
+  if (tab === 'play') renderPlay();
+  history.replaceState(null, '', `#${tab}`);
+}
+
+const topbar = (extra = '') => `<div class="topbar"><img class="brand" src="../assets/img/logo-dark.png" alt="FestOS"><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
+
+// ======================= ACASĂ =======================
+function heatIndex() {
+  const h = (now() % 1440) / 60;
+  return Math.round(24 + 9 * Math.max(0, Math.sin(((h - 9) / 24) * Math.PI * 2 * 0.9)));
+}
+function renderHome() {
+  const el = $('#home');
+  const t = now();
+  const live = STAGES.map(s => ({ s, slot: playing(s.id, t) })).filter(x => x.slot);
+  const temp = heatIndex();
+  const water = nearest('water');
+  const sinceWater = state.lastWaterAt ? Math.round((Date.now() - state.lastWaterAt) / 60000) : null;
+  const shortQ = POIS.filter(p => p.q != null && p.type !== 'gate').map(p => ({ p, q: queue(p, t) })).sort((a, b) => a.q.min - b.q.min).slice(0, 3);
+  const myNext = SCHEDULE.filter(s => state.favorites.includes(s.artist) && s.end > t).slice(0, 3);
+  el.innerHTML = `
+    ${topbar(`<button class="sos-mini" data-act="sos">${icon('sos', 15)}SOS</button>`)}
+    <h1>Bună seara la<br>${FESTIVAL.name}.</h1>
+    <p class="mute" style="margin-top:6px">${FESTIVAL.dates} · ziua 2 din 4</p>
+
+    <div class="section">
+      <div class="section-head"><h2>Acum pe scene</h2><button data-go="map">Vezi pe hartă</button></div>
+      <div class="np-rail">${live.map(({ s, slot }) => {
+        const a = artistById[slot.artist];
+        return `<button class="np" data-stage="${s.id}">
+          <div class="art">${portrait(a)}</div>
+          <span class="stage-badge">${stageLogo(s, 26)}${s.name}</span>
+          <div class="meta"><span class="pill live">LIVE · ${fmt(slot.start)}–${fmt(slot.end)}</span><h3 style="margin-top:8px">${a.name}</h3>
+          <div class="progress"><i data-prog="${slot.id}" style="width:${setProgress(slot, t) * 100}%"></i></div></div>
+        </button>`;
+      }).join('') || '<div class="card">Scenele sunt în pauză. Următorul set începe în curând.</div>'}</div>
+    </div>
+
+    <div class="section card alert">
+      <div class="row"><div class="grow"><p class="mute" style="font-size:13px">Siguranță · hidratare</p>
+        <div class="row" style="gap:10px;margin-top:4px"><span class="temp">${temp}°C</span><p style="font-size:14px">${sinceWater == null ? 'Nu ai înregistrat apă azi.' : `Ultima apă acum ${sinceWater} min.`}<br><span class="mute">Cea mai apropiată apă gratuită: ${water.name}, ${water.r.minutes} min pe jos</span></p></div></div></div>
+      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-route-poi="${water.id}">${icon('route', 16)}Du-mă la apă</button><button class="btn small ghost" data-act="drank">${icon('water', 16)}Am băut apă</button></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2>Cele mai scurte cozi</h2><button data-go="map" data-layer="queues">Festival Waze</button></div>
+      <div class="card list">${shortQ.map(({ p, q }) => `<button data-poi="${p.id}"><span class="avatar round" style="display:grid;place-items:center;background:rgba(255,255,255,.06);color:${POI_TYPES[p.type].color}">${icon(POI_TYPES[p.type].icon, 20)}</span><span class="grow"><h3>${p.name}</h3><p class="mute" style="font-size:13px">${route([state.me.x, state.me.y], [p.x, p.y]).minutes} min de mers · ${q.trend === 'up' ? 'crește' : 'scade'}</p></span><span class="qmin q-${queueLevel(q.min)}">${q.min}′</span></button>`).join('')}</div>
+    </div>
+
+    <div class="section">
+      <div class="section-head"><h2>Planul meu</h2><button data-go="lineup">Line-up</button></div>
+      <div class="card list">${myNext.map(s => { const a = artistById[s.artist]; const st = stageById[s.stage]; const isLive = s.start <= t; return `<button data-artist="${a.id}"><span class="avatar">${portrait(a)}</span><span class="grow"><h3>${a.name}</h3><p class="mute" style="font-size:13px">${st.name} · ${fmt(s.start)}</p></span>${isLive ? '<span class="pill live">LIVE</span>' : `<span class="pill">în ${Math.round(s.start - t)} min</span>`}</button>`; }).join('') || '<p class="mute">Adaugă artiști la favorite din Line-up și îi vezi aici.</p>'}</div>
+    </div>
+
+    <div class="section">
+      <button class="tile wide" data-open="crowdpulse" style="width:100%;background:radial-gradient(120% 120% at 100% 0%, rgba(226,43,208,.35), transparent 60%), var(--night)">
+        <span class="glyph" style="color:var(--magenta);opacity:.5">${icon('pulse', 110)}</span>
+        <h3>CrowdPulse</h3><p>Ce gen muzical preferă publicul, live, din prezența pe scene. Pentru organizatori și pentru anunțurile de line-up de anul viitor.</p>
+      </button>
+    </div>`;
+  bindCommon(el);
+}
+
+// ======================= LINE-UP =======================
+let lineupFilter = 'all';
+function renderLineup() {
+  const el = $('#lineup');
+  const t = now();
+  const list = SCHEDULE.filter(s => lineupFilter === 'all' || (lineupFilter === 'fav' ? state.favorites.includes(s.artist) : s.stage === lineupFilter));
+  el.innerHTML = `${topbar()}
+    <h1>Line-up</h1><p class="mute" style="margin-top:6px">Vineri, 9 iulie · ${SCHEDULE.length} seturi pe ${STAGES.length} scene</p>
+    <div class="chips" style="margin:16px -18px 4px;padding:0 18px">
+      <button class="chip" data-f="all" aria-pressed="${lineupFilter === 'all'}">Toate</button>
+      <button class="chip" data-f="fav" aria-pressed="${lineupFilter === 'fav'}">${icon('star', 14)}Favoriți</button>
+      ${STAGES.map(s => `<button class="chip" data-f="${s.id}" aria-pressed="${lineupFilter === s.id}"><span class="dot" style="background:${s.color}"></span>${s.name}</button>`).join('')}
+    </div>
+    <div class="list">${list.map(s => {
+      const a = artistById[s.artist], st = stageById[s.stage];
+      const isLive = s.start <= t && s.end > t, past = s.end <= t, fav = state.favorites.includes(a.id);
+      return `<div style="${past ? 'opacity:.45' : ''}"><span style="width:48px;font:700 14px var(--display);font-variant-numeric:tabular-nums">${fmt(s.start)}</span>
+        <button class="row grow" data-artist="${a.id}" style="text-align:left"><span class="avatar">${portrait(a)}</span><span class="grow"><h3>${a.name}</h3><p class="mute" style="font-size:13px;display:flex;gap:6px;align-items:center">${stageLogo(st, 16)}${st.name} · ${a.genre}</p></span></button>
+        ${isLive ? '<span class="pill live">LIVE</span>' : ''}
+        <button data-fav="${a.id}" aria-label="Favorit" aria-pressed="${fav}" style="color:${fav ? 'var(--amber)' : 'var(--mute)'}">${icon('star', 22, fav ? 'fill="currentColor"' : '')}</button></div>`;
+    }).join('')}</div>`;
+  $$('[data-f]', el).forEach(b => b.onclick = () => { lineupFilter = b.dataset.f; renderLineup(); });
+  bindCommon(el);
+}
+
+// ======================= HARTĂ =======================
+let map2d = null, map3d = null, mapView = '2d';
+const layers = { stages: true, queues: true, water: true, food: true, services: true, friends: true, heat: false, hunt: true };
+const LAYER_UI = [['queues', 'Cozi live', '#FFB547'], ['heat', 'CrowdPulse', '#E22BD0'], ['water', 'Apă', '#38BDF8'], ['food', 'Mâncare & bar', '#F472B6'], ['friends', 'Prieteni', '#4ADE80'], ['services', 'Servicii', '#A3A3C2'], ['hunt', 'Comoara', '#FDE047']];
+
+function ensureMap() {
+  if (map2d) { map2d.update(); return; }
+  const el = $('#map');
+  el.innerHTML = `
+    <div class="map-host" id="m2"></div>
+    <div class="map-host hidden" id="m3"></div>
+    <div class="map-top">
+      <div class="row"><div class="grow row" style="gap:10px"><img src="../assets/img/os-mark.png" alt="" style="height:18px"><h3>Nova Shore</h3></div>
+        <div class="seg" role="group" aria-label="Mod hartă"><button data-view="2d" aria-pressed="true">2D</button><button data-view="3d" aria-pressed="false">3D</button></div></div>
+      <div class="chips">${LAYER_UI.map(([k, l, c]) => `<button class="chip" data-layer-t="${k}" aria-pressed="${layers[k]}"><span class="dot" style="background:${c}"></span>${l}</button>`).join('')}</div>
+    </div>
+    <div class="fabs">
+      <button class="fab" data-act="daynight" aria-label="Zi / noapte" hidden>${icon('sun', 20)}</button>
+      <button class="fab" data-act="locate" aria-label="Poziția mea">${icon('locate', 20)}</button>
+    </div>
+    <div class="map-rail"></div>`;
+  map2d = createMap2D($('#m2'), {
+    onStage: openStage, onPoi: openPoi, onFriend: openFriend,
+    onMe: () => toast('Tu ești aici', state.me.mode === 'gps' ? 'Poziție din GPS, proiectată pe harta demo.' : 'Mod demo: atinge harta ca să te muți.'),
+    onBackground: ([x, y]) => { if (state.me.mode === 'demo') { setMe(x, y); map2d.update(); } },
+  });
+  for (const [k, v] of Object.entries(layers)) map2d.setLayer(k, v);
+  $$('[data-layer-t]', el).forEach(b => b.onclick = () => {
+    const k = b.dataset.layerT; layers[k] = !layers[k]; b.setAttribute('aria-pressed', layers[k]);
+    map2d.setLayer(k, layers[k]); haptic(6);
+    if (k === 'friends' && layers[k] && !state.buddy) toast('Buddy mode e oprit', 'Pornește-l din Squad ca să-ți vezi prietenii.');
+  });
+  $$('[data-view]', el).forEach(b => b.onclick = () => setView(b.dataset.view));
+  $('[data-act="locate"]', el).onclick = locate;
+  let day = false;
+  $('[data-act="daynight"]', el).onclick = () => { day = !day; map3d?.setDay(day); };
+  renderRail();
+}
+function renderRail() {
+  const rail = $('#map .map-rail'); if (!rail) return;
+  const t = now();
+  rail.innerHTML = STAGES.map(s => {
+    const slot = playing(s.id, t), a = slot && artistById[slot.artist], nx = upNext(s.id, t);
+    return `<button class="mini" data-stage="${s.id}"><span class="avatar">${a ? portrait(a) : stageLogo(s, 54)}<span class="sl">${stageLogo(s, 24)}</span></span>
+      <span class="grow"><h3>${a ? a.name : s.name}</h3><p>${a ? `${s.name} · până la ${fmt(slot.end)}` : `Urmează ${nx ? artistById[nx.artist].name + ' la ' + fmt(nx.start) : '—'}`}</p>
+      <div class="progress" style="margin-top:6px"><i style="width:${slot ? setProgress(slot, t) * 100 : 0}%"></i></div></span></button>`;
+  }).join('');
+  $$('[data-stage]', rail).forEach(b => b.onclick = () => openStage(b.dataset.stage));
+}
+async function setView(v) {
+  mapView = v;
+  $$('#map [data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v));
+  $('#m2').classList.toggle('hidden', v !== '2d');
+  $('#m3').classList.toggle('hidden', v !== '3d');
+  $('#map [data-act="daynight"]').hidden = v !== '3d';
+  if (v === '3d') {
+    if (!map3d) {
+      $('#m3').innerHTML = '<div class="loading3d">Se încarcă scena 3D…</div>';
+      try {
+        const { createMap3D } = await import('./map3d.js');
+        map3d = createMap3D($('#m3'), { onStage: openStage });
+      } catch (e) { $('#m3').innerHTML = `<div class="loading3d">3D nu e disponibil pe acest dispozitiv (${esc(e.message)}).</div>`; return; }
+    }
+    map3d.start();
+  } else map3d?.stop();
+}
+function locate() {
+  if (state.consent.location && state.me.mode !== 'gps') {
+    startGps(err => toast('Nu am putut porni GPS-ul', err));
+    toast('Localizare pornită', 'Pornești din poziția curentă de pe hartă; mișcarea ta reală se vede pe hartă.');
+  }
+  map2d?.flyTo(state.me.x, state.me.y, 420);
+}
+export function goMap({ routeTo, color, focus, layer } = {}) {
+  go('map');
+  if (mapView !== '2d') setView('2d');
+  if (layer && !layers[layer]) $(`#map [data-layer-t="${layer}"]`)?.click();
+  setTimeout(() => {
+    if (routeTo) map2d.showRoute(route([state.me.x, state.me.y], routeTo), color);
+    else if (focus) map2d.flyTo(focus[0], focus[1], 420, 700, 0.12);
+  }, 60);
+}
+
+function openStage(id) {
+  const s = stageById[id];
+  const t = now();
+  const slot = playing(id, t), nx = upNext(id, t);
+  const a = slot ? artistById[slot.artist] : nx ? artistById[nx.artist] : null;
+  const r = route([state.me.x, state.me.y], [s.x, s.y]);
+  const c = crowd(id, t);
+  const later = SCHEDULE.filter(x => x.stage === id && x.end > t && x !== slot).slice(0, 4);
+  const sh = openSheet(`
+    <div class="stage-hero enter-pop">
+      <div class="art">${a ? portrait(a) : ''}</div>
+      <div class="logo">${stageLogo(s, 40)}<span>${s.name}<br><span class="mute" style="font:600 12px var(--body)">${s.kind}</span></span></div>
+      <div class="over">${slot ? `<span class="pill live">LIVE acum · până la ${fmt(slot.end)}</span>` : `<span class="pill">Urmează la ${nx ? fmt(nx.start) : '—'}</span>`}
+        <h2 style="margin-top:8px">${a ? a.name : 'Pauză'}</h2>
+        ${slot ? `<div class="progress"><i style="width:${setProgress(slot, t) * 100}%"></i></div>` : ''}</div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>${Math.round(c * 100)}%</b><span>aglomerare</span></div>
+      <div class="stat"><b>${(people(id, t) / 1000).toFixed(1)}k</b><span>oameni acum</span></div>
+      <div class="stat"><b>${r.minutes} min</b><span>${r.meters} m de tine</span></div>
+    </div>
+    <div class="btn-row"><button class="btn" data-nav>${icon('route', 18)}Navighează</button>${a ? `<button class="btn ghost" data-artist="${a.id}">Profil artist</button>` : ''}</div>
+    <div class="section"><h3 style="margin-bottom:6px">Mai târziu pe ${s.name}</h3>
+      <div class="list">${later.map(x => { const ar = artistById[x.artist]; return `<button data-artist="${ar.id}"><span class="avatar">${portrait(ar)}</span><span class="grow"><h3>${ar.name}</h3><p class="mute" style="font-size:13px">${fmt(x.start)} – ${fmt(x.end)} · ${ar.genre}</p></span>${icon('chev', 18)}</button>`; }).join('')}</div></div>`);
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [s.x, s.y], color: s.color }); toast(`Spre ${s.name}`, `${r.minutes} min · ${r.meters} m pe aleile cele mai libere`); };
+  bindCommon(sh);
+  if (current === 'map' && mapView === '2d') map2d.flyTo(s.x, s.y, 520, 700, 0.18);
+  if (current === 'map' && mapView === '3d') map3d?.focusStage(id);
+}
+
+function openPoi(id) {
+  const p = POIS.find(x => x.id === id), T = POI_TYPES[p.type];
+  const q = queue(p), r = route([state.me.x, state.me.y], [p.x, p.y]);
+  const sh = openSheet(`
+    <div class="row" style="margin-bottom:14px"><span class="avatar round" style="display:grid;place-items:center;background:rgba(255,255,255,.06);color:${T.color};width:54px;height:54px">${icon(T.icon, 26)}</span>
+      <div class="grow"><p class="mute" style="font-size:13px">${T.label}</p><h2>${p.name}</h2></div></div>
+    <div class="stats">
+      ${q ? `<div class="stat"><b class="q-${queueLevel(q.min)}">${q.min} min</b><span>coadă ${q.trend === 'up' ? '↑ crește' : '↓ scade'}</span></div>` : `<div class="stat"><b>${p.type === 'water' ? 'Gratuit' : 'Deschis'}</b><span>non-stop</span></div>`}
+      <div class="stat"><b>${r.minutes} min</b><span>de mers</span></div>
+      <div class="stat"><b>${q ? Math.max(1, r.minutes + q.min) : r.minutes} min</b><span>total estimat</span></div>
+    </div>
+    ${q ? `<div class="card" style="margin-bottom:14px"><h3>Cât e coada acum?</h3><p class="mute" style="font-size:13px;margin:4px 0 10px">Raportările voastre corectează estimarea pentru toată lumea, ca în Waze.</p>
+      <div class="btn-row">${[[3, 'Mică'], [10, 'Medie'], [22, 'Mare']].map(([m, l]) => `<button class="btn small ghost" data-rep="${m}">${l}</button>`).join('')}</div></div>` : ''}
+    <button class="btn block" data-nav>${icon('route', 18)}Navighează</button>`);
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [p.x, p.y], color: T.color }); };
+  $$('[data-rep]', sh).forEach(b => b.onclick = () => { reportQueue(p.id, +b.dataset.rep); haptic(15); toast('Mulțumim!', 'Raportul tău a actualizat coada pentru toți.'); closeSheet(); map2d?.update(); });
+}
+
+function openFriend(id) {
+  const f = friends().find(x => x.id === id);
+  const r = route([state.me.x, state.me.y], [f.x, f.y]);
+  const sh = openSheet(`<div class="row"><span class="avatar round" style="display:grid;place-items:center;background:${f.color}33;color:${f.color};font:800 20px var(--display)">${f.name[0]}</span>
+    <div class="grow"><h2>${f.name}</h2><p class="mute" style="font-size:13px">Văzut ${f.seen} · baterie ${f.battery}%</p></div></div>
+    <div class="stats"><div class="stat"><b>${r.minutes} min</b><span>${r.meters} m</span></div><div class="stat"><b>${f.battery}%</b><span>baterie</span></div><div class="stat"><b>OK</b><span>status</span></div></div>
+    <button class="btn block" data-nav>${icon('route', 18)}Mergi la ${f.name}</button>`);
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [f.x, f.y], color: f.color }); };
+}
+
+export function openArtist(id) {
+  const a = artistById[id], st = stageById[a.stage];
+  const slot = SCHEDULE.find(s => s.artist === id);
+  const fav = state.favorites.includes(id);
+  const has = state.cards.find(c => c.artist === id);
+  const sh = openSheet(`
+    <div class="stage-hero enter-pop"><div class="art">${portrait(a)}</div>
+      <div class="logo">${stageLogo(st, 34)}<span>${st.name}</span></div>
+      <div class="over"><span class="pill">${a.genre} · ${a.origin}</span><h2 style="margin-top:8px">${a.name}</h2></div></div>
+    <div class="stats"><div class="stat"><b>${fmt(slot.start)}</b><span>început</span></div><div class="stat"><b>${slot.end - slot.start} min</b><span>durată set</span></div><div class="stat"><b>${has ? has.rarity : '—'}</b><span>cartonaș</span></div></div>
+    <p class="mute" style="font-size:14px;margin-bottom:14px">Artist fictiv pentru demo. Aici apar bio-ul, piesele de top și linkuri de streaming.</p>
+    <div class="btn-row"><button class="btn ghost" data-fav="${id}" aria-pressed="${fav}">${icon('star', 18, fav ? 'fill="currentColor"' : '')}${fav ? 'În plan' : 'Adaugă în plan'}</button><button class="btn" data-nav>${icon('route', 18)}Spre scenă</button></div>`);
+  sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [st.x, st.y], color: st.color }); };
+  bindCommon(sh);
+}
+
+// ======================= SQUAD =======================
+function renderSquad() {
+  const el = $('#squad');
+  const fr = friends();
+  el.innerHTML = `${topbar()}
+    <h1>Squad</h1><p class="mute" style="margin-top:6px">Grupul tău: ${fr.length + 1} persoane</p>
+    <div class="section card">
+      <div class="row"><div class="grow"><h3>Buddy mode</h3><p class="mute" style="font-size:13px;margin-top:3px">Vă vedeți pe hartă doar cât e pornit, doar cu acordul fiecăruia.</p></div>
+        <button class="switch" role="switch" aria-checked="${state.buddy}" data-act="buddy" aria-label="Buddy mode"></button></div>
+      ${state.buddy ? `<div class="list" style="margin-top:8px">${fr.map(f => {
+        const r = route([state.me.x, state.me.y], [f.x, f.y]);
+        return `<button data-friend="${f.id}"><span class="avatar round" style="display:grid;place-items:center;background:${f.color}26;color:${f.color};font:800 17px var(--display)">${f.name[0]}</span><span class="grow"><h3>${f.name}</h3><p class="mute" style="font-size:13px">${r.meters} m · ${f.seen} · ${icon('check', 12, 'style="display:inline;vertical-align:-1px;color:var(--ok)"')} a acceptat</p></span><span class="pill">${f.battery}%</span></button>`;
+      }).join('')}</div>
+      <button class="btn block" style="margin-top:12px" data-act="meet">${icon('meet', 18)}Găsește punct de întâlnire</button>` : ''}
+    </div>
+    <div class="section card" style="text-align:center">
+      <h3>SOS</h3><p class="mute" style="font-size:13px;margin-top:4px">Ține apăsat 2 secunde. Trimite locația ta echipei medicale a festivalului și grupului.</p>
+      <div class="sos-big" data-act="sos-hold" role="button" aria-label="Ține apăsat pentru SOS"><svg class="ring" viewBox="0 0 190 190"><circle cx="95" cy="95" r="91"/></svg>SOS<small>ține apăsat</small></div>
+      <a class="btn ghost small" href="tel:112">Sună direct la 112</a>
+    </div>
+    <div class="section card">
+      <h3>Siguranță automată</h3>
+      <p class="mute" style="font-size:13px;margin:4px 0 12px">Pe baza temperaturii și a ultimei achiziții de apă cu brățara, primești notificare cu cea mai apropiată apă gratuită.</p>
+      <div class="btn-row"><button class="btn small ghost" data-act="sim-heat">${icon('sun', 16)}Simulează caniculă</button><button class="btn small ghost" data-act="drank">${icon('water', 16)}Am băut apă</button></div>
+    </div>
+    <div class="section note">Offline: în aplicația iOS, locațiile prietenilor circulă direct telefon la telefon prin Bluetooth și Wi-Fi (MultipeerConnectivity), fără semnal. În acest PWA prietenii sunt simulați, pentru că Safari pe iPhone nu permite Bluetooth din pagini web.</div>
+    <div class="section"><button class="btn ghost block" data-act="settings">${icon('settings', 18)}Permisiuni și date</button></div>`;
+  bindCommon(el);
+  bindSos($('[data-act="sos-hold"]', el));
+}
+
+function bindSos(btn) {
+  if (!btn) return;
+  const ring = btn.querySelector('circle');
+  let t0 = 0, raf = 0;
+  const reset = () => { cancelAnimationFrame(raf); ring.style.strokeDashoffset = 572; };
+  const tick = () => {
+    const k = Math.min(1, (performance.now() - t0) / 2000);
+    ring.style.strokeDashoffset = 572 * (1 - k);
+    if (k >= 1) { reset(); triggerSos(); return; }
+    raf = requestAnimationFrame(tick);
+  };
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); t0 = performance.now(); haptic(20); raf = requestAnimationFrame(tick); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, reset));
+}
+function triggerSos() {
+  haptic([60, 40, 60, 40, 120]);
+  const m = nearest('medic');
+  notify('SOS trimis', `Echipa medicală și grupul tău au primit locația. Cel mai apropiat punct medical: ${m.name}, ${m.r.minutes} min.`, { urgent: true, tag: 'sos' });
+  openSheet(`<h2 style="color:#FF7B92">SOS activ</h2>
+    <p style="margin:8px 0 14px">Locația ta a fost trimisă echipei medicale a festivalului și celor ${friends().length} prieteni din grup. Rămâi unde ești dacă poți.</p>
+    <div class="stats"><div class="stat"><b>~3 min</b><span>sosire echipă</span></div><div class="stat"><b>${m.r.minutes} min</b><span>${m.name}</span></div><div class="stat"><b>${friends().length}</b><span>prieteni anunțați</span></div></div>
+    <div class="btn-row"><a class="btn danger" href="tel:112">Sună 112</a><button class="btn ghost" data-cancel>Anulează SOS</button></div>
+    <p class="note" style="margin-top:14px">Demo: alerta nu pleacă la un dispecerat real. În producție, alerta merge la centrul de comandă al festivalului.</p>`);
+  $('.sheet [data-cancel]').onclick = () => { closeSheet(); toast('SOS anulat', 'Grupul a fost anunțat că ești OK.'); };
+}
+
+function meetUp() {
+  const pts = [{ x: state.me.x, y: state.me.y }, ...friends()];
+  const m = bestMeetingPoint(pts);
+  goMap({ routeTo: [m.x, m.y], color: '#FDE047', layer: 'friends' });
+  toast(`Ne vedem la ${m.name}`, `Toți ajung în maxim ${m.worst} min. Am trimis ruta fiecăruia.`);
+  notify('Punct de întâlnire', `${m.name} · toți ajung în ≤ ${m.worst} min`, { tag: 'meet' });
+}
+
+// ======================= JOACĂ =======================
+function renderPlay() {
+  const el = $('#play');
+  const pts = play.leaguePoints();
+  el.innerHTML = `${topbar()}
+    <h1>Joacă</h1><p class="mute" style="margin-top:6px">Puncte, premii și amintiri din festival</p>
+    <div class="section play-grid">
+      <button class="tile wide" data-open="league" style="background:radial-gradient(120% 140% at 100% 0%, rgba(109,40,245,.55), transparent 60%), var(--night)">
+        <span class="glyph" style="color:#a78bfa;opacity:.45">${icon('star', 110)}</span><h3>Liga Line-up</h3><p>Fă-ți primul 11 de artiști și ghicește ce se întâmplă pe scenă. ${pts} puncte acum.</p></button>
+      <button class="tile" data-open="quiz"><span class="glyph" style="color:var(--sky);opacity:.4">${icon('bell', 110)}</span><h3>Quiz</h3><p>Cât de bine îi știi?</p></button>
+      <button class="tile" data-open="fit"><span class="glyph" style="color:var(--magenta);opacity:.4">${icon('camera', 110)}</span><h3>Fit Check</h3><p>Votează ținute. Top 3 câștigă.</p></button>
+      <button class="tile" data-open="hunt"><span class="glyph" style="color:#FDE047;opacity:.35">${icon('gift', 110)}</span><h3>Vânătoarea de comori</h3><p>Ghicitori pe hartă, merch real.</p></button>
+      <button class="tile" data-open="cards"><span class="glyph" style="color:var(--amber);opacity:.35">${icon('layers', 110)}</span><h3>Cartonașe</h3><p>${state.cards.length}/${ARTISTS.length} colectate</p></button>
+      <button class="tile wide" data-open="movie" style="background:radial-gradient(120% 140% at 0% 100%, rgba(226,43,208,.4), transparent 60%), var(--night)"><span class="glyph" style="color:#f0abfc;opacity:.35">${icon('film', 110)}</span><h3>After-movie</h3><p>Adaugă poze și clipuri; la final primești montajul tău.</p></button>
+    </div>`;
+  bindCommon(el);
+}
+
+// ======================= legături comune =======================
+const ctx = { goMap, openArtist, openStage, rerender: () => go(current) };
+function bindCommon(root) {
+  $$('[data-stage]', root).forEach(b => b.onclick = () => openStage(b.dataset.stage));
+  $$('[data-artist]', root).forEach(b => b.onclick = () => openArtist(b.dataset.artist));
+  $$('[data-poi]', root).forEach(b => b.onclick = () => openPoi(b.dataset.poi));
+  $$('[data-friend]', root).forEach(b => b.onclick = () => { goMap({ focus: (() => { const f = friends().find(x => x.id === b.dataset.friend); return [f.x, f.y]; })(), layer: 'friends' }); });
+  $$('[data-go]', root).forEach(b => b.onclick = () => { if (b.dataset.layer) goMap({ layer: b.dataset.layer }); else go(b.dataset.go); });
+  $$('[data-route-poi]', root).forEach(b => b.onclick = () => { const p = POIS.find(x => x.id === b.dataset.routePoi); goMap({ routeTo: [p.x, p.y], color: POI_TYPES[p.type].color }); });
+  $$('[data-fav]', root).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const id = b.dataset.fav; const i = state.favorites.indexOf(id);
+    i >= 0 ? state.favorites.splice(i, 1) : state.favorites.push(id); save(); haptic(10);
+    if (root.classList.contains('sheet')) { closeSheet(); openArtist(id); }
+    if (current === 'lineup') renderLineup();
+  });
+  $$('[data-open]', root).forEach(b => b.onclick = () => play.open(b.dataset.open, ctx));
+  $$('[data-act]', root).forEach(b => {
+    const a = b.dataset.act;
+    if (a === 'sos') b.onclick = () => go('squad');
+    if (a === 'drank') b.onclick = () => { state.lastWaterAt = Date.now(); save(); toast('Notat', 'Îți amintim din nou peste 2 ore dacă e cald.'); if (current === 'home') renderHome(); };
+    if (a === 'buddy') b.onclick = () => toggleBuddy();
+    if (a === 'meet') b.onclick = meetUp;
+    if (a === 'sim-heat') b.onclick = () => { state.lastWaterAt = Date.now() - 4.2 * 3600000; heatCheck(true); };
+    if (a === 'settings') b.onclick = openSettings;
+  });
+}
+
+function toggleBuddy() {
+  if (!state.buddy) {
+    openSheet(`<h2>Pornești buddy mode?</h2>
+      <p style="margin:10px 0" class="mute">Prietenii din grup îți vor vedea poziția pe hartă, iar tu pe a lor. Fiecare persoană trebuie să accepte separat. Poți opri oricând; poziția nu se păstrează după festival.</p>
+      <div class="note" style="margin-bottom:14px">Fără semnal, aplicația iOS trimite pozițiile direct între telefoane prin Bluetooth/Wi-Fi.</div>
+      <button class="btn block" data-yes>Accept și pornesc</button>`);
+    $('.sheet [data-yes]').onclick = () => { state.buddy = true; save(); closeSheet(); renderSquad(); map2d?.update(); toast('Buddy mode pornit', 'Radu, Ana, Vlad și Ioana au acceptat (demo).'); };
+  } else { state.buddy = false; save(); renderSquad(); map2d?.update(); }
+}
+
+function openSettings() {
+  const C = state.consent;
+  const row = (k, t, d) => `<div class="row" style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="grow"><h3>${t}</h3><p class="mute" style="font-size:13px">${d}</p></div><button class="switch" role="switch" aria-checked="${C[k]}" data-c="${k}" aria-label="${t}"></button></div>`;
+  const body = openPage('Permisiuni și date', `
+    ${row('location', 'Localizare', 'Pentru poziția ta pe hartă și rute.')}
+    ${row('notifications', 'Notificări', 'Apă, SOS, comori, set-uri favorite.')}
+    ${row('camera', 'Cameră', 'Fit Check și after-movie.')}
+    ${row('nearby', 'Dispozitive din apropiere', 'Prieteni offline și schimb de cartonașe (iOS).')}
+    ${row('analytics', 'CrowdPulse anonim', 'Prezența ta la scene, agregată, fără nume.')}
+    <div class="section"><h3>Ceasul demo</h3><p class="mute" style="font-size:13px;margin:4px 0 8px">Mută ora festivalului ca să vezi alte seturi. Acum: <b data-clock>${fmt(now())}</b></p>
+      <input type="range" min="${17 * 60}" max="${29 * 60}" step="5" value="${Math.round(now())}" data-scrub>
+      <div class="btn-row" style="margin-top:10px"><button class="btn small ghost" data-speed="1">Timp real</button><button class="btn small ghost" data-speed="30">×30 mai rapid</button></div></div>
+    <div class="section"><button class="btn ghost block" data-reset>Șterge toate datele mele</button></div>`);
+  $$('[data-c]', body).forEach(b => b.onclick = async () => {
+    const k = b.dataset.c; const v = !C[k];
+    if (v) await requestPermission(k); else C[k] = false;
+    save(); b.setAttribute('aria-checked', C[k]);
+    if (k === 'location' && !C[k]) stopGps();
+  });
+  $('[data-scrub]', body).oninput = e => { setClock(+e.target.value); };
+  $$('[data-speed]', body).forEach(b => b.onclick = () => { setClock(now(), +b.dataset.speed); toast('Ceas demo', b.dataset.speed === '1' ? 'Timp real.' : 'Timpul trece de 30 de ori mai repede.'); });
+  $('[data-reset]', body).onclick = () => { if (confirm('Ștergi toate datele FestOS de pe acest telefon?')) { localStorage.clear(); location.reload(); } };
+}
+
+// ======================= permisiuni (cerute real) =======================
+export async function requestPermission(k) {
+  const C = state.consent;
+  try {
+    if (k === 'location') {
+      if (!('geolocation' in navigator)) throw new Error('indisponibil');
+      await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 12000 }));
+      C.location = true;
+    } else if (k === 'notifications') {
+      if (!('Notification' in window)) { toast('Notificările necesită instalarea aplicației', 'Pe iPhone: Share → Adaugă pe ecranul principal, apoi deschide FestOS de acolo.'); C.notifications = false; return false; }
+      C.notifications = (await Notification.requestPermission()) === 'granted';
+    } else if (k === 'camera') {
+      const s = await navigator.mediaDevices.getUserMedia({ video: true }); s.getTracks().forEach(t => t.stop());
+      C.camera = true;
+    } else if (k === 'nearby') {
+      C.nearby = true;
+      toast('Dispozitive din apropiere', 'Activ în aplicația iOS. În browser e simulat.');
+    } else if (k === 'analytics') C.analytics = true;
+  } catch (e) {
+    C[k] = false;
+    toast('Permisiune refuzată', 'O poți activa oricând din Setări → Safari sau din Permisiuni și date.');
+  }
+  save();
+  return C[k];
+}
+
+// ======================= onboarding =======================
+function onboarding() {
+  const o = document.createElement('div'); o.className = 'onboard';
+  const perms = [
+    ['location', 'map', 'Localizare', 'Îți arătăm unde ești pe hartă și cel mai scurt drum. Folosită doar cât e aplicația deschisă.'],
+    ['notifications', 'bell', 'Notificări', 'Alertă de caniculă cu cea mai apropiată apă gratuită, SOS de la grup, ghicitori pentru comori.'],
+    ['camera', 'camera', 'Cameră', 'Pentru Fit Check și after-movie. Nimic nu se publică fără să apeși tu.'],
+    ['nearby', 'bt', 'Prieteni prin Bluetooth', 'Vă găsiți în grup și fără semnal, doar cu acordul fiecăruia. (Doar în aplicația iOS.)'],
+    ['analytics', 'pulse', 'CrowdPulse anonim', 'Prezența ta la scene, agregată și fără nume, ajută festivalul să aleagă line-up-ul de anul viitor.'],
+  ];
+  const render = () => {
+    o.innerHTML = `<img class="logo" src="../assets/img/logo-dark.png" alt="FestOS">
+      <h1 style="margin-top:26px;font-size:34px">Festivalul tău,<br>fără cozi și fără griji.</h1>
+      <p class="mute" style="margin-top:10px">${FESTIVAL.name} ${FESTIVAL.edition} · ${FESTIVAL.dates}. Alege ce ne lași să folosim; poți schimba oricând.</p>
+      <div style="margin-top:18px">${perms.map(([k, ic, t, d]) => `<div class="perm"><span class="pi">${icon(ic, 20)}</span><div class="grow"><h3>${t}</h3><p>${d}</p>
+        <div class="state">${state.consent[k] ? `<span class="ok-tag">${icon('check', 14)}Permis</span>` : `<button class="btn small" data-p="${k}">Permite</button><span class="no-tag">sau mai târziu</span>`}</div></div></div>`).join('')}</div>
+      <div style="flex:1;min-height:20px"></div>
+      <button class="btn block" data-done style="margin-top:20px">Intră în festival</button>
+      <p class="mute" style="font-size:12px;text-align:center;margin-top:10px">Demo Hackstage · festival, artiști și date fictive</p>`;
+    $$('[data-p]', o).forEach(b => b.onclick = async () => { b.disabled = true; await requestPermission(b.dataset.p); render(); });
+    $('[data-done]', o).onclick = () => { state.onboarded = true; save(); o.style.transition = 'opacity .4s, transform .5s var(--out)'; o.style.opacity = 0; o.style.transform = 'scale(1.03)'; setTimeout(() => o.remove(), 450); startDemoMoments(); };
+  };
+  render();
+  document.body.appendChild(o);
+}
+
+// ======================= bucla live =======================
+let heatShown = false;
+function heatCheck(force = false) {
+  const temp = heatIndex();
+  const since = state.lastWaterAt ? (Date.now() - state.lastWaterAt) / 3600000 : 99;
+  if (force || (temp >= 28 && since >= 4 && !heatShown)) {
+    heatShown = true;
+    const w = nearest('water');
+    notify(`${force ? 34 : temp}°C și n-ai mai luat apă de 4 ore`, `Apă gratuită la ${w.name}, ${w.r.minutes} min de tine. Atinge Acasă → Du-mă la apă.`, { tag: 'heat' });
+  }
+}
+function startDemoMoments() {
+  setTimeout(() => {
+    const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
+    if (tr) notify('Ghicitoare nouă 🗝️', tr.riddle, { tag: 'hunt' });
+  }, 45000);
+}
+
+let lastMin = -1;
+function tick() {
+  const t = now();
+  $$('[data-clock]').forEach(e => e.textContent = fmt(t));
+  $$('[data-prog]').forEach(e => { const s = SCHEDULE.find(x => x.id === e.dataset.prog); if (s) e.style.width = `${setProgress(s, t) * 100}%`; });
+  const m = Math.floor(t);
+  if (m !== lastMin) {
+    lastMin = m;
+    map2d?.update(); map3d?.update(); renderRail();
+    play.onMinute(t, ctx);
+    // notificare cu 10 minute înainte de un favorit
+    SCHEDULE.forEach(s => { if (state.favorites.includes(s.artist) && Math.floor(s.start - t) === 10) notify(`${artistById[s.artist].name} începe în 10 min`, `Pe ${stageById[s.stage].name}. Drum: ${route([state.me.x, state.me.y], [stageById[s.stage].x, stageById[s.stage].y]).minutes} min.`); });
+  }
+}
+on('tick', () => { lastMin = -1; tick(); if (current === 'home') renderHome(); if (current === 'lineup') renderLineup(); });
+on('me', () => { map2d?.update(); play.onMove(ctx); });
+
+// ======================= start =======================
+const start = (location.hash || '#home').slice(1);
+go(TABS.some(t => t.id === start) ? start : 'home');
+requestAnimationFrame(placeIndicator);
+setInterval(tick, 1000);
+const embedded = new URLSearchParams(location.search).has('embed');
+if (embedded) document.body.classList.add('embed');
+if (!state.onboarded && !embedded) onboarding(); else startDemoMoments();
+setTimeout(() => heatCheck(), 60000);
+
+// service worker = funcționare offline
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => { });
+const net = () => document.body.classList.toggle('offline', !navigator.onLine);
+addEventListener('online', net); addEventListener('offline', net); net();
