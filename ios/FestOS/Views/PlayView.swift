@@ -97,37 +97,99 @@ struct LeagueView: View {
 }
 
 // MARK: Quiz
+/// Întrebările quiz-ului: cele scrise de mână + cele generate din line-up. Fiecare rundă e alt set.
+@MainActor enum QuizBank {
+    static let length = 8
+    static let seconds: Double = 12
+    static let countries = ["RO": "România", "UK": "Marea Britanie", "SE": "Suedia", "US": "SUA", "FR": "Franța", "DE": "Germania", "NL": "Olanda", "IT": "Italia", "PL": "Polonia", "ES": "Spania", "BE": "Belgia", "HU": "Ungaria", "NG": "Nigeria", "PT": "Portugalia", "GR": "Grecia", "JP": "Japonia"]
+    private static var recent = Set<String>()
+
+    private static func country(_ code: String) -> String { countries[code] ?? code }
+    private static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+    private static func unique(_ xs: [String]) -> [String] { var seen = Set<String>(); return xs.filter { seen.insert($0).inserted } }
+    /// răspunsul corect + 3 greșite, în ordine aleatoare
+    private static func mcq(_ q: String, _ right: String, _ wrong: [String]) -> QuizQ {
+        let a = ([right] + unique(wrong).filter { $0 != right }.shuffled().prefix(3)).shuffled()
+        return QuizQ(q: q, a: a, c: a.firstIndex(of: right) ?? 0)
+    }
+    static func pool() -> [QuizQ] {
+        let artists = FestData.artists, stages = FestData.stages
+        let genres = unique(artists.map { cap($0.genre) }), origins = unique(artists.map { country($0.origin) })
+        var out = FestData.quiz
+        for a in artists {
+            if let st = stages.first(where: { $0.id == a.stage }) { out.append(mcq("Pe ce scenă cântă \(a.name)?", st.name, stages.map(\.name))) }
+            out.append(mcq("Ce gen cântă \(a.name)?", cap(a.genre), genres))
+            out.append(mcq("De unde e \(a.name)?", country(a.origin), origins))
+        }
+        for s in stages {
+            let here = artists.filter { $0.stage == s.id }, away = artists.filter { $0.stage != s.id }
+            if let head = here.first(where: { $0.tier == .headliner }) {
+                out.append(mcq("Care artist e headliner pe \(s.name)?", head.name, artists.filter { !($0.stage == s.id && $0.tier == .headliner) }.map(\.name)))
+            }
+            if here.count >= 3, let odd = away.randomElement() { out.append(mcq("Cine NU cântă pe \(s.name)?", odd.name, here.map(\.name))) }
+        }
+        var seen = Set<String>()
+        return out.filter { seen.insert($0.q).inserted }
+    }
+    /// o rundă nouă, evitând întrebările din runda trecută
+    static func round() -> [QuizQ] {
+        let p = pool().shuffled()
+        let qs = Array((p.filter { !recent.contains($0.q) } + p.filter { recent.contains($0.q) }).prefix(length))
+        recent = Set(qs.map(\.q))
+        return qs
+    }
+}
+
 struct QuizView: View {
     @Environment(FestStore.self) private var store
-    @State private var qs = FestData.quiz.shuffled()
+    @Environment(Nav.self) private var nav
+    @Environment(\.dismiss) private var dismiss
+    @State private var qs: [QuizQ] = []
     @State private var i = 0
     @State private var score = 0
     @State private var picked: Int?
+    @State private var timedOut = false
+    @State private var finished = false
     @State private var start = Date.now
+    @State private var round = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if i < qs.count {
+            if qs.isEmpty {
+                EmptyView()
+            } else if !finished && i < qs.count {
                 let q = qs[i]
                 HStack { Pill(text: "Întrebarea \(i + 1)/\(qs.count)"); Spacer(); Text("\(score) p").font(Theme.display(16)).contentTransition(.numericText()) }
-                TimelineView(.animation) { tl in
-                    let left = max(0, 1 - tl.date.timeIntervalSince(start) / 12)
+                TimelineView(.animation(paused: picked != nil)) { tl in
+                    let left = picked == nil ? max(0, 1 - tl.date.timeIntervalSince(start) / QuizBank.seconds) : 0
                     ProgressLine(value: left).onChange(of: left == 0) { _, z in if z && picked == nil { answer(-1, q) } }
                 }
-                Text(q.q).font(Theme.display(24)).padding(.vertical, 14).id(i).transition(.push(from: .trailing))
+                Text(q.q).font(Theme.display(24)).padding(.vertical, 14).id("\(round)-\(i)").transition(.push(from: .trailing))
                 ForEach(q.a.indices, id: \.self) { k in
                     Button { answer(k, q) } label: {
                         Text(q.a[k]).font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(16)
                             .background(bg(k, q), in: RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(picked != nil && k == q.c ? Theme.ok : Theme.line))
                     }.buttonStyle(.plain).disabled(picked != nil)
+                }
+                if timedOut {
+                    Text("Timpul a expirat. Răspunsul corect e marcat cu verde.").font(.footnote).foregroundStyle(Theme.mute)
+                        .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.top, 6).transition(.opacity)
                 }
             } else {
                 VStack(spacing: 10) {
+                    if timedOut {
+                        Text("Timpul a expirat").font(Theme.display(13, .bold)).foregroundStyle(Theme.danger)
+                            .padding(.horizontal, 12).padding(.vertical, 6).background(Theme.danger.opacity(0.12), in: Capsule())
+                        Text("Ai ajuns la întrebarea \(i + 1)/\(qs.count)").foregroundStyle(Theme.mute)
+                    } else {
+                        Text("Ai terminat toate întrebările").foregroundStyle(Theme.mute)
+                    }
                     Text("Scorul tău").foregroundStyle(Theme.mute)
                     Text("\(score)").font(Theme.display(56))
-                    Text("Cel mai bun: \(store.saved.quizBest)").foregroundStyle(Theme.mute)
+                    Text("Cel mai bun: \(max(store.saved.quizBest, score))").foregroundStyle(Theme.mute)
                     Text(score >= 700 ? "Ești în top 5% azi. Intri la extragerea pentru meet & greet." : "Mai încearcă: top 3 la finalul zilei primesc merch.").multilineTextAlignment(.center)
-                    Button("Joacă din nou") { qs.shuffle(); i = 0; score = 0; picked = nil; start = .now }.buttonStyle(GradButtonStyle())
+                    Button(timedOut ? "Încearcă din nou" : "Joacă din nou") { restart() }.buttonStyle(GradButtonStyle())
+                    Button("Înapoi acasă") { dismiss(); withAnimation(.snappy) { nav.tab = .home } }.buttonStyle(GradButtonStyle(ghost: true))
                 }.frame(maxWidth: .infinity).card()
                 .onAppear { store.saved.quizBest = max(store.saved.quizBest, score) }
             }
@@ -136,6 +198,7 @@ struct QuizView: View {
         .padding(18)
         .navigationTitle("Quiz")
         .sensoryFeedback(.success, trigger: score)
+        .onAppear { if qs.isEmpty { qs = QuizBank.round(); start = .now } }
     }
     private func bg(_ k: Int, _ q: QuizQ) -> Color {
         guard let p = picked else { return .white.opacity(0.05) }
@@ -143,10 +206,23 @@ struct QuizView: View {
         return k == p ? Theme.danger.opacity(0.18) : .white.opacity(0.05)
     }
     private func answer(_ k: Int, _ q: QuizQ) {
-        guard picked == nil else { return }
+        guard picked == nil, !finished else { return }
         picked = k
-        if k == q.c { withAnimation { score += 60 + Int(max(0, 1 - Date.now.timeIntervalSince(start) / 12) * 40) } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { withAnimation(.snappy) { i += 1; picked = nil; start = .now } }
+        let r = round
+        if k == -1 { // timpul a expirat: arătăm răspunsul corect, apoi ecranul de final
+            withAnimation { timedOut = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { guard r == round else { return }; withAnimation(.snappy) { finished = true } }
+            return
+        }
+        if k == q.c { withAnimation { score += 60 + Int(max(0, 1 - Date.now.timeIntervalSince(start) / QuizBank.seconds) * 40) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            guard r == round else { return }
+            withAnimation(.snappy) { i += 1; picked = nil; start = .now; if i >= qs.count { finished = true } }
+        }
+    }
+    /// rundă nouă: alt set de întrebări, de la 0
+    private func restart() {
+        withAnimation(.snappy) { round += 1; qs = QuizBank.round(); i = 0; score = 0; picked = nil; timedOut = false; finished = false; start = .now }
     }
 }
 
