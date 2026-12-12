@@ -1,123 +1,152 @@
-# FestOS · Hackstage 2026 (Live & Festivals)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/assets/img/logo-white.png">
+    <source media="(prefers-color-scheme: light)" srcset="web/assets/img/logo-black.png">
+    <img src="web/assets/img/logo-black.png" width="226" alt="FestOS">
+  </picture>
+</p>
 
-FestOS e „sistemul de operare” al unui festival: hartă live care merge offline, cozi în timp real (Festival Waze), siguranță (caniculă/apă, SOS, buddy mode), prieteni fără semnal și jocuri (Liga Line-up, quiz, Fit Check, vânătoare de comori, cartonașe de artist, after-movie). Pentru organizatori: **CrowdPulse**, afinitatea publicului pe gen muzical.
+<h1 align="center">One social network for every festival.</h1>
 
-Demo-ul folosește un festival fictiv, **VYRA Music & Arts Festival 2027** (powered by FestOS), cu 5 scene (Main, Pulse, Eclipse, Wave, Solar) și artiști inventați. Logo-urile VYRA sunt în `web/assets/vyra/`, pozele artiștilor în `web/assets/artists/` (`<id>.webp` pătrat și `<id>-wide.webp` banner). Mulțimea și ceasul festivalului sunt simulate; **grupurile cu prietenii, SOS-ul, Fit Check, clasamentele și cozile raportate sunt reale**, prin serverul FestOS.
+<p align="center">
+  <strong>HACKSTAGE 2026 &nbsp;·&nbsp; Live &amp; Festivals</strong>
+</p>
 
-| Folder | Ce e |
-| --- | --- |
-| `server/` | Backend Node fără dependențe: servește site-ul + PWA-ul și API-ul realtime (grupuri, SOS, Fit Check, clasamente, cozi) |
-| `web/` | Site-ul de prezentare (`index.html`) + aplicația PWA (`web/app/`) + dispeceratul (`web/staff/`), fără build step |
-| `ios/` | Aplicația nativă SwiftUI (proiect Xcode) |
-| `tools/` | Scripturi: date comune web → Swift, bundle three.js |
+<p align="center">
+  <a href="https://festos-hackstage-production.up.railway.app/app/"><strong>Try FestOS</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://festos-hackstage-production.up.railway.app/site">Product website</a>
+  &nbsp; · &nbsp;
+  <a href="#demo-guide">Demo guide</a>
+  &nbsp; · &nbsp;
+  <a href="#run-locally">Run locally</a>
+</p>
 
-## Deploy pe Railway (site + aplicație + backend, un singur serviciu)
+You meet someone at a set in July. When the next lineup drops, you can already see which festivals they're going to. **FestOS keeps your friends, tickets and festival history in one profile.** Open a ticket and you step into that festival's own app, with its own look, lineup, map, wristband and games.
 
-1. [railway.com](https://railway.com) → **New Project → Deploy from GitHub repo** → `aoloxz/festos-hackstage` (branch-ul dorit). Railway citește `railway.json` și `package.json`: pornește `node server/server.js`, verifică `/api/health`. Nu e nevoie de build.
-2. În serviciu → **Settings → Networking → Generate Domain**. Primești ceva de genul `https://festos-production.up.railway.app`.
-3. (Recomandat) **Variables**: `FESTOS_STAFF_KEY` = o parolă lungă, pentru dispeceratul de la `/staff/`.
-4. **Fit Check, perimetrul festivalului**: variabila `FESTOS_GEOFENCE` = `lat,lon,rază_în_metri` (ex. `44.2465,28.6232,1200`, perimetrul demo VYRA, folosit implicit). Doar pozele făcute cu camera din aplicație, cu GPS-ul în acest cerc, sunt eligibile. Pentru teste de acasă pune `FESTOS_GEOFENCE=off`.
-5. **Add Volume** montat la `/data` (serverul îl găsește singur prin `RAILWAY_VOLUME_MOUNT_PATH`). Fără volum, conturile, grupurile și fit-urile se resetează la fiecare deploy.
+[![FestOS on mobile. VYRA live stage, Andrei’s festival hub with friends and tickets, and the current 2D venue map.](docs/screens/festos.png)](https://festos-hackstage-production.up.railway.app/app/)
 
-6. **Email de verificare și parolă uitată**, două variante:
-   - **Gmail (recomandat pentru demo)**: `SMTP_USER` = adresa Gmail, `SMTP_PASS` = o *parolă de aplicație* Google (contul are nevoie de verificare în 2 pași; o generezi la myaccount.google.com/apppasswords). Codurile pleacă de pe adresa ta către orice email. Merge pe Railway Pro (SMTP e blocat pe planurile Free/Hobby). Opțional `SMTP_HOST`/`SMTP_PORT` pentru alt furnizor (implicit smtp.gmail.com:465).
-   - **Resend**: `RESEND_API_KEY`; fără domeniu verificat, expeditorul `onboarding@resend.dev` trimite doar pe emailul contului Resend. Opțional `MAIL_FROM` = `FestOS <noreply@domeniul-tau.ro>` după ce verifici domeniul.
-   - Dacă sunt setate amândouă, se folosește SMTP. Fără niciuna, conturile se creează fără verificare.
+<p align="center"><sub>VYRA Music &amp; Arts Festival 2027 · Fictional demo · 5 stages · 30 artists · 44 points of interest</sub></p>
 
-Pentru demo:
-- **Contul de test** `test@festos.app` / `Vyra2027` are bilet VIP la VYRA, 240 lei și prietenii demo (Ioana, Vlad, Ana, Radu) care se mișcă pe hartă.
-- **Mod prezentare** (Profil → Mod prezentare): ora festivalului sare la 22:40 cu seturi live, iar prietenii demo apar pe hartă. Oprit, aplicația merge pe ora reală și doar cu prietenii tăi. Conturile noi pornesc cu el oprit.
-- **Bilet de test**: [`web/assets/demo/bilet-vyra-test.png`](web/assets/demo/bilet-vyra-test.png), QR cu codul `VYRA-27-FP-7Q4K` (se scanează și pe iPhone, cu jsQR).
+On the **FestOS home screen**, friends appear above your tickets. Tap a friend to see their plans, or tap **Deschide** on the VYRA pass to see who's playing right now. Inside VYRA, five tabs keep the live show, lineup, map, social features and games within reach. Tap the festival logo to return to the hub.
 
-Linkuri după deploy:
-- `/` deschide aplicația (login FestOS); `/site` site-ul de prezentare
-- `/app/` aplicația (pe iPhone: Safari → Share → **Adaugă pe ecranul principal**)
-- `/j/COD` link de invitație în grup (îl generează butonul „Invită prieteni”)
-- `/staff/` dispeceratul: alertele SOS live pe hartă (cere `FESTOS_STAFF_KEY`)
+## From a group chat to a meeting point
 
-În aplicația iOS: Squad → Permisiuni și date → **Server FestOS** → pune domeniul Railway → Conectează. Sau completează cheia `FestOSServerURL` din `ios/FestOS-Info.plist` înainte de build.
+**Add friends by @handle.** See who’s going, send friend requests and keep those connections across events. The optional 18+ Discover tab introduces fans who picked the same artists. It hides their locations and unlocks direct messages after both people connect.
 
-### Testat cu prietenii
+**Make a group for the weekend.** Invite friends by link or six-character code. Keep separate chats for your campsite and concert group, send direct messages or join moderated festival channels. Share a set in chat and your friends can add it to their plans.
 
-1. Tu: deschizi `/app/`, Social → **Creează grup** (îți alegi un nume) → **Invită prieteni** (link sau cod de 6 caractere).
-2. Ei: deschid linkul pe telefon (browser sau aplicația iOS), își aleg un nume, intră în grup.
-3. Toți: pornesc **Buddy mode**. Vă vedeți pe hartă live; cu GPS pornit, deplasarea reală se proiectează pe harta demo.
-4. Merg live între voi: ping-uri („Unde ești?”), punct de întâlnire, SOS (ajunge la grup + `/staff/`), cartonașe trimise, Fit Check cu voturi, clasamentele Ligii și ale quiz-ului, cozile raportate.
+![A conversation from the Gașca demo group alongside a detail of the VYRA map with CrowdPulse enabled.](docs/screens/meetup.png)
 
-## Rulare locală
+In the demo, Ioana suggests the clock tower at **23:30**. Friends can RSVP in the group and start walking directions straight from her message. A friend on the way can send an ETA.
+
+**Buddy mode** shows friends and group members on the map when they opt in. Share for 15 minutes, an hour or until the current set ends. A one-time “I'm here” pin in chat expires after 15 minutes.
+
+## A map that helps crowds move
+
+[Open the VYRA map](https://festos-hackstage-production.up.railway.app/app/?embed#map) and switch between **2D and 3D**. The 2D map shows the paths, friends, stage logos and wait times at a glance. The 3D view adds stage screens, lighting, landmarks and animated crowds on devices with WebGL support.
+
+- **Find a faster route.** FestOS estimates how much a busy stage slows down nearby paths. It suggests a detour when it saves time and gives directions using landmarks along the way.
+- **Compare the entire trip.** Search for food, water, toilets or first aid. Festival Waze ranks results by walking time plus the wait. Reports from visitors update the estimates for everyone. Star a busy stand to get an alert when its wait drops to six minutes or less.
+- **Catch the first song.** Save artists to your plan. FestOS uses your current route and a three-minute buffer to tell you when to leave for each stage.
+
+> **A two-minute queue can take half an hour.** At 22:40 in the VYRA demo, Gelato & Churros is a four-minute walk away and Cafenea Camping is 28 minutes away. Both have a two-minute wait. From the same starting point, the totals are **6 and 30 minutes**. As queues change, the ranking can spread demand across nearby vendors.
+
+<details>
+<summary><strong>See the full map and a closer look at CrowdPulse</strong></summary>
+
+![The current 2D map of VYRA with scene, friend, food and service filters](docs/screens/venue.jpg)
+
+![The CrowdPulse overlay on the paths between Pulse and Eclipse stages](docs/screens/crowdpulse.jpg)
+
+</details>
+
+The [map and navigation assets](web/sw.js) are cached after the first online visit. Web chat, fresh queue reports and live friend positions require a connection. The optional native iOS interface also supports nearby sharing over Bluetooth and peer-to-peer Wi-Fi.
+
+## Games that start with the lineup
+
+![Three VYRA game screens on phones showing the fantasy lineup, the games hub and Fit Check.](docs/screens/play.png)
+
+| Experience | What fans do | Why they come back |
+| --- | --- | --- |
+| **Lineup League** | Draft 11 artists and pick a captain for double points. | Scores change as crowds gather at each set. Friends can compare their picks on the leaderboard. |
+| **Fit Check** | Enter a solo, duo or group outfit and share a branded story with a voting link. | Friends can open the exact entry, vote and follow the rankings throughout the day. |
+| **Artist cards** | Collect cards by attending sets. Stay for the whole performance to earn a rare card. | Fans who saw different shows can trade with each other. Both sides confirm the exchange. |
+| **Treasure hunt** | Solve clues and follow the search area on the map. | Each discovery reveals the next clue and gives fans a reason to explore another part of the venue. |
+| **Artist quiz** | Answer timed questions about the lineup. | A perfect round unlocks a demo merchandise voucher with a QR code. |
+| **Aftermovie** | Choose photos and clips from the weekend. | On supported devices, FestOS cuts them to a generated beat and exports a vertical video to share. |
+
+A Fit Check link can bring a friend into the festival experience from home. A card trade gives two fans a reason to reconnect after their sets. Their profiles stay with them when the next festival opens.
+
+## Tickets, orders and safety
+
+The **wallet** keeps each festival's ticket, wristband balance and transactions together. Fans can browse menus, check allergens, preorder food and collect it with a QR code. The prototype simulates ticket validation, payments and pickup.
+
+**Hydration reminders** use temperature and the last recorded water purchase to suggest a nearby free refill point. **SOS** routes medical alerts to the group and the festival staff console. Security reports go only to staff. The demo does not contact emergency services.
+
+## What organizers can learn
+
+**CrowdPulse** connects the lineup to an hourly heatmap of the five stages. Organizers can compare attendance by genre and explore which artist announcement might appeal to returning fans. The prototype uses stage capacity, simulated occupancy and set progress. Sales scenarios are illustrative.
+
+A first pilot could compare three outcomes across similar sets. Do fans spend less time walking and queuing? How many Fit Check shares lead to a first vote? How many friends who met at one festival attend another together?
+
+## Demo guide
+
+Open **[the app](https://festos-hackstage-production.up.railway.app/app/)** on desktop for the phone preview, or on mobile for the full-screen layout. The interface is in Romanian. Select **Am deja cont** and use the shared demo account below with fictional data.
+
+| Email | Password | Starting point |
+| --- | --- | --- |
+| `test@festos.app` | `Vyra2027` | Andrei's profile, friends, groups and a VYRA VIP ticket |
+
+1. **FestOS → VYRA → Deschide**. Check the friends row, open the pass and find the next artist under **Planul meu**.
+2. **Social → Chat → Gașca**. Open the clock tower meetup and tap **Navighează**. Explore time-limited sharing under **Grupuri**.
+3. **Hartă → Straturi și legendă**. Turn on **CrowdPulse**, then use **Caută în VYRA → Mâncare** to compare walks and queues. Tap **3D** on a WebGL-capable device.
+4. **Joacă → Fit Check**. Browse entries, then try **Liga Line-up**. Finish with **Acasă → CrowdPulse** for the organizer view.
+
+**Demo scope.** VYRA is the playable event. Other festival listings illustrate how the network expands. The server syncs groups, messages, location sharing, SOS, queue reports, Fit Check posts and votes, trades and leaderboards. The crowd, baseline waits, sample profiles and presentation clock are simulated. Switch **Mod prezentare** off and on in your FestOS profile to return to 22:40.
+
+## Run locally
+
+Use **Node.js 20+**. The server uses Node's built-in modules and the browser libraries are bundled in the repository. No install or build step is required.
 
 ```bash
-npm start            # http://localhost:8080 (site), /app/ (aplicația), /staff/ (dispecerat)
-npm test             # test API cu doi utilizatori simulați
+git clone https://github.com/aoloxz/festos-hackstage.git
+cd festos-hackstage
+npm test
+npm start
 ```
 
-Fără server (ex. GitHub Pages, `python3 -m http.server` în `web/`), aplicația merge în continuare în modul demo/offline, cu prieteni simulați.
+Open [the app](http://localhost:8080/app/) or [the presentation site](http://localhost:8080/site). The [smoke test](server/smoke-test.mjs) starts an isolated server with temporary storage and exercises multi-user flows, including SOS delivery, location expiry, queue reports and voting.
 
-Privacy: profilul de pe server e doar un nume + culoare (fără email/telefon). Locația pleacă doar la membrii grupului, doar cât e pornit buddy mode, și stă doar în memoria serverului (nu se scrie pe disc). Din Permisiuni și date îți ștergi profilul, fit-urile și scorurile.
+<details>
+<summary><strong>Architecture and deployment</strong></summary>
 
-Ce face PWA-ul:
-- **Hartă 2D** vectorială (SVG) în stilul Apple Maps, 100% offline: clădiri pseudo-3D pentru scene, baruri, food court, toalete, puncte medicale, apă, intrări și repere (turnul cu ceas, roata mare, farul); pinii rămân de aceeași mărime la orice zoom, iar detaliile (mese, umbrele, cabine, numele aleilor) apar doar de aproape. Straturi: cozi live, CrowdPulse heatmap, apă, mâncare, prieteni, comoara.
-- **Navigare pas cu pas, ca în Waze**: săgeată în locul punctului, harta se rotește în direcția de mers și se înclină în perspectivă; instrucțiuni cu repere („Fă la dreapta la Turnul cu ceas”), ETA și ora sosirii, coada de la destinație, urmărire cu „Recentrează”, traseu roz în stilul GTA 6, simulare de mers pentru demo, scurtături la sosire (ex. meniul barului).
-- **Căutare** în stilul Apple Maps: locuri, scene, artiști și produse din meniuri („mojito” îți arată barurile care îl au); pe categorii, locurile sunt ordonate după timpul total (mers + coadă). Straturile hărții sunt într-un singur buton.
-- **Rute care ocolesc mulțimea**: Dijkstra penalizează aleile din fața scenelor pline (după CrowdPulse) și alege ocolul doar când chiar ajungi mai repede; navigarea îți spune ce ai ocolit.
-- **„E timpul să pleci”**: pentru artiștii din plan, aplicația calculează când trebuie să pornești (după drumul de acum) și îți propune navigarea.
-- **Comandă fără coadă**: coș în meniu, plată simulată (brățară / card), confirmare 18+ pentru alcool, cod + QR de ridicare la ghișeul Pre-order, status live și notificare când e gata, card pe Acasă.
-- **Meniuri** pentru baruri și locurile cu mâncare (generate după tipul locației): prețuri, etichete (vegan, picant, fără gluten), alergeni UE, kcal și valori nutriționale, filtre, plus „Alergiile mele” care marchează automat produsele periculoase.
-- **Hartă 3D** three.js generată procedural (~150 KB gzip, încărcată doar la cerere): scene cu ecrane, lumini colorate, fascicule animate, public instanțiat, zi/noapte.
-- Toate funcțiile din brief, cu permisiuni reale (localizare, notificări, cameră) și ecran de consimțământ.
-- Ceas demo (Social → Permisiuni și date) ca să vezi alte seturi; ×30 viteză.
+- **[Web app](web/app/)** · JavaScript modules, an SVG map and a Three.js 3D view. [Dijkstra's algorithm](web/app/js/store.js) gives paths near crowded stages a higher travel cost. The [service worker](web/sw.js) caches the app and map assets.
+- **[Server](server/server.js)** · Node.js HTTP endpoints and Server-Sent Events deliver group updates, queue reports and alerts. JSON files and uploaded media use a local data directory. Live buddy locations stay in memory.
+- **[Railway](railway.json)** · One service runs `node server/server.js` with `/api/health` as its health check. Mount a persistent volume at `/data` to retain accounts and uploads across deployments.
+- **Configuration** · `PORT` defaults to 8080. Set `DATA_DIR` to override storage, `FESTOS_STAFF_KEY` to enable `/staff/` and `FESTOS_GEOFENCE` to set the Fit Check perimeter in `latitude,longitude,radius_in_metres`. Optional email delivery uses `SMTP_USER` and `SMTP_PASS`, or `RESEND_API_KEY` and `MAIL_FROM`. Keep credentials in the server environment.
 
-Limitări oneste ale PWA-ului: Safari pe iPhone **nu are Web Bluetooth**, deci fără semnal prietenii sunt simulați în browser (cu semnal merg real prin server; offline merg real în aplicația iOS). Notificările apar cât aplicația e deschisă sau în fundal recent; push cu aplicația închisă ar cere Web Push/APNs (nu e în demo). Pe iPhone, notificările web merg doar după „Adaugă pe ecranul principal” (iOS 16.4+).
+</details>
 
-## Aplicația iOS (Xcode)
+<details>
+<summary><strong>iOS and offline testing</strong></summary>
 
-Necesită Xcode 16+ și iOS 17+.
+Open [FestOS.xcodeproj](ios/FestOS.xcodeproj) in Xcode 16+, select a signing team and run on iOS 17+. By default, the [iOS shell](ios/FestOS/Views/WebAppView.swift) loads the hosted web app.
 
-1. Deschide `ios/FestOS.xcodeproj`.
-2. Target **FestOS** → Signing & Capabilities → alege Team (contul tău Apple, merge și cel gratuit). Dacă bundle id-ul `ro.hackstage.festos` e luat, schimbă-l (ex. `ro.hackstage.festos.numele-tau`).
-3. Conectează iPhone-ul, alege-l ca destinație, Run. Pe iPhone: Settings → General → VPN & Device Management → Trust (la prima rulare cu cont gratuit); Developer Mode trebuie activat.
+For a nearby-device test, set `FestOSNativeUI` to `YES` in [FestOS-Info.plist](ios/FestOS-Info.plist) on two iPhones. Enable Bluetooth, Wi-Fi and Buddy mode, grant the requested permissions and test without internet access. The [native services](ios/FestOS/Services/Services.swift) use MultipeerConnectivity for encrypted peer sessions and CoreBluetooth for proximity estimates.
 
-Implicit, aplicația iOS pornește **FestOS-ul complet** (hub, cont cu @handle, prieteni pe hartă, VYRA, quiz, Fit Check) într-un shell nativ (`ios/FestOS/Views/WebAppView.swift`): WKWebView pe tot ecranul, splash, haptic nativ, cameră, locație, link-uri de invitație `festos://join/COD`, ecran „Încearcă din nou” fără semnal. Serverul e cel de pe Railway; altul se pune în `FestOSServerURL` (și în `WKAppBoundDomains`, pentru funcționarea offline). Orice schimbare pe web apare imediat și în aplicație.
+After editing the [shared festival data](web/app/js/data.js), run `node tools/gen-swift-data.mjs` to regenerate the Swift dataset.
 
-Ecranele SwiftUI vechi rămân în proiect: pune `FestOSNativeUI` = YES în `ios/FestOS-Info.plist` ca să pornească pe ele. Ce fac în plus față de PWA:
-- **Squad offline real**: MultipeerConnectivity (Bluetooth + Wi-Fi peer-to-peer, fără internet) trimite pozițiile GPS între telefoane; **radar Bluetooth LE** (CoreBluetooth) estimează distanța din RSSI. SOS și cartonașe circulă tot așa.
-- Notificări locale (caniculă/apă, favorite, comori, SOS), localizare CoreLocation, cameră + galerie pentru Fit Check / after-movie.
-- Hartă 3D în SceneKit (sol = terenul 2D randat ca textură, ecrane cu artistul live, lumini și public animat).
+</details>
 
-Pentru test cu prieteni: cu semnal, setează serverul FestOS și intrați în același grup (iOS și browser se văd între ei). Fără semnal, instalează pe 2 iPhone-uri și pornește Buddy mode pe ambele: se găsesc prin Bluetooth/Wi-Fi direct. Cu cont Apple gratuit, aplicația instalată din Xcode expiră după 7 zile.
+## Data, open source and AI
 
-## Date comune
+The preview combines the team’s FestOS home screen, [VYRA interface captures](web/assets/screens/) and the current web map. The phone layout adapts the map to a portrait frame. The chat excerpt uses the [sample group conversation](server/server.js).
 
-`web/app/js/data.js` e sursa unică. După modificări: `node tools/gen-swift-data.mjs` regenerează `ios/FestOS/Model/FestData.swift`.
+[HACKSTAGE rules · Articles 5.2 and 9](https://hackstage.ai/rules)
 
-## FestOS Hub (v4)
-
-FestOS e hub-ul, iar festivalurile partenere au fiecare aplicația lor pe platformă (VYRA e primul partener, restul sunt fictive și „în curând”).
-- Cont FestOS (nume, email, poză opțională), apoi **Adaugă bilet**: scanezi QR-ul (camera, `BarcodeDetector` unde există; pe iPhone scrii codul) sau scrii codul (orice cod `VYRA-27-…` valid ca format, ex. `VYRA-27-GA-4H2P`).
-- **Rețeaua FestOS**: cont cu email, parolă (scrypt pe server) și **@handle unic** verificat live. Profil „Contul meu” cu festivalurile la care ai fost (logo-uri), statistici, editare. Cauți prieteni după @handle, trimiți sau accepți cereri, vezi la ce festival merg și, la festival, unde sunt pe hartă (doar cu buddy mode pornit de ambele părți). În aplicația VYRA, Social → „Prieteni la VYRA”. API: `/api/auth/signup|login`, `/api/handles/:h`, `/api/people?q=`, `/api/friends`.
-- **Cont de test**: `test@festos.app` / `Vyra2027`, deja înscris la VYRA cu bilet VIP, brățară legată și 240 lei sold. Pe desktop, `/app/` se deschide într-o ramă de iPhone (`?noframe` o dezactivează).
-- Contul la festival: îl legi pe cel existent (email + cod) sau îți faci unul nou cu poza ta (pentru intrare și plata cu brățara).
-- Portofel per festival: sold, top-up (Apple Pay / card, simulate), istoric, bilet cu QR. Comenzile din meniu se plătesc din sold.
-- Acasă are un hero „video” live (canvas: poza artistului de pe scenă, lumini, fum, public), care se rotește între scenele live. Line-up-ul are carduri mari cu poze.
-- Totul e în `web/app/js/hub.js`. `?hub` deschide hub-ul direct, `?embed` îl sare (pentru capturi).
-
-## Design (v3)
-
-Stil monocrom, alb pe negru, inspirat de Apple/OpenAI: font Montserrat (variabil, inclus local, merge offline); iconuri liniare Lucide; un singur accent roșu pentru „live” și SOS.
-Site-ul de prezentare are un iPhone 3D (GLB) fixat pe scroll: ecranul arată capturi reale din PWA (`web/assets/screens/`), schimbate pe capitole. Scroll fin cu Lenis.
-Capturile se refac din aplicație în modul `?embed` (1170×2532).
-
-## Credite
-
-- [Lucide](https://lucide.dev) iconuri, licență ISC.
-- [Lenis](https://github.com/darkroomengineering/lenis) smooth scroll, MIT.
-- [Montserrat](https://github.com/JulietaUla/Montserrat) font, SIL Open Font License (`web/assets/fonts/Montserrat-OFL.txt`).
-- [Inter](https://rsms.me/inter/) font (rezervă), SIL Open Font License.
-- [three.js](https://threejs.org) MIT (bundle-uri în `web/vendor/`, construite cu `tools/`).
-- Modelul 3D de iPhone (`web/assets/models/iphone18.glb`) a fost furnizat de echipă; verificați licența modelului înainte de folosire publică.
-
-## Next steps
-
-- Model 3D Blender (glTF/Draco, lumini coapte în textură) încărcat opțional peste scena procedurală.
-- Push cu aplicația închisă (Web Push + APNs), bază de date Postgres pentru volume mari, brățări NFC/RFID pentru CrowdPulse.
-- Export video pentru after-movie pe iOS (AVAssetWriter).
+- **Data** · VYRA uses a [fictional venue, schedule and artists](web/app/js/data.js), [sample menus](web/app/js/menu.js) and seeded profiles. [Setlists](web/app/js/setlists.js) are generated from artist names. The demo generates crowd levels and baseline queues locally and accepts live reports from participants.
+- **AI-assisted development** · Anthropic Claude assisted with code generation, implementation and debugging across the web app, iOS project and Node.js backend. OpenAI ChatGPT helped develop the pitch and prepare this README.
+- **AI-generated visuals** · The team used ChatGPT image generation for fictional [artist portraits](web/assets/artists/), [Fit Check examples](web/assets/fits/) and [festival branding](web/assets/partners/). The screen previews include AI-generated imagery.
+- **Libraries and tools** · [Three.js](https://threejs.org/) renders 3D scenes. [Lenis](https://github.com/darkroomengineering/lenis) handles scrolling on the presentation site. [jsQR](https://github.com/cozmo/jsQR) reads QR codes and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) creates them. [esbuild](https://esbuild.github.io/) bundles the [3D modules](tools/build-three.sh).
+- **Design assets** · [Lucide](https://lucide.dev/) icons with [Montserrat](https://github.com/JulietaUla/Montserrat) and [Inter](https://rsms.me/inter/) fonts. The presentation site uses a [third-party phone model](web/assets/models/iphone18.glb) obtained as a free public download. The original license has yet to be verified.
