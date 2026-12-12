@@ -28,7 +28,7 @@ Linkuri după deploy:
 
 ### Testat cu prietenii
 
-1. Tu: deschizi `/app/`, Squad → **Creează grup** (îți alegi un nume) → **Invită prieteni** (link sau cod de 6 caractere).
+1. Tu: deschizi `/app/`, Social → **Creează grup** (îți alegi un nume) → **Invită prieteni** (link sau cod de 6 caractere).
 2. Ei: deschid linkul pe telefon (browser sau aplicația iOS), își aleg un nume, intră în grup.
 3. Toți: pornesc **Buddy mode**. Vă vedeți pe hartă live; cu GPS pornit, deplasarea reală se proiectează pe harta demo.
 4. Merg live între voi: ping-uri („Unde ești?”), punct de întâlnire, SOS (ajunge la grup + `/staff/`), cartonașe trimise, Fit Check cu voturi, clasamentele Ligii și ale quiz-ului, cozile raportate.
@@ -54,7 +54,7 @@ Ce face PWA-ul:
 - **Meniuri** pentru baruri și locurile cu mâncare (generate după tipul locației): prețuri, etichete (vegan, picant, fără gluten), alergeni UE, kcal și valori nutriționale, filtre, plus „Alergiile mele” care marchează automat produsele periculoase.
 - **Hartă 3D** three.js generată procedural (~150 KB gzip, încărcată doar la cerere): scene cu ecrane, lumini colorate, fascicule animate, public instanțiat, zi/noapte.
 - Toate funcțiile din brief, cu permisiuni reale (localizare, notificări, cameră) și ecran de consimțământ.
-- Ceas demo (Squad → Permisiuni și date) ca să vezi alte seturi; ×30 viteză.
+- Ceas demo (Social → Permisiuni și date) ca să vezi alte seturi; ×30 viteză.
 
 Limitări oneste ale PWA-ului: Safari pe iPhone **nu are Web Bluetooth**, deci fără semnal prietenii sunt simulați în browser (cu semnal merg real prin server; offline merg real în aplicația iOS). Notificările apar cât aplicația e deschisă sau în fundal recent; push cu aplicația închisă ar cere Web Push/APNs (nu e în demo). Pe iPhone, notificările web merg doar după „Adaugă pe ecranul principal” (iOS 16.4+).
 

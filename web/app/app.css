@@ -221,14 +221,14 @@ p { margin: 0; line-height: 1.45; }
 .map2d.nav .live-chip { opacity: .7; }
 
 /* zona comorii: medalion auriu în stil maur */
-.map2d .tz { pointer-events: none; }
+.map2d .tz { pointer-events: none; opacity: .5; } /* transparent: aleile și clădirile se văd prin medalion */
 .map2d .tz-ring { fill: none; stroke: #e9c46a; stroke-width: 1.8; }
 .map2d .tz-ring.thin { stroke-width: .8; opacity: .7; }
 .map2d .tz-ring.faint { opacity: .35; }
-.map2d .tz-arches { fill: rgba(233, 196, 106, .06); stroke: #e9c46a; stroke-width: 1.1; stroke-linejoin: round; }
+.map2d .tz-arches { fill: none; stroke: #e9c46a; stroke-width: 1.1; stroke-linejoin: round; }
 .map2d .tz-dot, .map2d .tz-pearls circle { fill: #f3e2b3; }
 .map2d .tz-star { fill: #f6e7bd; stroke: #b98a2e; stroke-width: .5; }
-.map2d .tz-geo { fill: none; stroke: #e9c46a; stroke-width: .7; opacity: .35; }
+.map2d .tz-geo { fill: none; stroke: #e9c46a; stroke-width: .7; opacity: .25; }
 .map2d .tz-spin { animation: spin 120s linear infinite; }
 .map2d .tz-gem { fill: #ffd36b; stroke: #fff6d6; stroke-width: .8; }
 .map2d .tz-gemfacet { stroke: #b8862a; stroke-width: .5; opacity: .7; }
@@ -622,3 +622,23 @@ input[type=range] { accent-color: #fff; }
 .sr small { display: block; font-size: 12.5px; color: var(--mute); margin-top: 2px; }
 .sr-t { font: 700 17px var(--display); font-variant-numeric: tabular-nums; }
 .sr-ic.img svg[role=img] { filter: grayscale(1) contrast(1.1) brightness(.95); }
+
+/* ---------- setlist-uri ---------- */
+.setlists .chips { margin: 0 -18px 10px; padding: 0 18px; }
+.setlist ol { list-style: none; margin: 8px 0 0; padding: 0; }
+.setlist li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: .5px solid var(--line); font: 600 14.5px var(--display); }
+.setlist li:last-child { border-bottom: 0; }
+.sl-n { width: 22px; text-align: right; color: var(--mute); font-weight: 500; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sl-new, .sl-always { font: 700 10px var(--body); text-transform: uppercase; letter-spacing: .05em; padding: 3px 7px; border-radius: 6px; }
+.sl-new { color: #64d2ff; background: rgba(100, 210, 255, .12); }
+.sl-always { color: var(--mute); background: rgba(255, 255, 255, .06); }
+.sl-encore { margin: 14px 0 0; font: 700 11px var(--display); text-transform: uppercase; letter-spacing: .12em; color: #ffb340; }
+.likely { margin-top: 14px; }
+
+/* ---------- plăcile de joc: ilustrație + culoare unică ---------- */
+.tile.game { isolation: isolate; background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--c) 26%, transparent), transparent 62%), linear-gradient(180deg, color-mix(in srgb, var(--c) 9%, #141416), #0e0e10); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 35%, transparent); }
+.tile.game .game-art { position: absolute; z-index: -1; right: -6px; top: 6px; width: 76%; height: 68%; color: var(--c); opacity: .45; pointer-events: none; }
+.tile.game.wide .game-art { width: 58%; height: 90%; top: 6px; right: 0; }
+.tile.game .game-art svg { width: 100%; height: 100%; display: block; }
+.tile.game .glyph { background: color-mix(in srgb, var(--c) 20%, transparent); color: var(--c); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 45%, transparent); }
+.tile.game h3 { text-shadow: 0 2px 12px #000; }

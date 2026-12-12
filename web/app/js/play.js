@@ -10,7 +10,7 @@ const { net } = N;
 // clasament live de pe serverul FestOS (dacă e disponibil)
 async function liveBoard(host, kind, prizes = []) {
   if (!host) return;
-  if (!net.ok || !net.user) { host.innerHTML = `<p class="note">${net.ok ? 'Intră într-un grup din Squad (îți alegi un nume) ca să apari în clasamentul live.' : 'Clasamentul live apare când aplicația e deschisă de pe serverul FestOS.'}</p>`; return; }
+  if (!net.ok || !net.user) { host.innerHTML = `<p class="note">${net.ok ? 'Intră într-un grup din Social (îți alegi un nume) ca să apari în clasamentul live.' : 'Clasamentul live apare când aplicația e deschisă de pe serverul FestOS.'}</p>`; return; }
   try {
     const lb = await N.leaderboard(); const rows = lb[kind];
     host.innerHTML = rows.length ? `<p class="mute" style="font-size:12px"><span class="live-dot"></span>Live · ${lb.players} ${lb.players === 1 ? 'jucător' : 'jucători'}${lb.me[kind] ? ` · tu ești pe locul ${lb.me[kind]}` : ''}</p>
@@ -131,7 +131,7 @@ function fitCheck() {
     const demo = [...FITS.map(f => ({ ...f, votes: f.votes + (state.fitVotes[f.id] ? 1 : 0) })), ...mine.map(m => ({ ...m, votes: m.votes + (state.fitVotes[m.id] ? 1 : 0), mine: true }))];
     const all = [...live.sort((a, b) => b.votes - a.votes), ...demo.sort((a, b) => b.votes - a.votes)]; // fit-urile reale primele
     body.innerHTML = `<p class="mute">Postează-ți ținuta, votează-le pe ale altora. Top 3 la 23:59 câștigă premii.</p>
-      ${net.ok && !net.user ? '<p class="note section">Ca să postezi și să votezi live, intră mai întâi într-un grup din Squad (îți alegi un nume).</p>' : ''}
+      ${net.ok && !net.user ? '<p class="note section">Ca să postezi și să votezi live, intră mai întâi într-un grup din Social (îți alegi un nume).</p>' : ''}
       ${online() ? `<p class="mute section" style="font-size:12px"><span class="live-dot"></span>Live · ${live.length} ${live.length === 1 ? 'fit postat' : 'fit-uri postate'} de participanți, plus exemple demo</p>` : ''}
       <label class="btn block section" style="margin-bottom:16px">${icon('camera', 18)}Postează fit-ul meu<input type="file" accept="image/*" capture="user" hidden data-up></label>
       <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
@@ -247,7 +247,7 @@ function cards() {
       const t = now();
       const live = STAGES.map(s => playing(s.id, t)).filter(Boolean);
       const pick = live.find(s => !have[s.artist]) || live[0];
-      if (!pick) { toast('Nimeni nu cântă acum', 'Mută ceasul demo din Squad → Permisiuni și date.'); return; }
+      if (!pick) { toast('Nimeni nu cântă acum', 'Mută ceasul demo din Social → Permisiuni și date.'); return; }
       const rarity = t >= 26 * 60 ? 'legend' : setProgress(pick, t) > .5 ? 'rare' : 'common';
       if (!award(pick.artist, rarity)) award(pick.artist, rarity === 'common' ? 'rare' : 'legend');
       draw(pick.artist);

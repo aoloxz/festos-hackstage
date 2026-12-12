@@ -138,3 +138,31 @@ export const ICONS = {
 export function icon(name, size = 22, extra = '') {
   return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${ICONS[name] || ''}</svg>`;
 }
+
+// Ilustrații minimaliste pentru jocuri (linii, în culoarea jocului): fundalul fiecărei plăci din „Joacă”.
+const svgArt = (body, vb = '0 0 200 140') => `<svg viewBox="${vb}" preserveAspectRatio="xMaxYMid meet" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+export const GAMES = {
+  league: { color: '#30D158', icon: 'star', art: svgArt(`
+    <rect x="70" y="14" width="160" height="112" rx="6"/><path d="M150 14v112"/><circle cx="150" cy="70" r="20"/><circle cx="150" cy="70" r="2" fill="currentColor"/>
+    <path d="M70 42h26v56H70M230 42h-26v56h26"/><path d="M70 58h10v24H70M230 58h-10v24h10"/>
+    <circle cx="118" cy="48" r="5" fill="currentColor"/><circle cx="126" cy="92" r="5" fill="currentColor"/><circle cx="178" cy="60" r="5"/><circle cx="186" cy="96" r="5"/>`, '0 0 240 140') },
+  quiz: { color: '#FFB340', icon: 'bell', art: svgArt(`
+    <path d="M86 20h88a14 14 0 0 1 14 14v52a14 14 0 0 1-14 14h-46l-24 20v-20h-18a14 14 0 0 1-14-14V34a14 14 0 0 1 14-14z"/>
+    <path d="M118 46a12 12 0 1 1 18 10c-4 3-6 5-6 10"/><circle cx="130" cy="78" r="2.5" fill="currentColor"/>`) },
+  fit: { color: '#FF6482', icon: 'camera', art: svgArt(`
+    <path d="M130 22a9 9 0 1 1 9 9v8"/><path d="M139 39l-52 30h104z"/>
+    <path d="M100 69l-14 12 10 12 8-6v42h62V87l8 6 10-12-14-12"/><path d="M126 69c2 8 8 12 13 12s11-4 13-12"/>`) },
+  hunt: { color: '#E9C46A', icon: 'gift', art: svgArt(`
+    <path d="M72 30l36-12 40 12 40-12v94l-40 12-40-12-36 12z"/><path d="M108 18v94M148 30v94" opacity=".5"/>
+    <path d="M84 96c10-6 14-20 26-22s16 10 28 6 12-22 26-24" stroke-dasharray="4 6"/>
+    <path d="M164 48l10 10M174 48l-10 10" stroke-width="3"/><path d="M84 96l-4 4" />`) },
+  cards: { color: '#64D2FF', icon: 'layers', art: svgArt(`
+    <rect x="104" y="30" width="56" height="80" rx="8" transform="rotate(-16 132 70)"/>
+    <rect x="118" y="26" width="56" height="80" rx="8"/>
+    <rect x="132" y="30" width="56" height="80" rx="8" transform="rotate(16 160 70)"/>
+    <path d="M146 56l4 9 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z"/>`) },
+  movie: { color: '#BF5AF2', icon: 'film', art: svgArt(`
+    <rect x="92" y="24" width="140" height="92" rx="8"/><path d="M92 40h140M92 100h140"/>
+    <path d="M106 24v16M124 24v16M142 24v16M160 24v16M178 24v16M196 24v16M214 24v16M106 100v16M124 100v16M142 100v16M160 100v16M178 100v16M196 100v16M214 100v16"/>
+    <path d="M152 56v28l22-14z" fill="currentColor" fill-opacity=".25"/>`, '0 0 240 140') },
+};

@@ -102,6 +102,18 @@ export function stopNav() {
   map.update();
 }
 
+// utilizatorul a schimbat 2D <-> 3D în timpul navigării: mutăm traseul și camera pe harta nouă
+export function switchMap(prev) {
+  if (!nav || nav.arrived) return;
+  prev.clearRoute(); prev.setNav(false); prev.select?.(null);
+  const map = ctx.map();
+  map.setNav(true); map.select(nav.poiId || null);
+  const r = route([state.me.x, state.me.y], nav.to);
+  map.setHeading(routeHeading(r));
+  map.showRoute(r, { fit: !nav.follow });
+  if (nav.follow) follow(map, r, 700);
+}
+
 export function onGesture() {
   if (!nav || !nav.follow) return;
   nav.follow = false; nav.panned = true;
