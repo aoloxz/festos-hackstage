@@ -8,6 +8,7 @@ import { ICONS, artistPhoto, logoUrl } from './art.js';
 import { COAST, FENCE, LAWNS, POND, PLAZAS, TREES } from './map2d.js';
 
 const S = 0.1;   // 1 unitate de hartă = 0.1 unități 3D
+const FEST_W = 96; // lățimea festivalului (gard), în unități 3D
 const H = 0.2;   // înălțimile din harta 2D, puțin exagerate ca să se citească în perspectivă
 const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
 
@@ -25,7 +26,8 @@ function coastPoints(n = 90) {
 // Solul: aceleași forme și culori ca harta 2D, desenate pe un canvas (x -200..1200, y -200..1550)
 // două palete: noapte (închisă) și zi (pământ crem, alei albe, iarbă verde), ca pe harta 2D
 const GROUND = {
-  night: { out: '#18181a', in: '#212124', sand: '#35302a', lawn: ['#1d2a22', '#213027'], pond: '#0f1f2e', pondEdge: '#1d3a52', paths: [[26, 34, '#2b2b2f', '#2b2b2f'], [20, 28, '#3b3b3f', '#424247']], plaza: ['#2b2b2f', '#3a3a3e'], fence: '#6b6b7080', zone: ['14', '55'] },
+  // noapte: aleile clar mai deschise decât terenul, ca să se citească și de la distanța maximă
+  night: { out: '#151519', in: '#25232d', sand: '#3d362b', lawn: ['#1f3326', '#243a2b'], pond: '#12283b', pondEdge: '#2b5576', paths: [[26, 34, '#35333f', '#35333f'], [20, 28, '#4e4b5a', '#5a5768']], plaza: ['#35333f', '#4e4b5a'], fence: '#6b6b7080', zone: ['14', '55'] },
   // lumina de zi din 3D e puternică, așa că pe textură culorile sunt mai închise: pe ecran ies crem
   day: { out: '#a8905f', in: '#bea676', sand: '#c49a4c', lawn: ['#6f9a55', '#76a35c'], pond: '#5c9fc4', pondEdge: '#e8eef2', paths: [[26, 34, '#a38c5f', '#9f885b'], [20, 28, '#e2d4b4', '#e9dcbd']], plaza: ['#a38c5f', '#e2d4b4'], fence: '#7a674480', zone: ['22', '88'] },
 };
@@ -131,13 +133,13 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   const controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.target.set(48, 0, 72);
   controls.enableDamping = true; controls.dampingFactor = 0.08;
-  controls.maxPolarAngle = 1.32; controls.minDistance = 12; controls.maxDistance = 230;
+  controls.maxPolarAngle = 1.32; controls.minDistance = 12; controls.maxDistance = 165; // recalculat în resize(): cât să încapă tot festivalul, nu mai mult
   controls.screenSpacePanning = false;
   controls.addEventListener('start', () => { follow = null; onGesture?.(); });
 
   // lumini neutre (ca harta 2D: gri închis, culorile vin din locuri și scene)
-  const hemi = new THREE.HemisphereLight(0xdfe3ff, 0x1c1c22, 1.6); scene.add(hemi);
-  const moon = new THREE.DirectionalLight(0xc9d2ff, 1.3); moon.position.set(-60, 120, -40); scene.add(moon);
+  const hemi = new THREE.HemisphereLight(0xdfe3ff, 0x2a2a34, 2.1); scene.add(hemi);
+  const moon = new THREE.DirectionalLight(0xc9d2ff, 1.6); moon.position.set(-60, 120, -40); scene.add(moon);
 
   // sol
   const groundTex = { night: groundTexture(false), day: null };
@@ -348,7 +350,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     scene.add(g);
     const lab = document.createElement('button');
     lab.className = 'label3d'; lab.style.setProperty('--c', s.color);
-    lab.innerHTML = `<img class="l3-logo" src="${logoUrl(s.logo)}" alt=""><span class="l3-name">${s.name}</span><span class="l3-live"></span>`;
+    lab.innerHTML = `<img class="l3-logo" src="${logoUrl(s.logo)}" alt=""><span class="l3-name">${s.name}</span><span class="l3-live"></span><span class="l3-ava" hidden></span>`;
     lab.addEventListener('click', () => onStage?.(s.id));
     labels.appendChild(lab);
     stageObjs.push({ s, g, beams, light, crowdMesh, people, screenMat: screen.material, lab, lastArtist: null });
@@ -479,7 +481,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     scene.background = new THREE.Color(day ? 0x9cc4ff : night.bg);
     scene.fog.color = new THREE.Color(day ? 0x9cc4ff : night.fog);
     seaMat.uniforms.fogColor.value = scene.fog.color; seaMat.uniforms.day.value = day ? 1 : 0;
-    hemi.intensity = day ? 2.6 : 1.6; moon.intensity = day ? 2.4 : 1.3; moon.color = new THREE.Color(day ? 0xfff2d6 : 0xc9d2ff);
+    hemi.intensity = day ? 2.6 : 2.1; moon.intensity = day ? 2.4 : 1.6; moon.color = new THREE.Color(day ? 0xfff2d6 : 0xc9d2ff);
     stars.visible = !day;
     // solul: pământ crem ziua, închis noaptea (texturile se fac o singură dată)
     const g = ground.material, want = day ? (groundTex.day ||= groundTexture(true)) : groundTex.night;
@@ -510,6 +512,10 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     }
     controls.update();
     seaMat.uniforms.t.value = t;
+    // ceața estompează doar orizontul, niciodată suprafața festivalului, oricât de departe e camera
+    const camDist = camera.position.distanceTo(controls.target);
+    const fNear = Math.max(180, camDist + 45), fFar = Math.max(360, camDist + 220);
+    if (scene.fog.near !== fNear || scene.fog.far !== fFar) { scene.fog.near = fNear; scene.fog.far = fFar; seaMat.uniforms.fogNear.value = fNear; seaMat.uniforms.fogFar.value = fFar; }
     const r = renderer.domElement.getBoundingClientRect();
     for (const o of stageObjs) {
       const c = crowd(o.s.id);
@@ -572,6 +578,11 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
       if (key !== o.lastArtist) {
         o.lastArtist = key;
         o.lab.querySelector('.l3-live').textContent = a ? `● ${a.name}` : 'pauză';
+        // cerculețul cu poza artistului live, în colțul din dreapta sus al etichetei
+        const av = o.lab.querySelector('.l3-ava'), ph = a && artistPhoto(a.id);
+        av.hidden = !a; av.replaceChildren();
+        if (ph) { const im = document.createElement('img'); im.src = ph; im.alt = ''; av.appendChild(im); }
+        else if (a) { const b = document.createElement('b'); b.textContent = a.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(); av.appendChild(b); }
         o.screenMat.map?.dispose();
         const photo = a && artistPhoto(a.id, true);
         o.screenMat.map = photo ? imgTexture(photo, 512, 366) : imgTexture(logoUrl(o.s.logo), 512, 366, 'contain', '#08050f');
@@ -587,6 +598,9 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     renderer.setSize(r.width, r.height, false);
     renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
     camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+    // zoom-out maxim = festivalul întreg în lățimea ecranului (+5%); pe ecran lat ~160, pe telefon îngust mai mult
+    const tanH = Math.tan(camera.fov * Math.PI / 360);
+    controls.maxDistance = Math.max(160, Math.min(260, FEST_W / (2 * tanH * camera.aspect) * 1.05));
   }
   new ResizeObserver(resize).observe(host);
   resize(); update();
