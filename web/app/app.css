@@ -1647,3 +1647,17 @@ body.inframe { --safe-t: 50px; --safe-b: 22px; }
 .hyd-auto { display: block; }
 .hyd-auto .ic { vertical-align: -2px; margin-right: 4px; }
 #map:has(.map-groups:not([hidden])) .fabs.ctrl { top: calc(var(--safe-t) + 146px); }
+
+/* ===== iPhone: încape în Safari (cu bare), pe ecranul principal și în aplicația iOS ===== */
+.hub-welcome .grow { min-height: 8px; }
+.hw-title { font-size: clamp(34px, min(11.5vw, 7.4svh), 58px); margin: 10px 0 12px; }
+.hw-sub { margin-bottom: clamp(14px, 3svh, 26px); }
+@media (max-height: 620px) { .hw-sub { font-size: 14.5px; } .hub-logo.xl { height: 28px; } }
+@media (max-width: 360px) { .hub-scroll .btn-row { flex-wrap: wrap; } .hub-scroll .btn-row .btn { flex: 1 1 140px; } }
+.verify-ic { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: rgba(214, 255, 84, .14); color: var(--lime, #D6FF54); margin-bottom: 6px; }
+.field.code6 input { font: 800 28px/1 ui-monospace, Menlo, monospace; letter-spacing: .45em; text-align: center; padding-left: .45em; }
+.pf-demo { margin-top: 18px; padding: 16px; }
+.pf-demo .row { gap: 12px; align-items: flex-start; }
+.pf-demo h3 { font-size: 16px; }
+.pf-demo p { font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
+.pf-demo .pi { color: var(--lime, #D6FF54); margin-top: 2px; }

@@ -5,7 +5,7 @@ import {
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
-import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, festAccount, sessionExpired } from './hub.js';
+import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, festAccount, sessionExpired, needsVerify } from './hub.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
 import { openMenu, hasMenu, openOrder, activeOrders, orderStatus, tickOrders, initOrders } from './menu.js';
@@ -924,6 +924,7 @@ if (joinCode) history.replaceState(null, '', location.pathname + location.hash);
 on('session-expired', sessionExpired);
 N.connect().then(ok => {
   if (ok && state.account && !N.net.user) sessionExpired();
+  else if (ok) needsVerify();
   if (joinCode) {
     if (!ok) { toast('Invitația are nevoie de serverul FestOS', 'Deschide linkul cu semnal, de pe site-ul FestOS.'); return; }
     const go2 = () => joinFlow(joinCode);

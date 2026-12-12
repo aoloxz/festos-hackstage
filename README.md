@@ -17,10 +17,17 @@ Demo-ul folosește un festival fictiv, **VYRA Music & Arts Festival 2027** (powe
 2. În serviciu → **Settings → Networking → Generate Domain**. Primești ceva de genul `https://festos-production.up.railway.app`.
 3. (Recomandat) **Variables**: `FESTOS_STAFF_KEY` = o parolă lungă, pentru dispeceratul de la `/staff/`.
 4. **Fit Check, perimetrul festivalului**: variabila `FESTOS_GEOFENCE` = `lat,lon,rază_în_metri` (ex. `44.2465,28.6232,1200`, perimetrul demo VYRA, folosit implicit). Doar pozele făcute cu camera din aplicație, cu GPS-ul în acest cerc, sunt eligibile. Pentru teste de acasă pune `FESTOS_GEOFENCE=off`.
-5. (Opțional, ca datele să rămână după redeploy) **Add Volume** montat la `/data` și variabila `DATA_DIR=/data`. Fără volum, grupurile și fit-urile se resetează la fiecare deploy.
+5. **Add Volume** montat la `/data` (serverul îl găsește singur prin `RAILWAY_VOLUME_MOUNT_PATH`). Fără volum, conturile, grupurile și fit-urile se resetează la fiecare deploy.
+
+6. **Email de verificare și parolă uitată**: `RESEND_API_KEY` = cheia din [resend.com](https://resend.com) (API Keys). Opțional `MAIL_FROM` = `FestOS <noreply@domeniul-tau.ro>` după ce verifici domeniul în Resend; fără domeniu, expeditorul `onboarding@resend.dev` trimite doar pe emailul contului Resend. Fără cheie, conturile se creează fără verificare.
+
+Pentru demo:
+- **Contul de test** `test@festos.app` / `Vyra2027` are bilet VIP la VYRA, 240 lei și prietenii demo (Ioana, Vlad, Ana, Radu) care se mișcă pe hartă.
+- **Mod prezentare** (Profil → Mod prezentare): ora festivalului sare la 22:40 cu seturi live, iar prietenii demo apar pe hartă. Oprit, aplicația merge pe ora reală și doar cu prietenii tăi. Conturile noi pornesc cu el oprit.
+- **Bilet de test**: [`web/assets/demo/bilet-vyra-test.png`](web/assets/demo/bilet-vyra-test.png), QR cu codul `VYRA-27-FP-7Q4K` (se scanează și pe iPhone, cu jsQR).
 
 Linkuri după deploy:
-- `/` site-ul de prezentare
+- `/` deschide aplicația (login FestOS); `/site` site-ul de prezentare
 - `/app/` aplicația (pe iPhone: Safari → Share → **Adaugă pe ecranul principal**)
 - `/j/COD` link de invitație în grup (îl generează butonul „Invită prieteni”)
 - `/staff/` dispeceratul: alertele SOS live pe hartă (cere `FESTOS_STAFF_KEY`)

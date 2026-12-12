@@ -235,4 +235,9 @@ setInterval(applySquad, 30000); // reîmprospătează „văzut acum X min”
 
 // ---------- cont FestOS (email + parolă, pe server) ----------
 export async function serverSignup(body) { const { user } = await api('/api/auth/signup', { method: 'POST', body }); useServerUser(user); return user; }
+export async function verifyEmail(code) { const { user } = await api('/api/auth/verify', { method: 'POST', body: { code } }); net.user = { ...net.user, ...user }; persist(); emit('net'); return net.user; }
+export const setDemo = on => api('/api/me/demo', { method: 'POST', body: { on } });
+export const resendVerify = () => api('/api/auth/verify/resend', { method: 'POST' });
+export const forgotPassword = email => api('/api/auth/forgot', { method: 'POST', body: { email } });
+export async function resetPassword(email, code, password) { const { user } = await api('/api/auth/reset', { method: 'POST', body: { email, code, password } }); useServerUser(user); return user; }
 export async function serverLogin(email, password) { const { user } = await api('/api/auth/login', { method: 'POST', body: { email, password } }); useServerUser(user); return user; }
