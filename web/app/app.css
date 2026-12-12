@@ -1702,3 +1702,23 @@ body:not(.in-hub) .mz-col, body:not(.in-hub) .hub-aura i { animation-play-state:
 .q-watch-note[hidden] { display: none; }
 .q-watch-note .ic { flex: none; }
 .map2d .qbadge.watch rect { stroke: #ffc83d; stroke-width: 1.5; }
+
+/* Fit Check: share pe story / link de vot (pop-up după postare) și fit-ul deschis din link */
+.fit .del.share { right: auto; left: 8px; top: auto; bottom: 46px; padding: 6px; display: grid; place-items: center; }
+.fs-sheet h2 { margin-bottom: 4px; }
+.fs-preview { margin: 16px auto 14px; width: min(46vw, 210px); aspect-ratio: 9 / 16; border-radius: 22px; overflow: hidden; background: linear-gradient(#1d0736, #05020a); border: 1px solid rgba(255, 255, 255, .14); display: grid; place-items: center; box-shadow: 0 24px 60px -24px rgba(123, 44, 245, .6); transform: rotate(-2deg); }
+.fs-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fs-wait { font-size: 12px; color: var(--mute); padding: 12px; text-align: center; }
+.fs-actions { display: grid; gap: 10px; }
+.fs-actions .btn[disabled] { opacity: .55; }
+.fs-url { margin-top: 12px; text-align: center; font-size: 13px; font-weight: 650; color: var(--mute); cursor: pointer; word-break: break-all; }
+.fit-focus { margin-bottom: 18px; }
+.ff-img { position: relative; border-radius: 26px 64px 26px 26px; overflow: hidden; aspect-ratio: .85; border: 1px solid rgba(255, 255, 255, .16); background: var(--night); }
+.ff-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ff-tag { position: absolute; left: 14px; top: 14px; background: var(--lime, #d6ff54); color: #0b0612; font: 800 12px var(--display); padding: 6px 12px; border-radius: 99px; transform: rotate(-4deg); }
+.ff-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.ff-row b { display: block; font: 800 18px var(--display); }
+.ff-row small { color: var(--mute); font-size: 13px; }
+.ff-row .btn { flex: none; padding-inline: 18px; }
+.ff-vote[aria-pressed="true"] { background: rgba(214, 255, 84, .16); color: var(--lime, #d6ff54); box-shadow: inset 0 0 0 1.5px var(--lime, #d6ff54); }
+body.fit-over .page { z-index: 110; }

@@ -185,6 +185,7 @@ export const sendCard = (to, card) => api('/api/cards/send', { method: 'POST', b
 
 // ---------- social ----------
 export const fits = category => api('/api/fits' + (category ? `?category=${encodeURIComponent(category)}` : ''));
+export const fit = id => api(`/api/fits/${encodeURIComponent(id)}`);
 export const fitRules = () => api('/api/fits/rules');
 // fit = { image, category, lat, lon, accuracy, takenAt, source: 'camera' }
 export const postFit = fit => api('/api/fits', { method: 'POST', body: fit, timeout: 30000 });
