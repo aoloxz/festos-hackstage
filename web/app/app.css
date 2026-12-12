@@ -479,9 +479,6 @@ input[type=range] { accent-color: #fff; }
 .offline-tag { font-weight: 600; }
 .enter-pop { animation: pop .6s var(--out) both; }
 .screen { transition: opacity .32s var(--out), transform .5s var(--out); transform: translateY(8px) scale(.996); }
-/* portretele: aproape alb-negru, cu o urmă din culoarea scenei */
-.np .art svg, .avatar svg, .stage-hero .art svg, .mini .avatar > svg, .tcard .face svg { filter: grayscale(1) contrast(1.1) brightness(.95); }
-.tcard.legend .face svg, .tcard.rare .face svg { filter: grayscale(.4) contrast(1.05); }
 .fit > svg { filter: grayscale(1) contrast(1.05); }
 
 /* ---------- meniu ---------- */
@@ -621,7 +618,6 @@ input[type=range] { accent-color: #fff; }
 .sr b em { font: 700 10px var(--body); font-style: normal; text-transform: uppercase; letter-spacing: .05em; color: var(--ok); background: rgba(48, 209, 88, .14); padding: 3px 6px; border-radius: 6px; }
 .sr small { display: block; font-size: 12.5px; color: var(--mute); margin-top: 2px; }
 .sr-t { font: 700 17px var(--display); font-variant-numeric: tabular-nums; }
-.sr-ic.img svg[role=img] { filter: grayscale(1) contrast(1.1) brightness(.95); }
 
 /* ---------- setlist-uri ---------- */
 .setlists .chips { margin: 0 -18px 10px; padding: 0 18px; }
@@ -642,3 +638,67 @@ input[type=range] { accent-color: #fff; }
 .tile.game .game-art svg { width: 100%; height: 100%; display: block; }
 .tile.game .glyph { background: color-mix(in srgb, var(--c) 20%, transparent); color: var(--c); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--c) 45%, transparent); }
 .tile.game h3 { text-shadow: 0 2px 12px #000; }
+
+/* =================== VYRA · powered by FestOS =================== */
+/* identitatea festivalului: lime (#D6FF54) pe mov foarte închis; pozele artiștilor sunt color */
+:root {
+  --ink: #08050f; --night: #130c1f; --night-2: #1c132b;
+  --line: rgba(196, 168, 255, .1);
+  --lime: #d6ff54; --purple: #7b2cf5; --grape: #37065b;
+  --grad: #d6ff54; --violet: #d6ff54; --magenta: #d6ff54;
+}
+html, body { background: var(--ink); }
+.btn { background: var(--lime); color: #0b0612; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 10px 28px -12px rgba(214, 255, 84, .45); }
+.btn.ghost { background: rgba(196, 168, 255, .1); color: var(--text); box-shadow: inset 0 0 0 1px rgba(196, 168, 255, .16); }
+.btn.menu-btn { background: var(--lime); color: #0b0612; }
+.card, .np, .perm, .stat, .note { background-color: var(--night); }
+.stat { background: rgba(196, 168, 255, .07); }
+.alert { background: linear-gradient(160deg, #22143a, #130c1f); box-shadow: inset 0 0 0 .5px rgba(214, 255, 84, .25); }
+.progress i, .timer i, .bar .fill, .kbar i { background: var(--lime); }
+.chip { background: rgba(30, 19, 48, .82); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .16); }
+.chip[aria-pressed="true"] { background: var(--lime); color: #0b0612; }
+.seg { background: rgba(30, 19, 48, .82); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .16); }
+.seg button[aria-pressed="true"] { background: var(--lime); color: #0b0612; }
+.switch[aria-checked="true"] { background: var(--lime); }
+.switch[aria-checked="true"]::after { background: #0b0612; }
+.tabbar { background: rgba(22, 13, 36, .78); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .16), 0 24px 60px -24px #000; }
+.tab[aria-current="page"] { color: var(--lime); }
+.tab-ind { background: rgba(123, 44, 245, .32); box-shadow: inset 0 0 0 .5px rgba(214, 255, 84, .3); }
+.fab, .mini, .search-pill { background: rgba(26, 16, 42, .86); box-shadow: inset 0 0 0 .5px rgba(196, 168, 255, .16), 0 12px 30px -16px #000; }
+.sheet { background: #140c21; }
+.page { background: var(--ink); }
+.page-head { background: linear-gradient(var(--ink) 70%, transparent); }
+.menu-cats { background: linear-gradient(var(--ink) 75%, transparent); }
+.tile { background: linear-gradient(180deg, #1a112a, #0f0a18); }
+.clock { background: rgba(196, 168, 255, .08); }
+.toast { background: rgba(28, 17, 44, .9); }
+.onboard { background: radial-gradient(110% 60% at 50% 0%, #3a0f63 0%, #08050f 62%); }
+.rank { background: var(--lime); }
+.nav-banner, .nav-card { background: rgba(22, 13, 36, .95); }
+.cart-bar { background: var(--lime); }
+.mi-add.has { background: var(--lime); }
+.allergen-grid.pick .allergen[aria-pressed="true"] { background: var(--lime); }
+.order-card .oc-code { background: rgba(214, 255, 84, .12); color: var(--lime); }
+input[type=range], .age input { accent-color: var(--lime); }
+:focus-visible { outline-color: var(--lime); }
+
+/* logo VYRA + „powered by FestOS” */
+.brand-lock { display: inline-flex; align-items: center; gap: 9px; }
+.topbar .brand.vyra { height: 26px; }
+.brand-lock span { font: 500 9.5px/1.15 var(--body); color: var(--mute); letter-spacing: .02em; border-left: 1px solid var(--line); padding-left: 9px; }
+.brand-lock b { display: block; font: 700 11.5px var(--display); color: #fff; letter-spacing: -.01em; }
+.onboard .logo.vyra { width: 210px; }
+.onboard .powered { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--mute); }
+.onboard .powered img { height: 14px; }
+
+/* logo-urile scenelor */
+.stage-logo { display: block; }
+.np .stage-badge { padding: 6px 10px; background: rgba(8, 5, 15, .62); }
+.np .stage-badge svg { width: 46px; height: auto; }
+.stage-hero .logo { flex-direction: column; align-items: flex-start; gap: 4px; }
+.stage-hero .logo svg { filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .7)); }
+.mini .avatar { display: grid; place-items: center; background: rgba(8, 5, 15, .6); }
+.mini .avatar > .stage-logo { width: 50px; height: auto; }
+.sr-ic.img .stage-logo { width: 40px; height: auto; }
+.label3d { flex-direction: column; }
+.l3-logo { width: 62px; height: auto; margin-bottom: 2px; }

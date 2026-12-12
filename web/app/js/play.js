@@ -1,7 +1,7 @@
 // Joacă: Liga Line-up, Quiz, Fit Check, Vânătoarea de comori, Cartonașe, After-movie, CrowdPulse.
-import { ARTISTS, STAGES, SCHEDULE, QUIZ, FITS, TREASURES, GENRES } from './data.js';
+import { ARTISTS, STAGES, SCHEDULE, QUIZ, FITS, TREASURES, GENRES, FESTIVAL } from './data.js';
 import { state, save, now, fmt, crowd, playing, setProgress, artistById, stageById, route, notify } from './store.js';
-import { portrait, stageLogo, icon } from './art.js';
+import { portrait, stageLogo, icon, artistPhoto } from './art.js';
 import { $, $$, esc, openPage, closePage, openSheet, closeSheet, toast, haptic } from './ui.js';
 import { on } from './store.js';
 import * as N from './net.js';
@@ -323,11 +323,12 @@ function movie() {
   };
   async function build() {
     frames = [];
-    if (media.length) frames = media.map((m, i) => ({ ...m, cap: `${['Horizon', 'Neon Dome', 'Dune', 'Lagoon'][i % 4]} · ${fmt(20 * 60 + i * 37)}` }));
+    if (media.length) frames = media.map((m, i) => ({ ...m, cap: `${STAGES.map(s => s.name)[i % 5]} · ${fmt(20 * 60 + i * 37)}` }));
     else {
       const seen = state.cards.length ? state.cards.map(c => artistById[c.artist]) : ARTISTS.filter(a => a.tier === 'headliner');
       for (const a of seen.slice(0, 6)) {
-        const im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(portrait(a).replace('<svg ', '<svg width="720" height="720" '));
+        // poza artistului (o imagine SVG cu <image> extern nu s-ar desena pe canvas)
+        const im = new Image(); im.src = artistPhoto(a.id) || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(portrait(a).replace('<svg ', '<svg width="720" height="720" '));
         await im.decode().catch(() => { });
         frames.push({ im, cap: `${a.name} · ${stageById[a.stage].name}` });
       }
@@ -342,7 +343,7 @@ function movie() {
       const gr = g.createLinearGradient(0, 0, 720, 1280); gr.addColorStop(0, '#1c1c1e'); gr.addColorStop(1, '#000');
       g.globalAlpha = Math.min(1, k * 2); g.fillStyle = gr; g.fillRect(0, 0, 720, 1280);
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '800 84px Montserrat, sans-serif';
-      g.fillText(t < D ? 'Nova Shore' : 'Ne vedem', 360, 600); g.font = '700 54px Montserrat, sans-serif'; g.fillText(t < D ? '2027 · amintirile mele' : 'la anul! · FestOS', 360, 690);
+      g.fillText(t < D ? FESTIVAL.name : 'Ne vedem', 360, 600); g.font = '700 54px Montserrat, sans-serif'; g.fillText(t < D ? '2027 · amintirile mele' : 'la anul! · FestOS', 360, 690);
       g.globalAlpha = 1; return;
     }
     const lt = t - D, i = Math.floor(lt / D), p = (lt % D) / D;

@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.bundle.min.js';
 import { STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
 import { playing, crowd, artistById, NODES, EDGES, state, friends } from './store.js';
-import { portrait, ICONS } from './art.js';
+import { ICONS, artistPhoto, logoUrl } from './art.js';
 import { COAST, FENCE, LAWNS, POND, PLAZAS, TREES } from './map2d.js';
 
 const S = 0.1;   // 1 unitate de hartă = 0.1 unități 3D
@@ -57,6 +57,20 @@ function groundTexture() {
   return tex;
 }
 
+// textură dintr-o imagine (poza artistului, logo-ul scenei), încărcată asincron
+function imgTexture(url, w = 512, h = 320, fit = 'cover', bg = '#0c0c10') {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const img = new Image();
+  img.onload = () => {
+    const k = fit === 'cover' ? Math.max(w / img.width, h / img.height) : Math.min(w / img.width, h / img.height) * .86;
+    const iw = img.width * k, ih = img.height * k;
+    g.drawImage(img, (w - iw) / 2, (h - ih) / 2, iw, ih); tex.needsUpdate = true;
+  };
+  img.src = url;
+  return tex;
+}
 function svgTexture(svgStr, size = 256) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
@@ -283,7 +297,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     const dark = mat('#2c2c31');
     const deck = new THREE.Mesh(new THREE.BoxGeometry(13, 1.2, 6), dark); deck.position.set(0, .6, -1); g.add(deck);
     const edge = new THREE.Mesh(new THREE.BoxGeometry(13.2, .25, .25), new THREE.MeshBasicMaterial({ color: col })); edge.position.set(0, 1.25, 2); g.add(edge);
-    const screenTex = svgTexture(portrait({ id: 'x', stage: s.id, name: '' }));
+    const screenTex = imgTexture(logoUrl(s.logo), 512, 366, 'contain', '#08050f'); // fără artist: logo-ul scenei
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(7, 5), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
     screen.position.set(0, 5, -3.6); g.add(screen);
     const sideMat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
@@ -319,7 +333,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     scene.add(g);
     const lab = document.createElement('button');
     lab.className = 'label3d'; lab.style.setProperty('--c', s.color);
-    lab.innerHTML = `<span class="l3-name">${s.name}</span><span class="l3-live"></span>`;
+    lab.innerHTML = `<img class="l3-logo" src="${logoUrl(s.logo)}" alt=""><span class="l3-name">${s.name}</span><span class="l3-live"></span>`;
     lab.addEventListener('click', () => onStage?.(s.id));
     labels.appendChild(lab);
     stageObjs.push({ s, g, beams, light, crowdMesh, people, screenMat: screen.material, lab, lastArtist: null });
@@ -536,7 +550,10 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
       if (key !== o.lastArtist) {
         o.lastArtist = key;
         o.lab.querySelector('.l3-live').textContent = a ? `● ${a.name}` : 'pauză';
-        if (a) { o.screenMat.map?.dispose(); o.screenMat.map = svgTexture(portrait(a)); o.screenMat.needsUpdate = true; }
+        o.screenMat.map?.dispose();
+        const photo = a && artistPhoto(a.id, true);
+        o.screenMat.map = photo ? imgTexture(photo, 512, 366) : imgTexture(logoUrl(o.s.logo), 512, 366, 'contain', '#08050f');
+        o.screenMat.needsUpdate = true;
       }
     }
     updateHunt();

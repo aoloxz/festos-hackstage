@@ -1,6 +1,9 @@
-// FestOS demo data. Festivalul, scenele și artiștii sunt fictivi (demo pentru Hackstage).
+// FestOS demo data: festivalul VYRA (powered by FestOS). Scenele și artiștii sunt fictivi (demo pentru Hackstage).
+// Logo-urile scenelor: web/assets/vyra/<logo>.webp; pozele artiștilor: web/assets/artists/<id>.webp și <id>-wide.webp
 export const FESTIVAL = {
-  name: 'Nova Shore',
+  name: 'VYRA',
+  tagline: 'Music & Arts Festival',
+  poweredBy: 'FestOS',
   edition: '2027',
   dates: '8 – 11 iulie 2027',
   place: 'Litoral, plajă demo',
@@ -11,46 +14,46 @@ export const MAP_W = 1000;
 export const MAP_H = 1400;
 
 export const STAGES = [
-  { id: 'horizon', name: 'Horizon', kind: 'Scena principală', x: 470, y: 270, color: '#8B5CF6', color2: '#5B21F5', capacity: 40000 },
-  { id: 'dome', name: 'Neon Dome', kind: 'Techno & house', x: 220, y: 600, color: '#E22BD0', color2: '#9D1CF0', capacity: 12000 },
-  { id: 'dune', name: 'Dune', kind: 'Hip-hop & trap', x: 640, y: 690, color: '#FFB547', color2: '#FF6A3D', capacity: 18000 },
-  { id: 'lagoon', name: 'Lagoon', kind: 'Drum & bass, garage', x: 745, y: 1015, color: '#22D3EE', color2: '#2563EB', capacity: 8000 },
-  { id: 'sunset', name: 'Sunset Deck', kind: 'Indie, afro & chill', x: 330, y: 960, color: '#FF6B8B', color2: '#F43F5E', capacity: 6000 },
+  { id: 'horizon', name: 'Main Stage', kind: 'Scena principală', x: 470, y: 270, color: '#D6FF34', color2: '#7B2CF5', capacity: 40000, logo: 'main' },
+  { id: 'dome', name: 'Pulse Stage', kind: 'Techno & house', x: 220, y: 600, color: '#FF55BB', color2: '#B517C9', capacity: 12000, logo: 'pulse' },
+  { id: 'dune', name: 'Eclipse Stage', kind: 'Hip-hop & trap', x: 640, y: 690, color: '#B9ACFF', color2: '#5B3FD9', capacity: 18000, logo: 'eclipse' },
+  { id: 'lagoon', name: 'Wave Stage', kind: 'Drum & bass, garage', x: 745, y: 1015, color: '#4FFFD3', color2: '#1F7BFF', capacity: 8000, logo: 'wave' },
+  { id: 'sunset', name: 'Solar Stage', kind: 'Indie, afro & chill', x: 330, y: 960, color: '#FFAD25', color2: '#FF4A1C', capacity: 6000, logo: 'solar' },
 ];
 
 // în ce direcție stă publicul față de scenă (grade; 0 = est, 90 = sud)
 export const FACING = { horizon: 90, dome: 0, dune: 180, lagoon: 215, sunset: 10 };
 
 export const ARTISTS = [
-  // headlineri Horizon
+  // headlineri Main Stage
   { id: 'kairo', name: 'KAIRO', genre: 'hip-hop', stage: 'horizon', tier: 'headliner', origin: 'RO' },
   { id: 'miravolt', name: 'Mira Volt', genre: 'pop', stage: 'horizon', tier: 'headliner', origin: 'UK' },
   { id: 'lunarkids', name: 'Lunar Kids', genre: 'indie', stage: 'horizon', tier: 'main', origin: 'SE' },
   { id: 'ozzyrae', name: 'Ozzy Rae', genre: 'trap', stage: 'horizon', tier: 'main', origin: 'US' },
   { id: 'vela', name: 'VELA', genre: 'pop', stage: 'horizon', tier: 'main', origin: 'RO' },
   { id: 'neonsaints', name: 'Neon Saints', genre: 'hip-hop', stage: 'horizon', tier: 'main', origin: 'FR' },
-  // Neon Dome
+  // Pulse Stage
   { id: 'halcyon', name: 'DJ Halcyon', genre: 'techno', stage: 'dome', tier: 'headliner', origin: 'DE' },
   { id: 'staticbloom', name: 'Static Bloom', genre: 'house', stage: 'dome', tier: 'main', origin: 'NL' },
   { id: 'polarclub', name: 'Polar Club', genre: 'techno', stage: 'dome', tier: 'main', origin: 'RO' },
   { id: 'junonyx', name: 'Juno Nyx', genre: 'house', stage: 'dome', tier: 'main', origin: 'IT' },
   { id: 'aether', name: 'Aether 909', genre: 'techno', stage: 'dome', tier: 'rising', origin: 'PL' },
   { id: 'softwire', name: 'Softwire', genre: 'house', stage: 'dome', tier: 'rising', origin: 'RO' },
-  // Dune
+  // Eclipse Stage
   { id: 'ricoblanco', name: 'Rico Blanco', genre: 'trap', stage: 'dune', tier: 'headliner', origin: 'ES' },
   { id: 'ghostline', name: 'Ghostline', genre: 'hip-hop', stage: 'dune', tier: 'main', origin: 'RO' },
   { id: 'yungdelta', name: 'Yung Delta', genre: 'trap', stage: 'dune', tier: 'main', origin: 'US' },
   { id: 'sava', name: 'SAVA', genre: 'hip-hop', stage: 'dune', tier: 'main', origin: 'RO' },
   { id: 'nightcourt', name: 'Night Court', genre: 'drill', stage: 'dune', tier: 'rising', origin: 'UK' },
   { id: 'luxe', name: 'Lil Luxe', genre: 'trap', stage: 'dune', tier: 'rising', origin: 'RO' },
-  // Lagoon
+  // Wave Stage
   { id: 'tidewalker', name: 'Tidewalker', genre: 'drum & bass', stage: 'lagoon', tier: 'headliner', origin: 'UK' },
   { id: 'pulsar', name: 'Pulsar Twins', genre: 'drum & bass', stage: 'lagoon', tier: 'main', origin: 'BE' },
   { id: 'garageboy', name: 'Garage Boy', genre: 'garage', stage: 'lagoon', tier: 'main', origin: 'UK' },
   { id: 'liquidmoon', name: 'Liquid Moon', genre: 'drum & bass', stage: 'lagoon', tier: 'rising', origin: 'RO' },
   { id: 'subtera', name: 'Subtera', genre: 'garage', stage: 'lagoon', tier: 'rising', origin: 'HU' },
   { id: 'raveon', name: 'Rave-On', genre: 'drum & bass', stage: 'lagoon', tier: 'rising', origin: 'RO' },
-  // Sunset Deck
+  // Solar Stage
   { id: 'amaraa', name: 'Amaraa', genre: 'afro', stage: 'sunset', tier: 'headliner', origin: 'NG' },
   { id: 'paloma', name: 'Paloma Grey', genre: 'indie', stage: 'sunset', tier: 'main', origin: 'PT' },
   { id: 'coastal', name: 'Coastal Kids', genre: 'indie', stage: 'sunset', tier: 'main', origin: 'RO' },
@@ -102,17 +105,17 @@ export const POIS = [
   { id: 'g2', type: 'gate', name: 'Poarta B · Sud', x: 470, y: 1345, q: 6 },
   { id: 'g3', type: 'gate', name: 'Poarta C · Camping', x: 60, y: 420, q: 11 },
   { id: 'f1', type: 'food', name: 'Food Court Central', x: 430, y: 610, q: 14, menu: 'court' },
-  { id: 'f2', type: 'food', name: 'Street Food Dune', x: 790, y: 560, q: 7, menu: 'street', icon: 'burger' },
-  { id: 'f3', type: 'food', name: 'Pizza Lagoon', x: 590, y: 1110, q: 4, menu: 'pizza', icon: 'pizza' },
-  { id: 'b1', type: 'bar', name: 'Bar Horizon', x: 640, y: 330, q: 12, menu: 'bar' },
-  { id: 'b2', type: 'bar', name: 'Bar Dome', x: 330, y: 470, q: 9, menu: 'bar' },
+  { id: 'f2', type: 'food', name: 'Street Food Eclipse', x: 790, y: 560, q: 7, menu: 'street', icon: 'burger' },
+  { id: 'f3', type: 'food', name: 'Pizza Wave', x: 590, y: 1110, q: 4, menu: 'pizza', icon: 'pizza' },
+  { id: 'b1', type: 'bar', name: 'Bar Main Stage', x: 640, y: 330, q: 12, menu: 'bar' },
+  { id: 'b2', type: 'bar', name: 'Bar Pulse', x: 330, y: 470, q: 9, menu: 'bar' },
   { id: 'b3', type: 'bar', name: 'Beach Bar', x: 845, y: 820, q: 3, menu: 'beach', icon: 'umbrella' },
-  { id: 'b4', type: 'bar', name: 'Bar Sunset', x: 200, y: 1040, q: 5, menu: 'bar' },
-  { id: 'w1', type: 'water', name: 'Apă · Horizon', x: 330, y: 330 },
+  { id: 'b4', type: 'bar', name: 'Bar Solar', x: 200, y: 1040, q: 5, menu: 'bar' },
+  { id: 'w1', type: 'water', name: 'Apă · Main Stage', x: 330, y: 330 },
   { id: 'w2', type: 'water', name: 'Apă · Central', x: 520, y: 520 },
-  { id: 'w3', type: 'water', name: 'Apă · Dune', x: 770, y: 740 },
-  { id: 'w4', type: 'water', name: 'Apă · Sunset', x: 440, y: 1080 },
-  { id: 'w5', type: 'water', name: 'Apă · Dome', x: 120, y: 760 },
+  { id: 'w3', type: 'water', name: 'Apă · Eclipse', x: 770, y: 740 },
+  { id: 'w4', type: 'water', name: 'Apă · Solar', x: 440, y: 1080 },
+  { id: 'w5', type: 'water', name: 'Apă · Pulse', x: 120, y: 760 },
   { id: 't1', type: 'wc', name: 'Toalete Nord', x: 250, y: 260, q: 6 },
   { id: 't2', type: 'wc', name: 'Toalete Central', x: 540, y: 860, q: 10 },
   { id: 't3', type: 'wc', name: 'Toalete Sud', x: 280, y: 1220, q: 3 },
@@ -141,14 +144,14 @@ export const TREASURES = [
 ];
 
 export const QUIZ = [
-  { q: 'Pe ce scenă cântă KAIRO?', a: ['Dune', 'Horizon', 'Lagoon', 'Neon Dome'], c: 1 },
+  { q: 'Pe ce scenă cântă KAIRO?', a: ['Eclipse Stage', 'Main Stage', 'Wave Stage', 'Pulse Stage'], c: 1 },
   { q: 'Ce gen cântă Tidewalker?', a: ['Afro', 'Techno', 'Drum & bass', 'Indie'], c: 2 },
   { q: 'De unde e DJ Halcyon?', a: ['Germania', 'Olanda', 'România', 'Italia'], c: 0 },
-  { q: 'Care artist e headliner pe Sunset Deck?', a: ['Paloma Grey', 'Amaraa', 'Kenji Sol', 'Iris Moreau'], c: 1 },
-  { q: 'Cine NU cântă pe Dune?', a: ['Rico Blanco', 'SAVA', 'Ghostline', 'Static Bloom'], c: 3 },
+  { q: 'Care artist e headliner pe Solar Stage?', a: ['Paloma Grey', 'Amaraa', 'Kenji Sol', 'Iris Moreau'], c: 1 },
+  { q: 'Cine NU cântă pe Eclipse Stage?', a: ['Rico Blanco', 'SAVA', 'Ghostline', 'Static Bloom'], c: 3 },
   { q: 'Mira Volt e cunoscută pentru ce gen?', a: ['Pop', 'Trap', 'Garage', 'Techno'], c: 0 },
-  { q: 'Câte scene are Nova Shore?', a: ['3', '4', '5', '6'], c: 2 },
-  { q: 'Ce artist român deschide seara pe Neon Dome?', a: ['Softwire', 'Polar Club', 'VELA', 'Liquid Moon'], c: 0 },
+  { q: 'Câte scene are VYRA?', a: ['3', '4', '5', '6'], c: 2 },
+  { q: 'Ce artist român deschide seara pe Pulse Stage?', a: ['Softwire', 'Polar Club', 'VELA', 'Liquid Moon'], c: 0 },
 ];
 
 export const FITS = [

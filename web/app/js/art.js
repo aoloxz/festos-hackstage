@@ -9,7 +9,23 @@ function hash(str) {
 
 let uid = 0;
 
-export function portrait(artist, { round = false } = {}) {
+// Pozele artiștilor (web/assets/artists): <id>.webp pătrat pentru liste și pini, <id>-wide.webp pentru bannere.
+// Le întoarcem ca <svg><image> ca să meargă identic în HTML și în harta SVG. Un artist fără poză primește portretul generat.
+const PHOTOS = new Set(['kairo', 'miravolt', 'lunarkids', 'ozzyrae', 'vela', 'neonsaints', 'halcyon', 'staticbloom', 'polarclub', 'junonyx', 'aether', 'softwire', 'ricoblanco', 'ghostline', 'yungdelta', 'sava', 'nightcourt', 'luxe', 'tidewalker', 'pulsar', 'garageboy', 'liquidmoon', 'subtera', 'raveon', 'amaraa', 'paloma', 'coastal', 'mellow', 'kenji', 'iris']);
+export const ASSETS = '../assets/';
+export const artistPhoto = (id, wide = false) => PHOTOS.has(id) ? `${ASSETS}artists/${id}${wide ? '-wide' : ''}.webp` : null;
+export function portrait(artist, { round = false, wide = false } = {}) {
+  const url = artistPhoto(artist.id, wide);
+  if (!url) return generatedPortrait(artist, { round });
+  const id = `p${uid++}`;
+  const [w, h] = wide ? [320, 192] : [200, 200];
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${artist.name}">
+  ${round ? `<defs><clipPath id="${id}c"><circle cx="100" cy="100" r="100"/></clipPath></defs>` : ''}
+  <image href="${url}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"${round ? ` clip-path="url(#${id}c)"` : ''}/>
+</svg>`;
+}
+
+function generatedPortrait(artist, { round = false } = {}) {
   const st = stageById[artist.stage];
   const h = hash(artist.id);
   const id = `p${uid++}`;
@@ -48,22 +64,12 @@ export function portrait(artist, { round = false } = {}) {
 </svg>`;
 }
 
-// Embleme de scenă (logo-uri) desenate vectorial
+// Logo-urile scenelor VYRA (web/assets/vyra). size = lățimea; înălțimea urmează proporția logo-ului.
+export const LOGO_SIZE = { main: [640, 319], pulse: [640, 261], eclipse: [640, 403], wave: [640, 263], solar: [640, 361], vyra: [640, 275] };
+export const logoUrl = name => `${ASSETS}vyra/${name}.webp`;
 export function stageLogo(stage, size = 64) {
-  const id = `s${uid++}`;
-  const motif = {
-    horizon: `<path d="M18 62a32 32 0 0 1 64 0" fill="none" stroke="#fff" stroke-width="5"/><g stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M50 18v8M26 28l6 6M74 28l-6 6M14 48h8M78 48h8"/></g><path d="M12 70h76M22 78h56" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>`,
-    dome: `<path d="M16 72a34 34 0 0 1 68 0z" fill="none" stroke="#fff" stroke-width="4.5"/><path d="M50 38v34M30 46l20 26 20-26M22 60h56" fill="none" stroke="#fff" stroke-width="2.5" opacity=".8"/>`,
-    dune: `<path d="M10 70c14-20 26-20 40-4 14-22 28-24 40 4" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="66" cy="32" r="9" fill="#fff"/><path d="M10 80h80" stroke="#fff" stroke-width="3" opacity=".6" stroke-linecap="round"/>`,
-    lagoon: `<circle cx="50" cy="50" r="10" fill="#fff"/><circle cx="50" cy="50" r="22" fill="none" stroke="#fff" stroke-width="4"/><circle cx="50" cy="50" r="34" fill="none" stroke="#fff" stroke-width="2.5" opacity=".6"/>`,
-    sunset: `<path d="M20 62a30 30 0 0 1 60 0z" fill="#fff"/><g stroke="#0a0722" stroke-width="4"><path d="M18 50h64M18 57h64"/></g><path d="M14 72h72M26 80h48" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>`,
-  }[stage.id];
-  return `<svg viewBox="0 0 100 100" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${stage.color}"/><stop offset="1" stop-color="${stage.color2}"/></linearGradient></defs>
-  <rect x="2" y="2" width="96" height="96" rx="28" fill="url(#${id})"/>
-  <rect x="2" y="2" width="96" height="96" rx="28" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>
-  ${motif}
-</svg>`;
+  const [w, h] = LOGO_SIZE[stage.logo] || [640, 320];
+  return `<svg class="stage-logo" viewBox="0 0 ${w} ${h}" width="${size}" height="${Math.round(size * h / w)}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${stage.name}"><image href="${logoUrl(stage.logo)}" width="${w}" height="${h}"/></svg>`;
 }
 
 // Iconițe: Lucide (ISC, lucide.dev), linie subțire, stil uniform.

@@ -4,7 +4,7 @@ import {
   state, save, on, emit, now, fmt, playing, upNext, setProgress, crowd, people, queue, queueLevel, reportQueue,
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
-import { portrait, stageLogo, icon, GAMES } from './art.js';
+import { portrait, stageLogo, icon, GAMES, logoUrl } from './art.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
 import { openMenu, hasMenu, openOrder, activeOrders, orderStatus, tickOrders, initOrders } from './menu.js';
@@ -51,7 +51,7 @@ export function go(tab) {
   history.replaceState(null, '', `#${tab}`);
 }
 
-const topbar = (extra = '') => `<div class="topbar"><img class="brand" src="../assets/img/logo-white.png" alt="FestOS"><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
+const topbar = (extra = '') => `<div class="topbar"><span class="brand-lock"><img class="brand vyra" src="${logoUrl('vyra')}" alt="VYRA"><span>powered by<b>FestOS</b></span></span><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
 
 // ======================= ACASĂ =======================
 function heatIndex() {
@@ -80,8 +80,8 @@ function renderHome() {
       <div class="np-rail">${live.map(({ s, slot }) => {
         const a = artistById[slot.artist];
         return `<button class="np" data-stage="${s.id}">
-          <div class="art">${portrait(a)}</div>
-          <span class="stage-badge">${stageLogo(s, 26)}${s.name}</span>
+          <div class="art">${portrait(a, { wide: true })}</div>
+          <span class="stage-badge">${stageLogo(s, 46)}</span>
           <div class="meta"><span class="pill live">LIVE · ${fmt(slot.start)}–${fmt(slot.end)}</span><h3 style="margin-top:8px">${a.name}</h3>
           <div class="progress"><i data-prog="${slot.id}" style="width:${setProgress(slot, t) * 100}%"></i></div></div>
         </button>`;
@@ -152,7 +152,7 @@ function ensureMap() {
     <div class="map-host hidden" id="m3"></div>
     <div class="map-top">
       <div class="row">
-        <button class="search-pill grow" data-act="search">${icon('search', 18)}<span>Caută în Nova Shore</span></button>
+        <button class="search-pill grow" data-act="search">${icon('search', 18)}<span>Caută în ${FESTIVAL.name}</span></button>
         <div class="seg" role="group" aria-label="Mod hartă"><button data-view="2d" aria-pressed="true">2D</button><button data-view="3d" aria-pressed="false">3D</button></div></div>
     </div>
     <div class="fabs">
@@ -195,7 +195,7 @@ function renderRail() {
   const t = now();
   rail.innerHTML = STAGES.map(s => {
     const slot = playing(s.id, t), a = slot && artistById[slot.artist], nx = upNext(s.id, t);
-    return `<button class="mini" data-stage="${s.id}"><span class="avatar">${a ? portrait(a) : stageLogo(s, 54)}<span class="sl">${stageLogo(s, 24)}</span></span>
+    return `<button class="mini" data-stage="${s.id}"><span class="avatar">${a ? portrait(a) : stageLogo(s, 54)}</span>
       <span class="grow"><h3>${a ? a.name : s.name}</h3><p>${a ? `${s.name} · până la ${fmt(slot.end)}` : `Urmează ${nx ? artistById[nx.artist].name + ' la ' + fmt(nx.start) : '—'}`}</p>
       <div class="progress" style="margin-top:6px"><i style="width:${slot ? setProgress(slot, t) * 100 : 0}%"></i></div></span></button>`;
   }).join('');
@@ -267,8 +267,8 @@ function openStage(id) {
   const later = SCHEDULE.filter(x => x.stage === id && x.end > t && x !== slot).slice(0, 4);
   const sh = openSheet(`
     <div class="stage-hero enter-pop">
-      <div class="art">${a ? portrait(a) : ''}</div>
-      <div class="logo">${stageLogo(s, 40)}<span>${s.name}<br><span class="mute" style="font:600 12px var(--body)">${s.kind}</span></span></div>
+      <div class="art">${a ? portrait(a, { wide: true }) : ''}</div>
+      <div class="logo">${stageLogo(s, 120)}<span class="mute" style="font:600 12px var(--body)">${s.kind}</span></div>
       <div class="over">${slot ? `<span class="pill live">LIVE acum · până la ${fmt(slot.end)}</span>` : `<span class="pill">Urmează la ${nx ? fmt(nx.start) : '—'}</span>`}
         <h2 style="margin-top:8px">${a ? a.name : 'Pauză'}</h2>
         ${slot ? `<div class="progress"><i style="width:${setProgress(slot, t) * 100}%"></i></div>` : ''}</div>
@@ -328,8 +328,8 @@ export function openArtist(id) {
   const fav = state.favorites.includes(id);
   const has = state.cards.find(c => c.artist === id);
   const sh = openSheet(`
-    <div class="stage-hero enter-pop"><div class="art">${portrait(a)}</div>
-      <div class="logo">${stageLogo(st, 34)}<span>${st.name}</span></div>
+    <div class="stage-hero enter-pop"><div class="art">${portrait(a, { wide: true })}</div>
+      <div class="logo">${stageLogo(st, 96)}</div>
       <div class="over"><span class="pill">${a.genre} · ${a.origin}</span><h2 style="margin-top:8px">${a.name}</h2></div></div>
     <div class="stats"><div class="stat"><b>${fmt(slot.start)}</b><span>început</span></div><div class="stat"><b>${slot.end - slot.start} min</b><span>durată set</span></div><div class="stat"><b>${has ? has.rarity : '—'}</b><span>cartonaș</span></div></div>
     <p class="mute" style="font-size:14px;margin-bottom:14px">Artist fictiv pentru demo. Aici apar bio-ul, piesele de top și linkuri de streaming.</p>
@@ -354,7 +354,7 @@ function setlistSection(id, i = 0) {
       <p class="sl-encore">Bis</p>
       <ol>${sh.encore.map((t, k) => li(t, sh.songs.length + k + 1)).join('')}</ol>
     </div>
-    <div class="likely"><p class="mute" style="font-size:13px;margin-bottom:8px">Cel mai probabil și la Nova Shore</p><div class="chips" style="flex-wrap:wrap">${likely.map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div></div>
+    <div class="likely"><p class="mute" style="font-size:13px;margin-bottom:8px">Cel mai probabil și la ${FESTIVAL.name}</p><div class="chips" style="flex-wrap:wrap">${likely.map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div></div>
   </div>`;
 }
 function bindSetlists(root, id) {
@@ -666,7 +666,7 @@ function onboarding() {
     ['analytics', 'pulse', 'CrowdPulse anonim', 'Prezența ta la scene, agregată și fără nume, ajută festivalul să aleagă line-up-ul de anul viitor.'],
   ];
   const render = () => {
-    o.innerHTML = `<img class="logo" src="../assets/img/logo-white.png" alt="FestOS">
+    o.innerHTML = `<img class="logo vyra" src="${logoUrl('vyra')}" alt="VYRA"><p class="powered">powered by <img src="../assets/img/logo-white.png" alt="FestOS"></p>
       <h1 style="margin-top:26px;font-size:34px">Festivalul tău,<br>fără cozi și fără griji.</h1>
       <p class="mute" style="margin-top:10px">${FESTIVAL.name} ${FESTIVAL.edition} · ${FESTIVAL.dates}. Alege ce ne lași să folosim; poți schimba oricând.</p>
       <div style="margin-top:18px">${perms.map(([k, ic, t, d]) => `<div class="perm"><span class="pi">${icon(ic, 20)}</span><div class="grow"><h3>${t}</h3><p>${d}</p>

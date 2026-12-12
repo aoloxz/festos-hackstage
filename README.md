@@ -2,7 +2,7 @@
 
 FestOS e „sistemul de operare” al unui festival: hartă live care merge offline, cozi în timp real (Festival Waze), siguranță (caniculă/apă, SOS, buddy mode), prieteni fără semnal și jocuri (Liga Line-up, quiz, Fit Check, vânătoare de comori, cartonașe de artist, after-movie). Pentru organizatori: **CrowdPulse**, afinitatea publicului pe gen muzical.
 
-Demo-ul folosește un festival fictiv, **Nova Shore 2027**, cu scene și artiști inventați. Mulțimea și ceasul festivalului sunt simulate; **grupurile cu prietenii, SOS-ul, Fit Check, clasamentele și cozile raportate sunt reale**, prin serverul FestOS.
+Demo-ul folosește un festival fictiv, **VYRA Music & Arts Festival 2027** (powered by FestOS), cu 5 scene (Main, Pulse, Eclipse, Wave, Solar) și artiști inventați. Logo-urile VYRA sunt în `web/assets/vyra/`, pozele artiștilor în `web/assets/artists/` (`<id>.webp` pătrat și `<id>-wide.webp` banner). Mulțimea și ceasul festivalului sunt simulate; **grupurile cu prietenii, SOS-ul, Fit Check, clasamentele și cozile raportate sunt reale**, prin serverul FestOS.
 
 | Folder | Ce e |
 | --- | --- |

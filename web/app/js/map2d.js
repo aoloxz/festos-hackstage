@@ -5,7 +5,7 @@
 // - traseu de navigare în stilul GTA 6 (panglică roz cu margine luminoasă)
 import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
 import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById } from './store.js';
-import { portrait, stageLogo, ICONS } from './art.js';
+import { portrait, stageLogo, ICONS, LOGO_SIZE } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 // geometria comună cu harta 3D (aceleași forme, ca cele două hărți să arate la fel)
@@ -170,7 +170,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   // camping (iarbă + parcelă)
   el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: C.grass }, terrain);
   el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: 'none', stroke: '#2f4236', 'stroke-width': 1.5 }, terrain);
-  // iaz lângă Lagoon
+  // iaz lângă Wave Stage
   el('path', { d: POND, fill: '#0f1f2e', stroke: '#1d3a52', 'stroke-width': 2.5 }, terrain);
 
   // gard
@@ -196,12 +196,12 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   });
   // numele aleilor (ca străzile din Apple Maps), doar de aproape
   const streetNames = [
-    ['Promenada Nova', ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'], true],
-    ['Aleea Dunelor', ['n9', 'n15']],
-    ['Aleea Horizon', ['n6', 'n18']],
-    ['Aleea Sunset', ['n11', 'n14']],
-    ['Aleea Lagunei', ['n3', 'n10']],
-    ['Aleea Dome', ['n13', 'n8']],
+    ['Promenada VYRA', ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7'], true],
+    ['Aleea Eclipse', ['n9', 'n15']],
+    ['Aleea Main', ['n6', 'n18']],
+    ['Aleea Solar', ['n11', 'n14']],
+    ['Aleea Wave', ['n3', 'n10']],
+    ['Aleea Pulse', ['n13', 'n8']],
   ];
   const defs = svg.querySelector('defs');
   streetNames.forEach(([name, ns, rev], i) => {
@@ -561,12 +561,14 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   for (const s of STAGES) {
     const pos = up(L(s, 0, -22), 30);
     const { outer: g, inner } = pinWrap(stageG, f1(pos[0]), f1(pos[1]), { class: 'stage', tabindex: 0, role: 'button', 'aria-label': `Scena ${s.name}`, 'data-stage': s.id });
-    el('circle', { r: 24, class: 'pulse', fill: 'none', stroke: s.color, 'stroke-width': 2.5 }, inner);
-    el('rect', { x: -19, y: -17, width: 38, height: 38, rx: 12, fill: '#000', opacity: .45 }, inner);
-    const logo = el('g', {}, inner); logo.innerHTML = stageLogo(s, 36);
-    const lsvg = logo.querySelector('svg'); lsvg.setAttribute('x', -18); lsvg.setAttribute('y', -18);
-    const name = el('text', { y: 33, class: 'stage-name' }, inner); name.textContent = s.name;
-    const chip = el('g', { class: 'live-chip', transform: 'translate(0 -42)' }, inner);
+    // logo-ul VYRA al scenei (lat), cu numele dedesubt: textul din logo e prea mic pe hartă
+    const [lw, lh] = LOGO_SIZE[s.logo] || [640, 320], W = 78, Hh = Math.round(W * lh / lw);
+    el('circle', { r: 30, class: 'pulse', fill: 'none', stroke: s.color, 'stroke-width': 2.5 }, inner);
+    el('ellipse', { rx: W / 2 + 2, ry: Hh / 2 + 2, cy: 2, fill: '#000', opacity: .38, filter: 'url(#glow)' }, inner);
+    const logo = el('g', {}, inner); logo.innerHTML = stageLogo(s, W);
+    const lsvg = logo.querySelector('svg'); lsvg.setAttribute('x', -W / 2); lsvg.setAttribute('y', -Hh / 2);
+    const name = el('text', { y: Hh / 2 + 13, class: 'stage-name' }, inner); name.textContent = s.name;
+    const chip = el('g', { class: 'live-chip', transform: `translate(0 ${-Hh / 2 - 20})` }, inner);
     const bg = el('rect', { x: -60, y: -15, width: 120, height: 30, rx: 15, class: 'chip-bg' }, chip);
     const av = el('g', {}, chip);
     const dot = el('circle', { cx: 0, cy: 0, r: 3.2, class: 'live-dot' }, chip);
