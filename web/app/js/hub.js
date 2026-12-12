@@ -201,10 +201,12 @@ function welcome() {
       <p class="hw-sub">Biletul, harta, prietenii și brățara cashless pentru fiecare festival la care mergi.</p>
       <button class="btn block" data-create>Creează cont</button>
       <button class="btn block ghost" data-login style="margin-top:10px">Am deja cont</button>
+      <button type="button" class="demo-hint" data-demo-login>${icon('sparkles', 16)}<span><b>Vrei doar să vezi aplicația?</b> Intră cu contul demo</span>${icon('chev', 14)}</button>
       <p class="hw-legal">Continuând, ești de acord cu <u>Termenii</u> și <u>Politica de confidențialitate</u> FestOS.</p>
     </div>`, 'welcome');
   $('[data-create]', sc).onclick = () => signup();
   $('[data-login]', sc).onclick = () => login();
+  $('[data-demo-login]', sc).onclick = () => login(TEST_ACCOUNT.email, TEST_ACCOUNT.password);
 }
 
 function pwField(label = 'Parolă', ph = 'minim 6 caractere', ac = 'current-password') {
@@ -212,7 +214,7 @@ function pwField(label = 'Parolă', ph = 'minim 6 caractere', ac = 'current-pass
 }
 function bindEye(sc) { const i = $('[data-pw]', sc), b = $('[data-eye]', sc); b.onclick = () => { i.type = i.type === 'password' ? 'text' : 'password'; b.innerHTML = icon(i.type === 'password' ? 'eye' : 'eyeOff', 18); }; }
 
-function login(prefill = '') {
+function login(prefill = '', prefillPw = '') {
   const sc = view(`${hubTop(backBtn)}
     <form class="hub-form stagger" novalidate>
       <h1 class="hub-h">Bine ai revenit</h1>
@@ -222,8 +224,15 @@ function login(prefill = '') {
       <p class="form-err" data-err hidden></p>
       <button class="btn block" data-next type="submit">Intră</button>
       <button type="button" class="link-btn" data-forgot>Ai uitat parola?</button>
+      <div class="demo-card">
+        <span class="dc-ic">${icon('sparkles', 18)}</span>
+        <div class="grow"><b>Cont demo pentru prezentare</b><small>${TEST_ACCOUNT.email} · parola ${TEST_ACCOUNT.password}</small><small>Deja înscris la VYRA, cu bilet VIP și sold pe brățară.</small></div>
+        <button type="button" class="btn small" data-demo-fill>Folosește</button>
+      </div>
     </form>`, 'form');
   bindEye(sc);
+  if (prefillPw) $('[data-pw]', sc).value = prefillPw;
+  $('[data-demo-fill]', sc).onclick = () => { $('[data-email]', sc).value = TEST_ACCOUNT.email; $('[data-pw]', sc).value = TEST_ACCOUNT.password; haptic(8); $('form', sc).requestSubmit(); };
   $('[data-back]', sc).onclick = welcome;
   $('[data-forgot]', sc).onclick = () => forgotView($('[data-email]', sc).value.trim().toLowerCase());
   $('form', sc).onsubmit = ev => {
@@ -241,6 +250,7 @@ function login(prefill = '') {
       const u = users()[email];
       const data = email === TEST_ACCOUNT.email ? (u?.data || TEST_PROFILE()) : (u?.data || { tickets: [], festAccounts: {} });
       Object.assign(state, { tickets: data.tickets || [], festAccounts: data.festAccounts || {} }, { account: { ...(u?.account || {}), ...account, photo: account.photo || u?.account?.photo || null, at: Date.now() }, activeFest: null });
+      if (email !== TEST_ACCOUNT.email) demoTicket();
       const all = users(); all[email] = { ...(all[email] || {}), hash: all[email]?.hash || hashPw(email, pw), account: state.account, data: { tickets: state.tickets, festAccounts: state.festAccounts } }; localStorage.setItem(USERS, JSON.stringify(all));
       save(); home(); toast(`Salut, ${state.account.name.split(' ')[0]}`, state.tickets.length ? 'Biletele tale sunt în portofel.' : 'Adaugă biletul și se deschide aplicația festivalului.');
     };
@@ -257,7 +267,7 @@ function login(prefill = '') {
     };
     setTimeout(go, 350);
   };
-  setTimeout(() => $(prefill ? '[data-pw]' : '[data-email]', sc)?.focus(), 450);
+  setTimeout(() => (prefillPw ? $('[data-next]', sc) : $(prefill ? '[data-pw]' : '[data-email]', sc))?.focus(), 450);
 }
 
 // ---- verificarea emailului: cod de 6 cifre trimis la crearea contului ----
@@ -388,7 +398,7 @@ function signup() {
     let su = null;
     if (N.net.ok) { try { su = await N.serverSignup({ name, email, password: pw, handle, photo }); } catch (e) { btn.disabled = false; btn.textContent = 'Continuă'; return fail(e.message); } }
     createAccount({ name, email, photo: su?.photo ? N.media(su.photo) : photo, handle });
-    const all = users(); all[email] = { hash: hashPw(email, pw), account: state.account }; localStorage.setItem(USERS, JSON.stringify(all));
+    const all = users(); all[email] = { hash: hashPw(email, pw), account: state.account, data: { tickets: state.tickets, festAccounts: state.festAccounts } }; localStorage.setItem(USERS, JSON.stringify(all));
     if (su) setDemoMode(false, { quiet: true });
     if (su && su.verified === false) verifyEmailView(() => pickFests({ first: true })); else pickFests({ first: true });
   };
@@ -408,12 +418,23 @@ function pickFests({ first = false } = {}) {
   $$('[data-pick]', sc).forEach(b => b.onclick = () => { const id = b.dataset.pick; sel.has(id) ? sel.delete(id) : sel.add(id); b.setAttribute('aria-pressed', sel.has(id)); haptic(6); });
   const finish = async (save_ = true) => {
     if (save_) { state.account.fests = [...sel]; save(); persistUser(); if (N.net.ok && N.net.user) N.updateProfile({ fests: state.account.fests }).catch(() => { }); }
-    if (first) { home(); toast(`Bun venit, @${state.account.handle}`, 'Adaugă biletul și se deschide aplicația festivalului.'); } else profile();
+    if (first) { home(); toast(`Bun venit, @${state.account.handle}`, ticketFor('vyra') ? 'Biletul tău VYRA e în portofel. Atinge-l ca să intri în festival.' : 'Adaugă biletul și se deschide aplicația festivalului.'); } else profile();
   };
   $('[data-next]', sc).onclick = () => finish(true);
   if (first) $('[data-skip]', sc).onclick = () => finish(false); else $('[data-back]', sc).onclick = profile;
 }
-function createAccount(a) { state.account = { name: a.name, email: a.email || '', handle: a.handle || null, bio: '', fests: [], photo: a.photo || null, at: Date.now() }; state.tickets = []; state.festAccounts = {}; state.activeFest = null; save(); }
+function createAccount(a) { state.account = { name: a.name, email: a.email || '', handle: a.handle || null, bio: '', fests: [], photo: a.photo || null, at: Date.now() }; state.tickets = []; state.festAccounts = {}; state.activeFest = null; demoTicket(); save(); }
+// demo / prezentare: orice cont nou are automat bilet la VYRA și contul de festival legat,
+// ca aplicația festivalului (harta, line-up, social, jocuri) să se deschidă direct
+function demoTicket() {
+  if (!ticketFor('vyra')) {
+    const tail = Math.random().toString(36).slice(2, 6).toUpperCase();
+    state.tickets.push({ fest: 'vyra', code: `VYRA-27-GA-${tail}`, type: 'Full Pass · 4 zile', at: Date.now(), demo: true });
+  }
+  const fa = festAccount('vyra');
+  if (!fa.linked) { fa.linked = 'new'; fa.photo = state.account?.photo || null; fa.at = Date.now(); }
+  save();
+}
 // păstrăm datele contului (bilete, sold) ca să le regăsești după ce ieși și intri din nou
 function persistUser() {
   const e = state.account?.email; if (!e || e === TEST_ACCOUNT.email) return;

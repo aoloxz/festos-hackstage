@@ -1872,3 +1872,15 @@ body.fit-over .page { z-index: 110; }
 .mv-prog i { display: block; height: 5px; width: 0; border-radius: 99px; background: var(--lime); transition: width .2s linear; }
 .mv-prog span { display: block; margin-top: 8px; font: 650 12.5px/1.2 var(--display); color: #fff; }
 .mv-result { display: block; width: 100%; max-width: 360px; margin: 0 auto 12px; aspect-ratio: 9 / 16; border-radius: 20px; background: #000; object-fit: cover; }
+
+/* indiciu pentru contul demo (pe telefon nu se vede bara laterală de pe desktop) */
+.demo-hint { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 14px; padding: 12px 14px; border-radius: 16px; text-align: left; font-size: 13px; color: #e6defa; background: rgba(214, 255, 84, .08); box-shadow: inset 0 0 0 1px rgba(214, 255, 84, .28); }
+.demo-hint > .ic:first-child { color: var(--lime); flex: none; }
+.demo-hint span { flex: 1; }
+.demo-hint b { color: #fff; }
+.demo-card { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 14px; border-radius: 18px; background: rgba(214, 255, 84, .08); box-shadow: inset 0 0 0 1px rgba(214, 255, 84, .28); }
+.demo-card .dc-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--lime); color: #0b0612; }
+.demo-card .grow { display: grid; gap: 3px; min-width: 0; }
+.demo-card b { font: 700 14px var(--display); }
+.demo-card small { font-size: 12px; color: rgba(255, 255, 255, .7); }
+.demo-card small:nth-of-type(1) { color: var(--lime); font-weight: 600; user-select: all; -webkit-user-select: all; }
