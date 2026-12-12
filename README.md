@@ -67,7 +67,9 @@ Necesită Xcode 16+ și iOS 17+.
 2. Target **FestOS** → Signing & Capabilities → alege Team (contul tău Apple, merge și cel gratuit). Dacă bundle id-ul `ro.hackstage.festos` e luat, schimbă-l (ex. `ro.hackstage.festos.numele-tau`).
 3. Conectează iPhone-ul, alege-l ca destinație, Run. Pe iPhone: Settings → General → VPN & Device Management → Trust (la prima rulare cu cont gratuit); Developer Mode trebuie activat.
 
-Ce face în plus față de PWA:
+Implicit, aplicația iOS pornește **FestOS-ul complet** (hub, cont cu @handle, prieteni pe hartă, VYRA, quiz, Fit Check) într-un shell nativ (`ios/FestOS/Views/WebAppView.swift`): WKWebView pe tot ecranul, splash, haptic nativ, cameră, locație, link-uri de invitație `festos://join/COD`, ecran „Încearcă din nou” fără semnal. Serverul e cel de pe Railway; altul se pune în `FestOSServerURL` (și în `WKAppBoundDomains`, pentru funcționarea offline). Orice schimbare pe web apare imediat și în aplicație.
+
+Ecranele SwiftUI vechi rămân în proiect: pune `FestOSNativeUI` = YES în `ios/FestOS-Info.plist` ca să pornească pe ele. Ce fac în plus față de PWA:
 - **Squad offline real**: MultipeerConnectivity (Bluetooth + Wi-Fi peer-to-peer, fără internet) trimite pozițiile GPS între telefoane; **radar Bluetooth LE** (CoreBluetooth) estimează distanța din RSSI. SOS și cartonașe circulă tot așa.
 - Notificări locale (caniculă/apă, favorite, comori, SOS), localizare CoreLocation, cameră + galerie pentru Fit Check / after-movie.
 - Hartă 3D în SceneKit (sol = terenul 2D randat ca textură, ecrane cu artistul live, lumini și public animat).
