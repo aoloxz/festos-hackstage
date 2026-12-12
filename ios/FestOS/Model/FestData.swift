@@ -2,14 +2,14 @@
 import SwiftUI
 
 enum FestData {
-  static let festivalName = "Nova Shore"
+  static let festivalName = "VYRA"
   static let dates = "8 – 11 iulie 2027"
   static let stages: [Stage] = [
-    Stage(id: "horizon", name: "Horizon", kind: "Scena principală", x: 470, y: 270, color: Color(hex: "#8B5CF6"), color2: Color(hex: "#5B21F5"), capacity: 40000),
-    Stage(id: "dome", name: "Neon Dome", kind: "Techno & house", x: 220, y: 600, color: Color(hex: "#E22BD0"), color2: Color(hex: "#9D1CF0"), capacity: 12000),
-    Stage(id: "dune", name: "Dune", kind: "Hip-hop & trap", x: 640, y: 690, color: Color(hex: "#FFB547"), color2: Color(hex: "#FF6A3D"), capacity: 18000),
-    Stage(id: "lagoon", name: "Lagoon", kind: "Drum & bass, garage", x: 745, y: 1015, color: Color(hex: "#22D3EE"), color2: Color(hex: "#2563EB"), capacity: 8000),
-    Stage(id: "sunset", name: "Sunset Deck", kind: "Indie, afro & chill", x: 330, y: 960, color: Color(hex: "#FF6B8B"), color2: Color(hex: "#F43F5E"), capacity: 6000)
+    Stage(id: "horizon", name: "Main Stage", kind: "Scena principală", x: 470, y: 270, color: Color(hex: "#D6FF34"), color2: Color(hex: "#7B2CF5"), capacity: 40000),
+    Stage(id: "dome", name: "Pulse Stage", kind: "Techno & house", x: 220, y: 600, color: Color(hex: "#FF55BB"), color2: Color(hex: "#B517C9"), capacity: 12000),
+    Stage(id: "dune", name: "Eclipse Stage", kind: "Hip-hop & trap", x: 640, y: 690, color: Color(hex: "#B9ACFF"), color2: Color(hex: "#5B3FD9"), capacity: 18000),
+    Stage(id: "lagoon", name: "Wave Stage", kind: "Drum & bass, garage", x: 745, y: 1015, color: Color(hex: "#4FFFD3"), color2: Color(hex: "#1F7BFF"), capacity: 8000),
+    Stage(id: "sunset", name: "Solar Stage", kind: "Indie, afro & chill", x: 330, y: 960, color: Color(hex: "#FFAD25"), color2: Color(hex: "#FF4A1C"), capacity: 6000)
   ]
   static let artists: [Artist] = [
     Artist(id: "kairo", name: "KAIRO", genre: "hip-hop", stage: "horizon", tier: .headliner, origin: "RO"),
@@ -80,17 +80,17 @@ enum FestData {
     POI(id: "g2", type: .gate, name: "Poarta B · Sud", x: 470, y: 1345, baseQueue: 6),
     POI(id: "g3", type: .gate, name: "Poarta C · Camping", x: 60, y: 420, baseQueue: 11),
     POI(id: "f1", type: .food, name: "Food Court Central", x: 430, y: 610, baseQueue: 14),
-    POI(id: "f2", type: .food, name: "Street Food Dune", x: 790, y: 560, baseQueue: 7),
-    POI(id: "f3", type: .food, name: "Pizza Lagoon", x: 590, y: 1110, baseQueue: 4),
-    POI(id: "b1", type: .bar, name: "Bar Horizon", x: 640, y: 330, baseQueue: 12),
-    POI(id: "b2", type: .bar, name: "Bar Dome", x: 330, y: 470, baseQueue: 9),
+    POI(id: "f2", type: .food, name: "Street Food Eclipse", x: 790, y: 560, baseQueue: 7),
+    POI(id: "f3", type: .food, name: "Pizza Wave", x: 590, y: 1110, baseQueue: 4),
+    POI(id: "b1", type: .bar, name: "Bar Main Stage", x: 640, y: 330, baseQueue: 12),
+    POI(id: "b2", type: .bar, name: "Bar Pulse", x: 330, y: 470, baseQueue: 9),
     POI(id: "b3", type: .bar, name: "Beach Bar", x: 845, y: 820, baseQueue: 3),
-    POI(id: "b4", type: .bar, name: "Bar Sunset", x: 200, y: 1040, baseQueue: 5),
-    POI(id: "w1", type: .water, name: "Apă · Horizon", x: 330, y: 330, baseQueue: nil),
+    POI(id: "b4", type: .bar, name: "Bar Solar", x: 200, y: 1040, baseQueue: 5),
+    POI(id: "w1", type: .water, name: "Apă · Main Stage", x: 330, y: 330, baseQueue: nil),
     POI(id: "w2", type: .water, name: "Apă · Central", x: 520, y: 520, baseQueue: nil),
-    POI(id: "w3", type: .water, name: "Apă · Dune", x: 770, y: 740, baseQueue: nil),
-    POI(id: "w4", type: .water, name: "Apă · Sunset", x: 440, y: 1080, baseQueue: nil),
-    POI(id: "w5", type: .water, name: "Apă · Dome", x: 120, y: 760, baseQueue: nil),
+    POI(id: "w3", type: .water, name: "Apă · Eclipse", x: 770, y: 740, baseQueue: nil),
+    POI(id: "w4", type: .water, name: "Apă · Solar", x: 440, y: 1080, baseQueue: nil),
+    POI(id: "w5", type: .water, name: "Apă · Pulse", x: 120, y: 760, baseQueue: nil),
     POI(id: "t1", type: .wc, name: "Toalete Nord", x: 250, y: 260, baseQueue: 6),
     POI(id: "t2", type: .wc, name: "Toalete Central", x: 540, y: 860, baseQueue: 10),
     POI(id: "t3", type: .wc, name: "Toalete Sud", x: 280, y: 1220, baseQueue: 3),
@@ -115,14 +115,14 @@ enum FestData {
     Treasure(id: "tr3", riddle: "Sub cupola unde basul nu se oprește niciodată, comoara stă la apa rece.", x: 120, y: 760, prize: "Poster semnat de DJ Halcyon")
   ]
   static let quiz: [QuizQ] = [
-    QuizQ(q: "Pe ce scenă cântă KAIRO?", a: ["Dune","Horizon","Lagoon","Neon Dome"], c: 1),
+    QuizQ(q: "Pe ce scenă cântă KAIRO?", a: ["Eclipse Stage","Main Stage","Wave Stage","Pulse Stage"], c: 1),
     QuizQ(q: "Ce gen cântă Tidewalker?", a: ["Afro","Techno","Drum & bass","Indie"], c: 2),
     QuizQ(q: "De unde e DJ Halcyon?", a: ["Germania","Olanda","România","Italia"], c: 0),
-    QuizQ(q: "Care artist e headliner pe Sunset Deck?", a: ["Paloma Grey","Amaraa","Kenji Sol","Iris Moreau"], c: 1),
-    QuizQ(q: "Cine NU cântă pe Dune?", a: ["Rico Blanco","SAVA","Ghostline","Static Bloom"], c: 3),
+    QuizQ(q: "Care artist e headliner pe Solar Stage?", a: ["Paloma Grey","Amaraa","Kenji Sol","Iris Moreau"], c: 1),
+    QuizQ(q: "Cine NU cântă pe Eclipse Stage?", a: ["Rico Blanco","SAVA","Ghostline","Static Bloom"], c: 3),
     QuizQ(q: "Mira Volt e cunoscută pentru ce gen?", a: ["Pop","Trap","Garage","Techno"], c: 0),
-    QuizQ(q: "Câte scene are Nova Shore?", a: ["3","4","5","6"], c: 2),
-    QuizQ(q: "Ce artist român deschide seara pe Neon Dome?", a: ["Softwire","Polar Club","VELA","Liquid Moon"], c: 0)
+    QuizQ(q: "Câte scene are VYRA?", a: ["3","4","5","6"], c: 2),
+    QuizQ(q: "Ce artist român deschide seara pe Pulse Stage?", a: ["Softwire","Polar Club","VELA","Liquid Moon"], c: 0)
   ]
   static let genres: [String] = ["hip-hop","trap","drill","techno","house","drum & bass","garage","pop","indie","afro","chill"]
   static let nodes: [String: CGPoint] = [
