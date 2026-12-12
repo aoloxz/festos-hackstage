@@ -1,7 +1,7 @@
 // Joacă: Liga Line-up, Quiz, Fit Check, Vânătoarea de comori, Cartonașe, After-movie, CrowdPulse.
-import { ARTISTS, STAGES, SCHEDULE, QUIZ, FITS, TREASURES, GENRES, FESTIVAL } from './data.js';
+import { ARTISTS, STAGES, SCHEDULE, QUIZ, FITS, TREASURES, GENRES, FESTIVAL, POIS } from './data.js';
 import { state, save, now, fmt, crowd, playing, setProgress, artistById, stageById, route, notify } from './store.js';
-import { portrait, stageLogo, icon, artistPhoto } from './art.js';
+import { portrait, stageLogo, icon, artistPhoto, qrSvg } from './art.js';
 import { categoryArt } from './fitart.js';
 import { $, $$, esc, openPage, closePage, openSheet, closeSheet, toast, haptic } from './ui.js';
 import { on } from './store.js';
@@ -111,28 +111,97 @@ function quizRound() {
   quizRecent = new Set(qs.map(x => x.q));
   return qs;
 }
+// Quiz cu miză: intri din ecranul de start, toate răspunsurile corecte = merch, o greșeală = mai încerci peste 4 ore
+const QUIZ_LOCK_MS = 4 * 3600_000;
+const MERCH = [
+  { id: 'tee', name: 'Tricou VYRA 2027', sub: 'negru, print lime' },
+  { id: 'bandana', name: 'Bandană VYRA', sub: 'pentru praf și soare' },
+  { id: 'bottle', name: 'Sticlă reutilizabilă', sub: 'o umpli gratis la punctele de apă' },
+  { id: 'tote', name: 'Tote bag VYRA', sub: 'cu logo-urile scenelor' },
+  { id: 'cap', name: 'Șapcă VYRA', sub: 'mărime universală' },
+];
+const quizState = () => { const q = state.quiz; q.prizes ||= []; return q; };
+const todayKey = () => new Date().toISOString().slice(0, 10);
+const hm = ms => { const m = Math.ceil(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
+const clockAt = t => new Date(t).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+function prizeCard(p, fresh = false) {
+  const it = MERCH.find(m => m.id === p.item) || MERCH[0];
+  return `<div class="qz-prize ${fresh ? 'enter-pop' : ''}">${qrSvg(p.code, 108, '#0b0612', '#fff')}
+    <div class="grow"><small>${p.claimed ? 'Ridicat' : 'Voucher merch'}</small><b>${it.name}</b><span>${it.sub}</span><code>${p.code}</code></div></div>`;
+}
 function quiz(ctx) {
-  const body = openPage('Quiz despre artiști', '', { onClose: () => { cancelAnimationFrame(raf); clearTimeout(wait); } });
-  let i = 0, score = 0, raf = 0, wait = 0, qs = [];
-  const start = () => { cancelAnimationFrame(raf); clearTimeout(wait); qs = quizRound(); i = 0; score = 0; next(); };
-  const end = timedOut => {
+  const body = openPage('Quiz despre artiști', '', { onClose: () => { cancelAnimationFrame(raf); clearTimeout(wait); clearInterval(tickLock); } });
+  let i = 0, score = 0, raf = 0, wait = 0, qs = [], tickLock = 0;
+  const merchPoi = POIS.find(p => p.type === 'merch');
+  const goMerch = () => { closePage(); ctx?.goMap?.({ routeTo: [merchPoi.x, merchPoi.y], color: '#FF6482', dest: { name: merchPoi.name, sub: 'ridică merch-ul', poiId: merchPoi.id } }); };
+  const intro = () => {
+    clearInterval(tickLock);
+    const q = quizState(); const left = (q.lockUntil || 0) - Date.now();
+    const today = q.prizes.find(p => p.day === todayKey());
+    body.innerHTML = `<div class="qz-hero enter-pop">
+        <div class="qz-badge">${icon('gift', 30)}</div>
+        <h2>Răspunde corect la toate ${QUIZ_LEN} întrebările și câștigi merch</h2>
+        <ul class="qz-rules">
+          <li>${icon('clock', 16)}<span>${QUIZ_MS / 1000} secunde pentru fiecare întrebare</span></li>
+          <li>${icon('x', 16)}<span>O greșeală oprește jocul: mai încerci peste 4 ore</span></li>
+          <li>${icon('merch', 16)}<span>Premiul îl ridici de la ${merchPoi.name}, cu voucherul din aplicație</span></li>
+        </ul>
+        ${left > 0 ? `<div class="qz-lock" data-qz-lock>${icon('lock', 18)}<span>Poți juca din nou la <b>${clockAt(q.lockUntil)}</b>, peste <b data-qz-left>${hm(left)}</b></span></div>
+          ${state.demoMode ? '<button class="btn ghost block" data-qz-reset>Deblochează acum</button>' : ''}`
+        : `<button class="btn block" data-qz-go>${icon('play', 18)}Intră în joc</button>`}
+        ${today ? '<p class="mute" style="margin-top:10px;font-size:13px">Ai câștigat deja merch azi. Poți juca pentru puncte în clasament.</p>' : ''}
+      </div>
+      ${q.prizes.length ? `<div class="section"><h3>Premiile tale</h3>${q.prizes.map(p => prizeCard(p)).join('')}<button class="btn ghost block" style="margin-top:10px" data-qz-merch>${icon('route', 18)}Du-mă la ${merchPoi.name}</button></div>` : ''}
+      <p class="mute section" style="font-size:13px">Cel mai bun scor: ${q.best}</p>
+      ${net.ok ? '<div class="section"><h3>Clasament quiz</h3><div data-lb></div></div>' : ''}`;
+    if (net.ok) liveBoard($('[data-lb]', body), 'quiz');
+    $('[data-qz-go]', body)?.addEventListener('click', () => { haptic(12); start(); });
+    $('[data-qz-merch]', body)?.addEventListener('click', goMerch);
+    $('[data-qz-reset]', body)?.addEventListener('click', () => { q.lockUntil = 0; save(); intro(); });
+    if (left > 0) tickLock = setInterval(() => {
+      if (!body.isConnected) { clearInterval(tickLock); return; }
+      const l = (q.lockUntil || 0) - Date.now(); if (l <= 0) { intro(); return; }
+      const el = $('[data-qz-left]', body); if (el) el.textContent = hm(l);
+    }, 30000);
+  };
+  const start = () => {
     cancelAnimationFrame(raf); clearTimeout(wait);
-    state.quiz.best = Math.max(state.quiz.best, score); save();
-    body.innerHTML = `<div class="card enter-pop" style="text-align:center;padding:28px">
-        ${timedOut ? `<span class="pill" style="color:var(--danger);border-color:var(--danger)">Timpul a expirat</span><p class="mute" style="margin-top:12px">Ai ajuns la întrebarea ${i + 1}/${qs.length}</p>` : '<p class="mute">Ai terminat toate întrebările</p>'}
-        <p class="mute" style="margin-top:10px">Scorul tău</p><div style="font:850 56px var(--display)">${score}</div><p class="mute">Cel mai bun: ${state.quiz.best}</p>
-        <p style="margin:14px 0">${score >= 700 ? 'Ești în top 5% azi. Intri la extragerea pentru meet & greet.' : 'Mai încearcă: top 3 la finalul zilei primesc merch.'}</p>
-        <button class="btn block" data-again>${timedOut ? 'Încearcă din nou' : 'Joacă din nou'}</button>
-        <button class="btn ghost block" style="margin-top:10px" data-home>Înapoi acasă</button></div>
-        ${net.ok ? '<div class="section"><h3>Clasament quiz</h3><div data-lb></div></div>' : ''}`;
-    if (net.ok && net.user) N.api('/api/scores', { method: 'POST', body: { quiz: score } }).catch(() => { }).finally(() => liveBoard($('[data-lb]', body), 'quiz'));
-    else if (net.ok) liveBoard($('[data-lb]', body), 'quiz');
-    $('[data-again]', body).onclick = () => { haptic(10); start(); };
-    $('[data-home]', body).onclick = () => { closePage(); ctx?.goHome?.(); };
+    if ((quizState().lockUntil || 0) > Date.now()) { intro(); return; }
+    qs = quizRound(); i = 0; score = 0; next();
+  };
+  const end = (won, timedOut) => {
+    cancelAnimationFrame(raf); clearTimeout(wait);
+    const q = quizState(); q.best = Math.max(q.best, score);
+    let prize = null;
+    if (won && !q.prizes.some(p => p.day === todayKey())) {
+      const it = MERCH[Math.floor(Math.random() * MERCH.length)];
+      prize = { item: it.id, code: 'VY-Q' + Math.random().toString(36).slice(2, 7).toUpperCase(), day: todayKey(), at: Date.now() };
+      q.prizes.unshift(prize);
+    }
+    if (!won) q.lockUntil = Date.now() + QUIZ_LOCK_MS;
+    save();
+    body.innerHTML = won ? `<div class="card enter-pop qz-end win">
+        <div class="qz-badge">${icon('gift', 30)}</div>
+        <h2>${prize ? 'Ai câștigat merch!' : 'Toate corecte!'}</h2>
+        <p class="mute">${QUIZ_LEN}/${QUIZ_LEN} răspunsuri corecte · ${score} puncte</p>
+        ${prize ? `${prizeCard(prize, true)}<p style="margin:12px 0 0">Arată codul QR la <b>${merchPoi.name}</b> și primești premiul. Voucherul rămâne salvat în quiz.</p>
+          <button class="btn block" style="margin-top:14px" data-qz-merch>${icon('route', 18)}Du-mă la ${merchPoi.name}</button>`
+        : '<p style="margin-top:10px">Premiul de azi l-ai luat deja. Scorul intră în clasament.</p>'}
+        <button class="btn ghost block" style="margin-top:10px" data-qz-back>Gata</button></div>`
+      : `<div class="card enter-pop qz-end lose">
+        <span class="pill" style="color:var(--danger);border-color:var(--danger)">${timedOut ? 'Timpul a expirat' : 'Răspuns greșit'}</span>
+        <h2 style="margin-top:12px">Mai încerci peste 4 ore</h2>
+        <p class="mute">Ai răspuns corect la ${i} din ${qs.length} · ${score} puncte</p>
+        <div class="qz-lock">${icon('clock', 18)}<span>Quiz-ul se redeschide la <b>${clockAt(q.lockUntil)}</b>. Între timp, prinde câteva seturi: multe întrebări sunt despre artiști.</span></div>
+        <button class="btn ghost block" style="margin-top:14px" data-qz-back>Înapoi la quiz</button></div>`;
+    if (net.ok && net.user) N.api('/api/scores', { method: 'POST', body: { quiz: score } }).catch(() => { });
+    $('[data-qz-merch]', body)?.addEventListener('click', goMerch);
+    $('[data-qz-back]', body).onclick = () => { haptic(8); intro(); };
+    if (prize) haptic([20, 40, 20, 40, 60]);
   };
   const next = () => {
     cancelAnimationFrame(raf);
-    if (i >= qs.length) { end(false); return; }
+    if (i >= qs.length) { end(true, false); return; }
     const q = qs[i]; const t0 = performance.now(); const T = QUIZ_MS;
     body.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="pill">Întrebarea ${i + 1}/${qs.length}</span><b style="font-family:var(--display)">${score} p</b></div>
       <div class="timer"><i></i></div><h2 class="enter-pop" style="margin:22px 0 8px;font-size:24px">${esc(q.q)}</h2>
@@ -145,16 +214,15 @@ function quiz(ctx) {
       cancelAnimationFrame(raf);
       const left = Math.max(0, T - (performance.now() - t0));
       $$('.opt', body).forEach(o => { o.disabled = true; if (+o.dataset.k === q.c) o.classList.add('right'); else if (+o.dataset.k === k) o.classList.add('wrong'); });
-      if (k === -1) { // timpul a expirat: arătăm răspunsul corect, apoi ecranul de final
-        $('[data-timeout]', body).hidden = false; haptic([20, 30, 20]);
-        wait = setTimeout(() => end(true), 1800); return;
-      }
-      if (k === q.c) { score += 60 + Math.round(left / T * 40); haptic(15); } else haptic([20, 30, 20]);
-      i++; wait = setTimeout(next, 900);
+      if (k === q.c) { score += 60 + Math.round(left / T * 40); haptic(15); i++; wait = setTimeout(next, 900); return; }
+      // greșit sau timp expirat: arătăm răspunsul corect, apoi jocul se oprește
+      if (k === -1) $('[data-timeout]', body).hidden = false;
+      haptic([20, 30, 20]);
+      wait = setTimeout(() => end(false, k === -1), 1600);
     };
     $$('.opt', body).forEach(o => o.onclick = () => answer(+o.dataset.k));
   };
-  start();
+  intro();
 }
 
 // ============== FIT CHECK ==============
@@ -502,7 +570,7 @@ function cards() {
   const body = openPage('Cartonașe de artist', '');
   const draw = (flip) => {
     const have = Object.fromEntries(state.cards.map(c => [c.artist, c.rarity]));
-    body.innerHTML = `<p class="mute">Primești cartonașul doar dacă ai fost la set. Tot setul = rar. După ora 2 = legendar. Le schimbi cu prietenii prin Bluetooth.</p>
+    body.innerHTML = `<p class="mute">Primești cartonașul doar dacă ai fost la set. Tot setul = rar. După ora 2 = legendar. Le schimbi cu prietenii: fiecare alege ce dă, confirmați amândoi și ai 3 secunde să te răzgândești.</p>
       <div class="section row" style="gap:10px"><span class="pill">${state.cards.length}/${ARTISTS.length}</span><span class="pill" style="color:var(--sky)">${state.cards.filter(c => c.rarity === 'rare').length} rare</span><span class="pill" style="color:var(--amber)">${state.cards.filter(c => c.rarity === 'legend').length} legendare</span></div>
       <div class="btn-row section"><button class="btn small" data-trade>${icon('bt', 16)}Schimbă cu cineva</button><button class="btn small ghost" data-demo>Am fost la set</button></div>
       <div class="cards section">${ARTISTS.map(a => { const r = have[a.id]; return `<div class="tcard ${r ? (r === 'legend' ? 'legend' : r === 'rare' ? 'rare' : '') : 'locked'} ${flip === a.id ? 'flip-in' : ''}"><div class="face">${portrait(a)}</div>${r ? `<span class="rar">${RAR[r]}</span><span class="nm">${a.name}</span>` : ''}</div>`; }).join('')}</div>`;
@@ -519,49 +587,125 @@ function cards() {
   };
   draw();
 }
+// ---- schimb de cartonașe: amândoi aleg ce dau, amândoi confirmă, apoi 3 secunde în care oricine poate anula ----
+const TRADE_MS = 3000;
+const tradePartners = () => { const m = new Map(); for (const p of N.others()) m.set(p.id, p); for (const f of net.friends || []) if (!m.has(f.id)) m.set(f.id, f); return [...m.values()]; };
 function trade(done) {
-  const people = N.others();
-  if (net.ok && people.length) return tradeLive(people, done);
-  return tradeDemo(done);
-}
-// schimb real: trimiți unul dintre cartonașele tale unui prieten din grup; îl primește instant
-function tradeLive(people, done) {
   if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Am fost la set”).'); return; }
+  const people = net.ok && net.user ? tradePartners() : [];
+  if (!people.length) return tradeDemo(done);
   let to = people[0].id;
-  const sh = openSheet(`<h2>Trimite un cartonaș</h2><p class="mute" style="margin:6px 0 12px">Alege prietenul, apoi cartonașul. Îl primește instant în aplicație și iese din colecția ta.</p>
+  const sh = openSheet(`<h2>Schimb de cartonașe</h2><p class="mute" style="margin:6px 0 12px">Alege cu cine faci schimb și ce cartonaș dai. Celălalt alege ce îți dă, apoi confirmați amândoi.</p>
     <div class="chips" style="flex-wrap:wrap;margin-bottom:12px">${people.map((p, i) => `<button class="chip" data-to="${p.id}" aria-pressed="${i === 0}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</button>`).join('')}</div>
-    <div class="cards">${state.cards.map((c, i) => { const a = artistById[c.artist]; return `<button class="tcard ${c.rarity === 'legend' ? 'legend' : c.rarity === 'rare' ? 'rare' : ''}" data-give="${i}"><div class="face">${portrait(a)}</div><span class="rar">${RAR[c.rarity]}</span><span class="nm">${a.name}</span></button>`; }).join('')}</div>`);
+    <div class="cards">${state.cards.map((c, i) => cardBtn(c, `data-give="${i}"`)).join('')}</div>`);
   $$('[data-to]', sh).forEach(b => b.onclick = () => { to = b.dataset.to; $$('[data-to]', sh).forEach(x => x.setAttribute('aria-pressed', x === b)); });
   $$('[data-give]', sh).forEach(b => b.onclick = async () => {
     const c = state.cards[+b.dataset.give];
-    try {
-      await N.sendCard(to, c);
-      state.cards.splice(state.cards.indexOf(c), 1); save(); closeSheet(); haptic(20);
-      toast('Cartonaș trimis', `${artistById[c.artist].name} a plecat la ${people.find(p => p.id === to)?.name}.`); done();
-    } catch (e) { toast('Nu a mers', e.message); }
+    try { const v = await N.tradeStart(to, { artist: c.artist, rarity: c.rarity }); tradeRoom(liveTrade(v), done); }
+    catch (e) { toast('Schimbul nu a pornit', e.message); }
   });
 }
-// primești un cartonaș de la un prieten
+const cardBtn = (c, attr = '') => { const a = artistById[c.artist]; return `<button class="tcard ${c.rarity === 'legend' ? 'legend' : c.rarity === 'rare' ? 'rare' : ''}" ${attr}><div class="face">${portrait(a)}</div><span class="rar">${RAR[c.rarity]}</span><span class="nm">${a.name}</span></button>`; };
+function receiveCard(card) {
+  const order = ['common', 'rare', 'legend'];
+  const ex = state.cards.find(c => c.artist === card.artist);
+  if (!ex) state.cards.push({ artist: card.artist, rarity: card.rarity, at: Date.now(), traded: true });
+  else if (order.indexOf(card.rarity) > order.indexOf(ex.rarity)) ex.rarity = card.rarity;
+}
+// camera de schimb: aceeași interfață pentru schimbul real (server) și pentru cel de prezentare (Radu, local)
+let roomId = null, roomRender = null;
+const applied = new Set();
+function liveTrade(v) {
+  return {
+    me: net.user.id, view: v,
+    card: c => N.tradeCard(v.id, c), confirm: () => N.tradeConfirm(v.id), cancel: () => N.tradeCancel(v.id),
+  };
+}
+function tradeRoom(t, done = () => { }) {
+  roomId = t.view.id;
+  const sh = openSheet('<div class="trade-room" data-room></div>', { onClose: () => { const v = t.view; if (roomId === v.id) { roomId = null; roomRender = null; } if (v.status === 'open' || v.status === 'countdown') t.cancel().catch(() => { }); } });
+  let tick = 0, picking = false;
+  const render = () => {
+    const v = t.view, room = $('[data-room]', sh);
+    if (!room) { clearInterval(tick); return; }
+    const other = v.a.id === t.me ? v.b : v.a;
+    const mine = v.cards[t.me], theirs = v.cards[other.id];
+    const okMe = v.ok[t.me], okThem = v.ok[other.id];
+    const slot = (c, label, ok, empty) => `<div class="tr-slot ${ok ? 'ok' : ''}"><small>${label}</small>${c ? cardBtn(c, 'disabled') : `<div class="tr-empty">${empty}</div>`}<span class="tr-ok">${ok ? `${icon('check', 14)}Confirmat` : 'Neconfirmat'}</span></div>`;
+    clearInterval(tick);
+    if (v.status === 'done') {
+      if (!applied.has(v.id)) {
+        applied.add(v.id);
+        const idx = state.cards.findIndex(c => c.artist === mine?.artist); if (idx >= 0) state.cards.splice(idx, 1);
+        if (theirs) receiveCard(theirs); save(); haptic([20, 40, 60]); done();
+      }
+      room.innerHTML = `<div class="tr-done enter-pop">${icon('check', 34)}<h2>Schimb reușit</h2><p class="mute">${theirs ? `${artistById[theirs.artist].name} (${RAR[theirs.rarity]}) e acum în colecția ta.` : ''}</p>
+        <div class="tr-row">${slot(mine, 'Ai dat', true, '')}${icon('route', 22)}${slot(theirs, 'Ai primit', true, '')}</div>
+        <button class="btn block" data-close>Gata</button></div>`;
+      $('[data-close]', room).onclick = closeSheet; return;
+    }
+    if (v.status === 'cancelled') {
+      room.innerHTML = `<div class="tr-done enter-pop">${icon('x', 30)}<h2>Schimb anulat</h2><p class="mute">${v.by === t.me ? 'Ai anulat schimbul.' : `${esc(other.name)} a anulat schimbul.`} Cartonașele au rămas la fiecare.</p><button class="btn ghost block" data-close>Închide</button></div>`;
+      $('[data-close]', room).onclick = closeSheet; return;
+    }
+    const counting = v.status === 'countdown';
+    room.innerHTML = `<h2>Schimb cu ${esc(other.name)}</h2>
+      <p class="mute" style="margin:4px 0 14px">${counting ? 'Amândoi ați confirmat. Schimbul se face în câteva secunde.' : !mine ? 'Alege cartonașul pe care îl dai.' : !theirs ? `Așteptăm ca ${esc(other.name)} să aleagă un cartonaș.` : okMe ? `Ai confirmat. Așteptăm confirmarea lui ${esc(other.name)}.` : 'Verifică oferta și confirmă schimbul.'}</p>
+      <div class="tr-row">${slot(mine, 'Tu dai', okMe, 'Alege mai jos')}<span class="tr-swap">${icon('route', 22)}</span>${slot(theirs, `Primești de la ${esc(other.name)}`, okThem, '<i class="tr-dots"><b></b><b></b><b></b></i>Alege…')}</div>
+      ${counting ? `<div class="tr-count"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="arc" cx="60" cy="60" r="52" data-arc/></svg><b data-sec>3</b></div>
+        <button class="btn danger block" data-cancel>Anulează schimbul</button>`
+      : `${mine && !picking ? '<button class="tr-link" data-change>Schimbă cartonașul tău</button>' : ''}
+        ${!mine || picking ? `<div class="cards tr-pick">${state.cards.map((c, i) => cardBtn(c, `data-pick="${i}"`)).join('')}</div>` : ''}
+        <button class="btn block" data-confirm ${!mine || !theirs || okMe ? 'disabled' : ''}>${icon('check', 18)}${okMe ? 'Confirmat' : 'Confirmă schimbul'}</button>
+        <button class="btn ghost block" style="margin-top:8px" data-cancel>Renunță</button>`}`;
+    $$('[data-pick]', room).forEach(b => b.onclick = async () => { const c = state.cards[+b.dataset.pick]; picking = false; haptic(8); try { await t.card({ artist: c.artist, rarity: c.rarity }); } catch (e) { toast('Nu a mers', e.message); } render(); });
+    $('[data-change]', room)?.addEventListener('click', () => { picking = true; render(); });
+    $('[data-confirm]', room)?.addEventListener('click', async e => { e.currentTarget.disabled = true; haptic(14); try { await t.confirm(); } catch (err) { toast('Nu a mers', err.message); render(); } });
+    $('[data-cancel]', room)?.addEventListener('click', async () => { haptic(10); try { await t.cancel(); } catch (e) { toast('Nu a mers', e.message); } });
+    if (counting) {
+      const end = performance.now() + v.left, arc = $('[data-arc]', room), sec = $('[data-sec]', room);
+      const step = () => { const l = Math.max(0, end - performance.now()); sec.textContent = Math.ceil(l / 1000) || '✓'; arc.style.strokeDashoffset = 327 * (1 - l / TRADE_MS); };
+      step(); tick = setInterval(step, 100);
+    }
+  };
+  roomRender = v => { t.view = v; render(); };
+  render();
+}
+// evenimente de la server: oferte noi (se deschid singure) și actualizări pentru camera deschisă
+on('net:trade', v => {
+  if (!v || !net.user) return;
+  if (roomId === v.id && roomRender) { roomRender(v); return; }
+  if (v.status === 'done' && !applied.has(v.id)) { // schimbul s-a încheiat cu sheet-ul închis
+    const me = net.user.id, other = v.a.id === me ? v.b.id : v.a.id;
+    applied.add(v.id); const idx = state.cards.findIndex(c => c.artist === v.cards[me]?.artist); if (idx >= 0) state.cards.splice(idx, 1);
+    if (v.cards[other]) receiveCard(v.cards[other]); save(); return;
+  }
+  if (v.status === 'open' && v.b.id === net.user.id && !v.cards[v.b.id]) {
+    notify(`${v.a.name} vrea să facă schimb de cartonașe`, `Îți oferă ${artistById[v.cards[v.a.id]?.artist]?.name || 'un cartonaș'}. Alege ce îi dai.`, { tag: 'trade' });
+    tradeRoom(liveTrade(v));
+  }
+});
+// primești un cartonaș trimis direct (versiunile vechi ale aplicației)
 on('net:card', d => {
   const a = artistById[d?.card?.artist]; if (!a) return;
-  const ex = state.cards.find(c => c.artist === a.id); const order = ['common', 'rare', 'legend'];
-  if (!ex) state.cards.push({ artist: a.id, rarity: d.card.rarity, at: Date.now(), traded: true });
-  else if (order.indexOf(d.card.rarity) > order.indexOf(ex.rarity)) ex.rarity = d.card.rarity;
-  save();
+  receiveCard(d.card); save();
   notify(`${d.from.name} ți-a trimis un cartonaș`, `${a.name} · ${RAR[d.card.rarity]}`, { tag: 'card' });
 });
+// schimb de prezentare (fără prieteni online): Radu alege un cartonaș și confirmă după tine
 function tradeDemo(done) {
-  const sh = openSheet(`<h2>Schimb de cartonașe</h2><p class="mute" style="margin:6px 0 16px">Ține telefoanele aproape. Căutăm prieteni în apropiere…</p>
-    <div style="position:relative;height:180px;display:grid;place-items:center">${[0, 1, 2].map(i => `<span style="position:absolute;width:160px;height:160px;border-radius:50%;border:2px solid var(--violet);animation:pulse 2.4s ${i * .8}s var(--out) infinite;opacity:0"></span>`).join('')}<span style="width:64px;height:64px;border-radius:50%;background:var(--grad);display:grid;place-items:center">${icon('bt', 28)}</span></div>
-    <div data-found></div>`);
-  setTimeout(() => {
-    const missing = ARTISTS.filter(a => !state.cards.find(c => c.artist === a.id));
-    const give = missing[Math.floor(Math.random() * missing.length)];
-    const f = $('[data-found]', sh); if (!f || !give) return;
-    f.innerHTML = `<div class="card row enter-pop"><span class="avatar round" style="display:grid;place-items:center;background:#22D3EE33;color:#22D3EE;font:800 18px var(--display)">R</span><div class="grow"><b>Radu</b> îți oferă<br><span class="mute">${give.name} · Comun</span></div><button class="btn small" data-acc>Acceptă</button></div>
-      <p class="note" style="margin-top:12px">În aplicația iOS schimbul merge real prin Bluetooth/Wi-Fi direct (MultipeerConnectivity). </p>`;
-    $('[data-acc]', f).onclick = () => { state.cards.push({ artist: give.id, rarity: 'common', at: Date.now(), traded: true }); save(); closeSheet(); toast('Schimb reușit', `${give.name} e acum în colecția ta.`); done(); };
-  }, 1800);
+  const radu = { id: 'radu', name: 'Radu', color: '#22D3EE' };
+  const v = { id: 'demo' + Date.now(), a: { id: 'me', name: 'Tu' }, b: radu, cards: { me: null, radu: null }, ok: { me: false, radu: false }, status: 'open', left: 0 };
+  const timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(() => { fn(); roomRender?.({ ...v }); }, ms));
+  const arm = () => { if (v.cards.me && v.cards.radu && v.ok.me && v.ok.radu && v.status === 'open') { v.status = 'countdown'; v.left = TRADE_MS; later(() => { if (v.status === 'countdown') v.status = 'done'; }, TRADE_MS); } };
+  const t = {
+    me: 'me', view: v,
+    card: async c => { v.cards.me = c; v.ok.me = v.ok.radu = false; roomRender({ ...v });
+      if (!v.cards.radu) later(() => { const missing = ARTISTS.filter(a => !state.cards.find(x => x.artist === a.id)); const give = missing[Math.floor(Math.random() * missing.length)] || ARTISTS[0]; v.cards.radu = { artist: give.id, rarity: 'common' }; }, 1400); },
+    confirm: async () => { v.ok.me = true; roomRender({ ...v }); later(() => { v.ok.radu = true; arm(); }, 900); },
+    cancel: async () => { timers.forEach(clearTimeout); if (v.status === 'open' || v.status === 'countdown') { v.status = 'cancelled'; v.by = 'me'; } roomRender?.({ ...v }); },
+  };
+  tradeRoom(t, done);
 }
 
 // ============== AFTER-MOVIE ==============

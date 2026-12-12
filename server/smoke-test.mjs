@@ -67,6 +67,25 @@ try {
 
   await call('/api/cards/send', { token: a.token, method: 'POST', body: { to: b.id, artist: 'kairo', rarity: 'rare' } });
   assert.equal((await sb.wait('card')).card.artist, 'kairo'); ok('cartonaș trimis');
+  // schimb de cartonașe: ambele confirmări + 3 secunde, anulabil
+  let tr = await call('/api/trades', { token: a.token, method: 'POST', body: { to: b.id, card: { artist: 'kairo', rarity: 'rare' } } });
+  assert.equal((await sb.wait('trade')).id, tr.id);
+  await assert.rejects(call(`/api/trades/${tr.id}/confirm`, { token: a.token, method: 'POST' }), e => e.status === 409);
+  await call(`/api/trades/${tr.id}/card`, { token: b.token, method: 'POST', body: { card: { artist: 'amaraa', rarity: 'common' } } });
+  await call(`/api/trades/${tr.id}/confirm`, { token: a.token, method: 'POST' });
+  tr = await call(`/api/trades/${tr.id}/confirm`, { token: b.token, method: 'POST' });
+  assert.equal(tr.status, 'countdown'); assert.ok(tr.left > 2500);
+  tr = await call(`/api/trades/${tr.id}/cancel`, { token: a.token, method: 'POST' }); assert.equal(tr.status, 'cancelled'); ok('schimb: confirmare dublă, anulat în cele 3 secunde');
+  let t2 = await call('/api/trades', { token: a.token, method: 'POST', body: { to: b.id, card: { artist: 'kairo', rarity: 'rare' } } });
+  await call(`/api/trades/${t2.id}/card`, { token: b.token, method: 'POST', body: { card: { artist: 'amaraa', rarity: 'common' } } });
+  await call(`/api/trades/${t2.id}/confirm`, { token: b.token, method: 'POST' }); await call(`/api/trades/${t2.id}/confirm`, { token: a.token, method: 'POST' });
+  await new Promise(r => setTimeout(r, 3300));
+  assert.equal((await call(`/api/trades/${t2.id}`, { token: a.token })).status, 'done'); ok('schimb încheiat după 3 secunde');
+  // raportare problemă: doar la securitate, preluată din dispecerat
+  const inc = await call('/api/incidents', { token: b.token, method: 'POST', body: { type: 'fight', note: 'lângă bar', x: 500, y: 600 } });
+  const st = await call('/api/staff/sos?key=test-key'); assert.equal(st.incidents[0].label, 'Ceartă / bătaie');
+  await call(`/api/staff/incidents/${inc.id}/ack?key=test-key`, { method: 'POST' });
+  assert.equal((await sb.wait('incident')).status, 'ack'); ok('raport la securitate, preluat de staff');
 
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const inside = { lat: 44.2465, lon: 28.6232, accuracy: 20, source: 'camera', takenAt: Date.now() };

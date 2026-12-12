@@ -432,12 +432,29 @@ api('POST', '/api/location', ({ user, body }) => {
 api('POST', '/api/sos', ({ user, body }) => {
   const active = body.active !== false;
   const sx = num(body.x, 0, 1000), sy = num(body.y, 0, 1400);
-  const alert = { id: id(6), user: publicUser(user), x: sx == null ? null : Math.round(sx), y: sy == null ? null : Math.round(sy), active, at: Date.now(), squad: user.squad || null };
+  const alert = { id: id(6), kind: 'medical', user: publicUser(user), x: sx == null ? null : Math.round(sx), y: sy == null ? null : Math.round(sy), active, at: Date.now(), squad: user.squad || null };
   db.sos.unshift(alert); db.sos = db.sos.slice(0, 200); persist();
   const circle = circleOf(user);
   for (const m of circle) push(m, 'sos', alert);
   toStaff('sos', alert);
   return { ok: true, notified: circle.size };
+});
+// raportare problemă (ceartă, furt, hărțuire...): merge doar la echipa de securitate, nu la prieteni
+const INCIDENTS = { fight: 'Ceartă / bătaie', theft: 'Furt', harass: 'Hărțuire', unwell: 'Cineva nu se simte bine', crowd: 'Aglomerație periculoasă', other: 'Altă problemă' };
+api('POST', '/api/incidents', ({ user, body }) => {
+  const type = INCIDENTS[body.type] ? body.type : 'other';
+  const sx = num(body.x, 0, 1000), sy = num(body.y, 0, 1400);
+  const r = { id: id(6), kind: 'security', type, label: INCIDENTS[type], note: clean(body.note, 300), user: publicUser(user), x: sx == null ? null : Math.round(sx), y: sy == null ? null : Math.round(sy), at: Date.now(), status: 'new' };
+  db.incidents = [r, ...(db.incidents || [])].slice(0, 300); persist(); toStaff('incident', r);
+  return { ok: true, id: r.id };
+});
+// staff-ul preia raportul: cine l-a trimis primește confirmarea în aplicație
+api('POST', '/api/staff/incidents/:iid/ack', ({ req, url, params }) => {
+  staffOk(req, url);
+  const r = (db.incidents || []).find(x => x.id === params.iid); if (!r) throw new HttpError(404, 'Raportul nu există.');
+  r.status = 'ack'; r.ackAt = Date.now(); persist(); toStaff('incident', r);
+  push(r.user.id, 'incident', { id: r.id, status: 'ack', label: r.label });
+  return { ok: true };
 });
 // punct de întâlnire pe grup: reper + oră, cu confirmări „Vin” / „Nu pot”
 const squadFor = (user, code) => {
@@ -667,6 +684,66 @@ api('POST', '/api/cards/send', ({ user, body }) => {
   return { ok: true };
 });
 
+// ---- schimb de cartonașe: amândoi aleg ce dau, amândoi confirmă, apoi 3 secunde în care oricine poate anula ----
+// Colecțiile stau pe telefoane; serverul ține doar camera de schimb și anunță ambele părți.
+const trades = new Map(); // id -> { id, a, b, cards: {uid: card}, ok: {uid: bool}, status, doneAt, by, at, timer }
+const TRADE_MS = 3000;
+const cardOf = c => (c && ARTIST_IDS.has(c.artist) ? { artist: c.artist, rarity: ['common', 'rare', 'legend'].includes(c.rarity) ? c.rarity : 'common' } : null);
+const tradeView = t => ({ id: t.id, a: publicUser(db.users[t.a]), b: publicUser(db.users[t.b]), cards: t.cards, ok: t.ok, status: t.status, left: t.status === 'countdown' ? Math.max(0, t.doneAt - Date.now()) : 0, by: t.by || null, at: t.at });
+const tradeEmit = t => { const v = tradeView(t); push(t.a, 'trade', v); push(t.b, 'trade', v); return v; };
+function tradeFor(user, tid) {
+  const t = trades.get(tid); if (!t || (t.a !== user.id && t.b !== user.id)) throw new HttpError(404, 'Schimbul nu mai există.');
+  return t;
+}
+function tradeArm(t) {
+  // amândoi au ales un cartonaș și amândoi au confirmat: pornește numărătoarea de 3 secunde
+  if (t.status !== 'open' || !t.cards[t.a] || !t.cards[t.b] || !t.ok[t.a] || !t.ok[t.b]) return;
+  t.status = 'countdown'; t.doneAt = Date.now() + TRADE_MS;
+  t.timer = setTimeout(() => { if (t.status !== 'countdown') return; t.status = 'done'; tradeEmit(t); setTimeout(() => trades.delete(t.id), 60_000).unref?.(); }, TRADE_MS);
+  t.timer.unref?.();
+}
+// prietenii demo răspund singuri: pun un cartonaș și confirmă după tine
+function seedTrade(t) {
+  const seed = db.users[t.b]; if (!seed?.seed) return;
+  setTimeout(() => {
+    if (t.status !== 'open' || t.cards[t.b]) return;
+    const pool = ARTISTS.filter(a => a.id !== t.cards[t.a]?.artist);
+    const a = pool[randomInt(pool.length)];
+    t.cards[t.b] = { artist: a.id, rarity: randomInt(4) === 0 ? 'rare' : 'common' }; tradeEmit(t);
+  }, 1400).unref?.();
+}
+function seedConfirm(t) {
+  const seed = db.users[t.b]; if (!seed?.seed || t.ok[t.b]) return;
+  setTimeout(() => { if (t.status !== 'open' || !t.cards[t.b]) return; t.ok[t.b] = true; tradeArm(t); tradeEmit(t); }, 900).unref?.();
+}
+api('POST', '/api/trades', ({ user, body }) => {
+  const to = db.users[body.to];
+  if (!to || (!circleOf(user).has(to.id) && !(user.friends || []).includes(to.id))) throw new HttpError(409, 'Poți face schimb doar cu prietenii și cu cei din grupurile tale.');
+  const card = cardOf(body.card); if (!card) throw new HttpError(400, 'Alege cartonașul pe care îl dai.');
+  for (const t of trades.values()) if ((t.status === 'open' || t.status === 'countdown') && [t.a, t.b].includes(user.id) && [t.a, t.b].includes(to.id)) { t.status = 'cancelled'; t.by = user.id; clearTimeout(t.timer); tradeEmit(t); }
+  const t = { id: id(6), a: user.id, b: to.id, cards: { [user.id]: card, [to.id]: null }, ok: { [user.id]: false, [to.id]: false }, status: 'open', at: Date.now() };
+  trades.set(t.id, t); seedTrade(t);
+  return tradeEmit(t);
+});
+api('GET', '/api/trades/:tid', ({ user, params }) => tradeView(tradeFor(user, params.tid)));
+api('POST', '/api/trades/:tid/card', ({ user, params, body }) => {
+  const t = tradeFor(user, params.tid); if (t.status !== 'open') throw new HttpError(409, 'Schimbul nu se mai poate modifica.');
+  const card = cardOf(body.card); if (!card) throw new HttpError(400, 'Alege un cartonaș.');
+  t.cards[user.id] = card; t.ok[t.a] = false; t.ok[t.b] = false; // oferta s-a schimbat: amândoi confirmă din nou
+  return tradeEmit(t);
+});
+api('POST', '/api/trades/:tid/confirm', ({ user, params }) => {
+  const t = tradeFor(user, params.tid); if (t.status !== 'open') throw new HttpError(409, 'Schimbul nu mai e deschis.');
+  if (!t.cards[t.a] || !t.cards[t.b]) throw new HttpError(409, 'Așteaptă ca amândoi să aleagă un cartonaș.');
+  t.ok[user.id] = true; tradeArm(t); if (user.id === t.a) seedConfirm(t);
+  return tradeEmit(t);
+});
+api('POST', '/api/trades/:tid/cancel', ({ user, params }) => {
+  const t = tradeFor(user, params.tid);
+  if (t.status === 'open' || t.status === 'countdown') { t.status = 'cancelled'; t.by = user.id; clearTimeout(t.timer); }
+  return tradeEmit(t);
+});
+
 // ---- Fit Check ----
 // 3 categorii (solo = 1 persoană, duo = 2, grup = 3+). Poza e eligibilă doar dacă e făcută cu camera din aplicație,
 // în perimetrul festivalului (GPS la momentul pozei) și postată la scurt timp după.
@@ -782,7 +859,7 @@ function staffOk(req, url) {
   const a = Buffer.from(String(k)), b = Buffer.from(STAFF_KEY);
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, 'Cheie de staff greșită.');
 }
-api('GET', '/api/staff/sos', ({ req, url }) => { staffOk(req, url); return { sos: db.sos.slice(0, 50), queues: queueSummary(), online: streams.size, users: Object.keys(db.users).length }; });
+api('GET', '/api/staff/sos', ({ req, url }) => { staffOk(req, url); return { sos: db.sos.slice(0, 50), incidents: (db.incidents || []).slice(0, 50), queues: queueSummary(), online: streams.size, users: Object.keys(db.users).length }; });
 
 // ---------------------------------------------------------------- fișiere statice
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.glb': 'model/gltf-binary' };

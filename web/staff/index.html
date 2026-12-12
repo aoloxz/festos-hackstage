@@ -23,6 +23,11 @@
   h2 { font-size: 14px; font-weight: 750; margin-bottom: 10px; }
   .alert { padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 8px; border-left: 4px solid var(--sos); font-size: 14px; }
   .alert.off { border-left-color: var(--ok); opacity: .7; }
+  .alert.sec { border-left-color: #FFB340; } .alert.sec.ack { border-left-color: var(--ok); opacity: .75; }
+  .alert .tag { display: inline-block; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; margin-right: 6px; background: rgba(255,77,109,.2); color: #FF8DA1; }
+  .alert.sec .tag { background: rgba(255,179,64,.2); color: #FFB340; }
+  .alert p { margin-top: 6px; font-size: 13px; }
+  .alert .ack-btn { height: 34px; width: auto; padding: 0 14px; margin-top: 8px; font-size: 13px; background: #FFB340; color: #1a1000; }
   .alert small { display: block; color: var(--mute); margin-top: 3px; }
   .login { max-width: 380px; margin: 12vh auto; padding: 24px; }
   input, button { font: inherit; }
@@ -41,7 +46,7 @@ import { STAGES, POIS } from '../app/js/data.js';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let key = sessionStorage.getItem('festos.staff') || '';
-let sos = [], meta = {};
+let sos = [], incidents = [], meta = {};
 
 function login(msg = '') {
   app.innerHTML = `<div class="panel login"><img src="../assets/img/logo-white.png" alt="FestOS" style="height:28px"><h1 style="margin-top:18px;font-size:22px">Dispeceratul festivalului</h1>
@@ -54,9 +59,10 @@ async function start() {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { sessionStorage.removeItem('festos.staff'); return login(j.error || 'Nu merge.'); }
   sessionStorage.setItem('festos.staff', key);
-  sos = j.sos; meta = j; draw();
+  sos = j.sos; incidents = j.incidents || []; meta = j; draw();
   const es = new EventSource(`/api/staff/stream?key=${encodeURIComponent(key)}`);
   es.addEventListener('sos', e => { const a = JSON.parse(e.data); sos.unshift(a); draw(); if (a.active) beep(); });
+  es.addEventListener('incident', e => { const r = JSON.parse(e.data); const i = incidents.findIndex(x => x.id === r.id); if (i >= 0) incidents[i] = r; else { incidents.unshift(r); beep(); } draw(); });
 }
 function beep() { try { const c = new AudioContext(), o = c.createOscillator(); o.frequency.value = 880; o.connect(c.destination); o.start(); o.stop(c.currentTime + .25); } catch { } }
 function latest() { // ultima stare per utilizator
@@ -64,14 +70,21 @@ function latest() { // ultima stare per utilizator
 }
 function draw() {
   const act = latest().filter(a => a.active && a.x != null);
-  app.innerHTML = `<header><img src="../assets/img/logo-white.png" alt="FestOS"><h1>Dispecerat · VYRA</h1><span class="stat">${act.length} SOS active · ${meta.users ?? '–'} utilizatori</span></header>
+  const open = incidents.filter(r => r.status !== 'ack' && r.x != null);
+  // jurnal comun: SOS medical (roșu) și rapoarte pentru securitate (portocaliu), cele mai noi sus
+  const log = [...sos.map(a => ({ ...a, kind: 'medical' })), ...incidents].sort((a, b) => b.at - a.at).slice(0, 50);
+  app.innerHTML = `<header><img src="../assets/img/logo-white.png" alt="FestOS"><h1>Dispecerat · VYRA</h1><span class="stat">${act.length} SOS medicale · ${open.length} rapoarte securitate · ${meta.users ?? '–'} utilizatori</span></header>
   <main><div class="panel"><h2>Harta alertelor</h2><svg viewBox="0 0 1000 1400" role="img" aria-label="Harta festivalului cu alertele SOS">
     <rect x="820" y="0" width="180" height="1400" fill="#0a2a55"/>
     ${STAGES.map(s => `<circle cx="${s.x}" cy="${s.y}" r="34" fill="${s.color}" opacity=".35"/><text x="${s.x}" y="${s.y + 58}" fill="#fff" font-size="26" text-anchor="middle" font-weight="700">${s.name}</text>`).join('')}
     ${POIS.filter(p => p.type === 'medic').map(p => `<rect x="${p.x - 14}" y="${p.y - 14}" width="28" height="28" rx="6" fill="#3BF2A5"/><text x="${p.x}" y="${p.y + 8}" text-anchor="middle" font-size="22" font-weight="900" fill="#07051A">+</text>`).join('')}
+    ${open.map(r => `<rect x="${r.x - 14}" y="${r.y - 14}" width="28" height="28" rx="6" fill="#FFB340"/><text x="${r.x + 22}" y="${r.y + 8}" fill="#FFB340" font-size="24" font-weight="800">${esc(r.label)}</text>`).join('')}
     ${act.map(a => `<circle class="ping" cx="${a.x}" cy="${a.y}" r="10" fill="none" stroke="#FF4D6D" stroke-width="6"/><circle cx="${a.x}" cy="${a.y}" r="14" fill="#FF4D6D"/><text x="${a.x + 22}" y="${a.y + 8}" fill="#fff" font-size="26" font-weight="800">${esc(a.user.name)}</text>`).join('')}
   </svg></div>
-  <div class="panel"><h2>Jurnal alerte</h2>${sos.length ? sos.slice(0, 40).map(a => `<div class="alert ${a.active ? '' : 'off'}"><b>${a.active ? 'SOS' : 'Anulat'} · ${esc(a.user.name)}</b><small>${new Date(a.at).toLocaleTimeString('ro-RO')} · ${a.x != null ? `poziție ${a.x}, ${a.y} pe hartă` : 'fără poziție'}${a.squad ? ` · grup ${a.squad}` : ''}</small></div>`).join('') : '<p style="color:var(--mute);font-size:14px">Nicio alertă încă. Ține apăsat SOS în aplicație ca să testezi.</p>'}</div></main>`;
+  <div class="panel"><h2>Jurnal alerte</h2>${log.length ? log.map(a => a.kind === 'security'
+    ? `<div class="alert sec ${a.status === 'ack' ? 'ack' : ''}"><span class="tag">Securitate</span><b>${esc(a.label)} · ${esc(a.user.name)}</b><small>${new Date(a.at).toLocaleTimeString('ro-RO')} · ${a.x != null ? `poziție ${a.x}, ${a.y} pe hartă` : 'fără poziție'}${a.status === 'ack' ? ' · preluat' : ''}</small>${a.note ? `<p>${esc(a.note)}</p>` : ''}${a.status === 'ack' ? '' : `<button class="ack-btn" data-ack="${a.id}">Preiau</button>`}</div>`
+    : `<div class="alert ${a.active ? '' : 'off'}"><span class="tag">Medical</span><b>${a.active ? 'SOS' : 'Anulat'} · ${esc(a.user.name)}</b><small>${new Date(a.at).toLocaleTimeString('ro-RO')} · ${a.x != null ? `poziție ${a.x}, ${a.y} pe hartă` : 'fără poziție'}${a.squad ? ` · grup ${a.squad}` : ''}</small></div>`).join('') : '<p style="color:var(--mute);font-size:14px">Nicio alertă încă. Apasă SOS în aplicație ca să testezi.</p>'}</div></main>`;
+  app.querySelectorAll('[data-ack]').forEach(b => b.onclick = async () => { b.disabled = true; await fetch(`/api/staff/incidents/${b.dataset.ack}/ack?key=${encodeURIComponent(key)}`, { method: 'POST' }).catch(() => { }); });
 }
 key ? start() : login();
 </script>
