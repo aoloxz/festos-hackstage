@@ -45,7 +45,9 @@ Fără server (ex. GitHub Pages, `python3 -m http.server` în `web/`), aplicați
 Privacy: profilul de pe server e doar un nume + culoare (fără email/telefon). Locația pleacă doar la membrii grupului, doar cât e pornit buddy mode, și stă doar în memoria serverului (nu se scrie pe disc). Din Permisiuni și date îți ștergi profilul, fit-urile și scorurile.
 
 Ce face PWA-ul:
-- **Hartă 2D** vectorială (SVG), 100% offline: pinch/drag, scene cu logo, artistul live pe chip, aglomerare, rute pe alei (Dijkstra), straturi: cozi live, CrowdPulse heatmap, apă, mâncare, prieteni, comoara.
+- **Hartă 2D** vectorială (SVG) în stilul Apple Maps, 100% offline: clădiri pseudo-3D pentru scene, baruri, food court, toalete, puncte medicale, apă, intrări și repere (turnul cu ceas, roata mare, farul); pinii rămân de aceeași mărime la orice zoom, iar detaliile (mese, umbrele, cabine, numele aleilor) apar doar de aproape. Straturi: cozi live, CrowdPulse heatmap, apă, mâncare, prieteni, comoara.
+- **Navigare pas cu pas**: instrucțiuni cu repere („Fă la dreapta la Turnul cu ceas”), ETA și ora sosirii, coada de la destinație, urmărire cu „Recentrează”, traseu roz în stilul GTA 6, simulare de mers pentru demo, scurtături la sosire (ex. meniul barului).
+- **Meniuri** pentru baruri și locurile cu mâncare (generate după tipul locației): prețuri, etichete (vegan, picant, fără gluten), alergeni UE, kcal și valori nutriționale, filtre, plus „Alergiile mele” care marchează automat produsele periculoase.
 - **Hartă 3D** three.js generată procedural (~150 KB gzip, încărcată doar la cerere): scene cu ecrane, lumini colorate, fascicule animate, public instanțiat, zi/noapte.
 - Toate funcțiile din brief, cu permisiuni reale (localizare, notificări, cameră) și ecran de consimțământ.
 - Ceas demo (Squad → Permisiuni și date) ca să vezi alte seturi; ×30 viteză.

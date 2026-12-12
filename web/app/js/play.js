@@ -197,20 +197,7 @@ function hunt(ctx) {
     <div class="section"><h3 style="margin-bottom:8px">Comori găsite</h3>${found.length ? found.map(t => `<div class="card row" style="margin-bottom:10px">${qr(t.id)}<div class="grow"><b>${t.prize}</b><p class="mute" style="font-size:13px;margin-top:6px">Arată codul la Merch Store ca să-ți ridici premiul.</p></div></div>`).join('') : '<p class="mute">Încă nimic. Ghicitorile vin ca notificări în timpul festivalului.</p>'}</div>
     <p class="note">Locul exact nu apare pe hartă: vezi doar o zonă aproximativă. Comoara se deblochează când ajungi fizic acolo (GPS).</p>`);
   $('[data-zone]', body)?.addEventListener('click', () => { closePage(); ctx.goMap({ focus: [tr.x, tr.y], layer: 'hunt' }); });
-  $('[data-sim]', body)?.addEventListener('click', () => { closePage(); ctx.goMap({ routeTo: [tr.x, tr.y], color: '#FDE047', layer: 'hunt' }); walkTo(tr.x, tr.y); });
-}
-function walkTo(x, y) {
-  const r = route([state.me.x, state.me.y], [x, y]);
-  const pts = r.pts; let i = 1;
-  const step = () => {
-    if (i >= pts.length) return;
-    const [tx, ty] = pts[i]; const dx = tx - state.me.x, dy = ty - state.me.y, d = Math.hypot(dx, dy);
-    const v = 28;
-    if (d < v) { state.me.x = tx; state.me.y = ty; i++; } else { state.me.x += dx / d * v; state.me.y += dy / d * v; }
-    import('./store.js').then(m => m.setMe(state.me.x, state.me.y, 'demo'));
-    setTimeout(step, 120);
-  };
-  step();
+  $('[data-sim]', body)?.addEventListener('click', () => { closePage(); ctx.goMap({ routeTo: [tr.x, tr.y], color: '#FDE047', layer: 'hunt', dest: { name: 'Zona comorii', sub: 'vânătoarea de comori' }, simulate: true }); });
 }
 export function onMove() {
   const tr = activeTreasure(); if (!tr) return;
