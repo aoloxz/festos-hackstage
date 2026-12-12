@@ -306,7 +306,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
       <div class="fit-cats section">${FIT_CATS.map(c => `<button class="fit-cat ${fitCat && fitCat !== c.id ? 'dim' : ''}" data-cat="${c.id}" aria-pressed="${fitCat === c.id}">
         ${categoryArt(c.id)}<span class="fc-txt"><b>${c.label}</b><small>${c.sub}</small><em>${count(c.id)} fit-uri</em></span></button>`).join('')}</div>
       ${cat ? `<div class="section enter-pop">
-        <div class="fit-rule">${icon('pin', 18)}<p><b>Doar poze făcute în festival.</b> Poza se face din aplicație, cu camera, iar locația GPS din momentul pozei trebuie să fie în interiorul festivalului. Pozele din galerie sau din afara festivalului nu sunt eligibile.</p></div>
+        <div class="fit-rule">${icon('pin', 18)}<p><b>Doar poze din festival.</b> Fă poza cu camera din aplicație sau alege una din galerie. Când postezi, locația GPS trebuie să fie în interiorul festivalului, iar pozele din galerie trebuie să fie din ultimele 24 de ore.</p></div>
         <button class="btn block" style="margin:14px 0 16px" data-shoot>${icon('camera', 18)}Postează fit-ul · ${cat.label}</button>
         ${live() ? `<p class="mute" style="font-size:12px;margin-bottom:10px"><span class="live-dot"></span>Live · ${inCat(liveFits).length} ${inCat(liveFits).length === 1 ? 'fit postat' : 'fit-uri postate'} în ${cat.label}, plus exemple demo</p>` : ''}
         <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" data-fit="${esc(f.id)}" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" loading="lazy" decoding="async">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
@@ -340,7 +340,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
     const paintMeta = () => {
       const i = idx(), f = shown[i]; if (!f) return;
       const on = liked(f);
-      meta.innerHTML = `<div class="grow"><b>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</b><small>Locul ${i + 1} din ${shown.length} · ${catLabel(f.category)}</small></div>
+      meta.innerHTML = `<div class="grow"><b>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</b><small>Locul ${i + 1} din ${shown.length} · ${catLabel(f.category)}${f.gallery ? ' · din galerie' : ''}</small></div>
         <button class="fv-like" ${canVote(f) ? '' : 'disabled'} aria-pressed="${on}" aria-label="${on ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 24, on ? 'fill="currentColor"' : '')}<span>${f.votes}</span></button>`;
       $('.fv-like', meta).onclick = () => { if (canVote(f)) vote(f.id, !!f.remote); };
     };
@@ -429,7 +429,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
   draw(); load();
 }
 
-// camera din aplicație (fără galerie): vizor live, declanșator, apoi confirmare.
+// camera din aplicație: vizor live, declanșator, apoi confirmare. Din galerie se poate alege o poză după acordul utilizatorului.
 // GPS-ul pornește odată cu camera, ca locația să fie cea din momentul pozei.
 async function fitCamera(category, onPost) {
   const cat = FIT_CATS.find(c => c.id === category);
@@ -437,7 +437,11 @@ async function fitCamera(category, onPost) {
   o.innerHTML = `<div class="fc-frame"><video playsinline autoplay muted></video><img hidden alt=""></div><canvas hidden></canvas>
     <div class="fc-top"><button class="glass-btn" data-x aria-label="Închide">${icon('close', 20)}</button><span class="glass-pill">${cat.label} · ${cat.sub}</span><button class="glass-btn" data-flip aria-label="Schimbă camera">${icon('flip', 20)}</button></div>
     <p class="fc-gps" data-gps>${icon('pin', 14)}Caut locația…</p>
-    <div class="fc-bottom"><button class="fc-shutter" data-snap aria-label="Fă poza"></button></div>
+    <div class="fc-bottom"><button class="glass-btn fc-gal" data-gal aria-label="Alege din galerie">${icon('image', 22)}</button><button class="fc-shutter" data-snap aria-label="Fă poza"></button><input type="file" accept="image/*" hidden data-gal-in></div>
+    <div class="fc-consent" data-consent hidden><div class="fcc-card" role="dialog" aria-modal="true" aria-labelledby="fcc-t">
+      <span class="fcc-ic">${icon('image', 26)}</span><h3 id="fcc-t">Permiți accesul la galerie?</h3>
+      <p>Alegi o poză din galerie pentru Fit Check. FestOS vede doar poza pe care o alegi. Ca să fie eligibilă, trebuie să fii în festival când o postezi, iar poza să fie din ultimele 24 de ore.</p>
+      <button class="btn block" data-consent-yes>Permite</button><button class="btn ghost block" data-consent-no>Nu acum</button></div></div>
     <div class="fc-bottom" data-confirm hidden><button class="btn ghost" data-retake>Refă</button><button class="btn" data-post>${icon('send', 18)}Postează în ${cat.label}</button></div>`;
   document.body.appendChild(o);
   const video = $('video', o), canvas = $('canvas', o), img = $('img', o), gpsEl = $('[data-gps]', o);
@@ -458,30 +462,83 @@ async function fitCamera(category, onPost) {
   $('[data-flip]', o).onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; start(); };
   $('[data-snap]', o).onclick = () => {
     if (!video.videoWidth) return;
-    // toate fit-urile au același format: 3:4, tăiat din centrul cadrului, 720 x 960
-    const vw = video.videoWidth, vh = video.videoHeight, R = 3 / 4;
-    const sw = vw / vh > R ? vh * R : vw, sh = vw / vh > R ? vh : vw / R;
-    canvas.width = 720; canvas.height = 960;
-    const c = canvas.getContext('2d');
-    if (facing === 'user') { c.translate(canvas.width, 0); c.scale(-1, 1); }
-    c.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
-    shot = { image: canvas.toDataURL('image/jpeg', .82), takenAt: Date.now() };
+    shot = { image: crop34(canvas, video, video.videoWidth, video.videoHeight, facing === 'user'), takenAt: Date.now(), source: 'camera' };
+    preview();
+  };
+  const preview = () => {
     img.src = shot.image; img.hidden = false; video.hidden = true; haptic(14);
     $('[data-snap]', o).parentElement.hidden = true; $('[data-confirm]', o).hidden = false;
     if (fixErr) { fixP = locate(); fixP.catch(() => { }); } // încă o încercare
+  };
+  // galeria: întâi acordul nostru (ținut minte), apoi selectorul de poze al telefonului
+  const galIn = $('[data-gal-in]', o), consent = $('[data-consent]', o);
+  const pick = () => { galIn.value = ''; galIn.click(); };
+  $('[data-gal]', o).onclick = () => { if (localStorage.getItem('festos.gallery') === 'yes') pick(); else { consent.hidden = false; haptic(8); } };
+  $('[data-consent-yes]', o).onclick = () => { localStorage.setItem('festos.gallery', 'yes'); consent.hidden = true; pick(); };
+  $('[data-consent-no]', o).onclick = () => { consent.hidden = true; };
+  galIn.onchange = async () => {
+    const file = galIn.files?.[0]; if (!file) return;
+    try {
+      const takenAt = await exifDate(file);
+      if (takenAt && Date.now() - takenAt > 24 * 3600_000) throw new Error('Poza e mai veche de 24 de ore. Alege una făcută în festival.');
+      const pic = await loadImage(file);
+      shot = { image: crop34(canvas, pic, pic.naturalWidth, pic.naturalHeight, false), takenAt, source: 'gallery' };
+      preview();
+    } catch (e) { toast('Poza nu se poate folosi', e.message); }
   };
   $('[data-retake]', o).onclick = () => { shot = null; img.hidden = true; video.hidden = false; $('[data-snap]', o).parentElement.hidden = false; $('[data-confirm]', o).hidden = true; fixP = locate(); fixP.catch(() => { }); };
   $('[data-post]', o).onclick = async () => {
     if (!shot || busy) return; busy = true; const b = $('[data-post]', o); b.disabled = true; b.textContent = 'Se verifică…';
     try {
       const f = fix || await fixP;
-      await onPost({ ...shot, ...f, category, source: 'camera' });
+      await onPost({ ...shot, ...f, category });
       close();
     } catch (e) { toast('Fit-ul nu a fost postat', e.message); b.disabled = false; b.innerHTML = `${icon('send', 18)}Postează în ${cat.label}`; }
     busy = false;
   };
   if (!navigator.mediaDevices?.getUserMedia) { close(); toast('Camera nu e disponibilă', 'Deschide aplicația pe telefon (HTTPS) ca să faci poza.'); return; }
   start();
+}
+// toate fit-urile au același format: 3:4, tăiat din centrul imaginii, 720 x 960
+function crop34(canvas, src, w, h, mirror) {
+  const R = 3 / 4, sw = w / h > R ? h * R : w, sh = w / h > R ? h : w / R;
+  canvas.width = 720; canvas.height = 960;
+  const c = canvas.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0);
+  if (mirror) { c.translate(canvas.width, 0); c.scale(-1, 1); }
+  c.drawImage(src, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', .82);
+}
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { URL.revokeObjectURL(url); res(im); };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Formatul pozei nu e suportat. Alege o poză JPEG sau PNG.')); };
+    im.src = url;
+  });
+}
+// data la care a fost făcută poza (EXIF DateTimeOriginal din JPEG); null dacă telefonul n-a trimis-o
+async function exifDate(file) {
+  try {
+    const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+    if (v.getUint16(0) !== 0xFFD8) return null;
+    let p = 2;
+    while (p + 4 < v.byteLength) {
+      const mk = v.getUint16(p), len = v.getUint16(p + 2);
+      if (mk === 0xFFE1 && v.getUint32(p + 4) === 0x45786966) { // "Exif"
+        const t = p + 10, le = v.getUint16(t) === 0x4949;
+        const u16 = o => v.getUint16(t + o, le), u32 = o => v.getUint32(t + o, le);
+        const find = (ifd, tag) => { const n = u16(ifd); for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; if (u16(e) === tag) return e; } return null; };
+        const str = e => { let s = ''; for (let i = 0, o = u32(e + 8); i < 19; i++) s += String.fromCharCode(v.getUint8(t + o + i)); return s; };
+        const ifd0 = u32(4), sub = find(ifd0, 0x8769);
+        const e = (sub && find(u32(sub + 8), 0x9003)) || find(ifd0, 0x0132);
+        const m = e && /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(str(e));
+        return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : null;
+      }
+      if ((mk & 0xFF00) !== 0xFF00 || mk === 0xFFDA) return null;
+      p += 2 + len;
+    }
+  } catch { }
+  return null;
 }
 // actualizări live când altcineva postează/votează
 function onFits(fn) { let t = 0; return on('net:fits', () => { clearTimeout(t); t = setTimeout(fn, 400); }); }

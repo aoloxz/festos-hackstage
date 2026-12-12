@@ -91,10 +91,17 @@ try {
   const inside = { lat: 44.2465, lon: 28.6232, accuracy: 20, source: 'camera', takenAt: Date.now() };
   const rules = await call('/api/fits/rules'); assert.deepEqual(rules.categories, ['solo', 'duo', 'grup']); assert.ok(rules.geofence);
   await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside } }), e => e.status === 400); // fără categorie
-  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery' } }), e => e.status === 422);
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery', takenAt: Date.now() - 2 * 86400_000 } }), e => e.status === 422); // galerie, poză veche
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery', lat: 44.43, lon: 26.10 } }), e => e.status === 403); // galerie, din afara festivalului
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'web' } }), e => e.status === 422);
   await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', lat: 44.43, lon: 26.10 } }), e => e.status === 403); // București
   await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', takenAt: Date.now() - 3600_000 } }), e => e.status === 422);
-  ok('Fit Check: refuză galeria, pozele vechi și pe cele din afara festivalului');
+  ok('Fit Check: refuză pozele vechi (și din galerie) și pe cele din afara festivalului');
+  const gal = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: Date.now() - 5 * 3600_000 } });
+  const gal2 = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: undefined } });
+  assert.equal((await call(`/api/fits/${gal.id}`)).fit.gallery, true);
+  await call(`/api/fits/${gal.id}`, { token: a.token, method: 'DELETE' }); await call(`/api/fits/${gal2.id}`, { token: a.token, method: 'DELETE' });
+  ok('Fit Check: acceptă poze din galerie din festival (cu sau fără data pozei)');
   const fit = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo' } });
   assert.equal(fit.category, 'duo');
   await assert.rejects(call(`/api/fits/${fit.id}/vote`, { token: a.token, method: 'POST' }), e => e.status === 409);
