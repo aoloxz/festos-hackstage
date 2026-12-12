@@ -61,6 +61,9 @@ const id = (n = 9) => randomBytes(n).toString('base64url');
 const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => { let c; do { c = Array.from({ length: 6 }, () => CODE_ABC[randomInt(CODE_ABC.length)]).join(''); } while (db.squads[c]); return c; };
 const clean = (s, max = 40) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+// nume fără emoji sau simboluri: litere (și cu diacritice), spațiu, punct, apostrof, cratimă; la grupuri și cifre
+const cleanName = (s, max = 40) => String(s ?? '').normalize('NFC').replace(/[^\p{L}\p{M} .'\u2019-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+const cleanGroup = (s, max = 30) => String(s ?? '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N} .'\u2019&!-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
 const publicUser = u => u && ({ id: u.id, name: u.name, color: u.color, handle: u.handle || null, photo: u.photo || null });
 const GROUP_COLORS = ['#D6FF54', '#22D3EE', '#F472B6', '#FB923C', '#A78BFA'];
@@ -176,7 +179,7 @@ const api = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + 
 api('GET', '/api/health', () => ({ ok: true, name: 'FestOS', version: VERSION, users: Object.keys(db.users).length, squads: Object.keys(db.squads).length, online: streams.size }));
 
 api('POST', '/api/users', async ({ body }) => {
-  const name = clean(body.name, 24) || 'Raver';
+  const name = cleanName(body.name, 24) || 'Raver';
   const u = { id: id(6), token: id(24), name, color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, squads: [], friends: [], reqIn: [] };
   if (body.handle) claimHandle(u, body.handle);
   if (body.fests) u.fests = cleanFests(body.fests);
@@ -187,7 +190,7 @@ api('POST', '/api/users', async ({ body }) => {
 });
 api('GET', '/api/me', ({ user }) => ({ user: { ...meView(user), token: undefined }, squad: squadView(db.squads[user.squad], user), squads: squadsView(user) }));
 api('PATCH', '/api/me', async ({ user, body }) => {
-  if (body.name) user.name = clean(body.name, 40) || user.name;
+  if (body.name !== undefined) { const n = cleanName(body.name, 40); if (n.length < 2) throw new HttpError(400, 'Numele poate avea doar litere, spații, punct, apostrof sau cratimă.'); user.name = n; }
   if (body.photo !== undefined) { if (body.photo) await savePhoto(user, body.photo); else if (user.photo) { unlink(path.join(MEDIA, path.basename(user.photo))).catch(() => {}); user.photo = null; } }
   if (body.handle !== undefined) claimHandle(user, body.handle);
   if (body.bio !== undefined) user.bio = clean(body.bio, 120);
@@ -252,8 +255,8 @@ async function sendVerify(u) {
   u.verify = codeRec(code);
 }
 api('POST', '/api/auth/signup', async ({ body }) => {
-  const email = clean(body.email, 80).toLowerCase(), name = clean(body.name, 40);
-  if (name.length < 2) throw new HttpError(400, 'Scrie-ți numele.');
+  const email = clean(body.email, 80).toLowerCase(), name = cleanName(body.name, 40);
+  if (name.length < 2) throw new HttpError(400, 'Scrie-ți numele: doar litere, spații, punct, apostrof sau cratimă.');
   if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Emailul nu pare corect.');
   if (String(body.password || '').length < 6) throw new HttpError(400, 'Parola are nevoie de minim 6 caractere.');
   if (byEmail(email)) throw new HttpError(409, 'Există deja un cont cu emailul ăsta. Intră în cont.');
@@ -378,7 +381,7 @@ function addToSquad(u, s) {
 const reply = u => ({ squad: squadView(db.squads[u.squad], u), squads: squadsView(u) });
 api('POST', '/api/squads', ({ user, body }) => {
   const code = newCode();
-  const s = db.squads[code] = { code, name: clean(body.name, 30) || `Gașca lui ${user.name.split(' ')[0]}`, owner: user.id, members: [], created: Date.now(), color: pickColor(user) };
+  const s = db.squads[code] = { code, name: cleanGroup(body.name, 30) || `Gașca lui ${user.name.split(' ')[0]}`, owner: user.id, members: [], created: Date.now(), color: pickColor(user) };
   try { addToSquad(user, s); } catch (e) { delete db.squads[code]; throw e; }
   persist();
   return reply(user);
@@ -408,7 +411,7 @@ api('POST', '/api/squads/active', ({ user, body }) => {
 api('PATCH', '/api/squads/:code', ({ user, params, body }) => {
   const s = db.squads[clean(params.code, 12).toUpperCase()];
   if (!s?.members.includes(user.id)) throw new HttpError(404, 'Nu ești în acest grup.');
-  if (body.name) s.name = clean(body.name, 30) || s.name;
+  if (body.name) s.name = cleanGroup(body.name, 30) || s.name;
   if (GROUP_COLORS.includes(body.color)) s.color = body.color;
   persist(); toSquad(s, 'squad', null, user.id); return reply(user);
 });
