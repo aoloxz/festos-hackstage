@@ -5,7 +5,7 @@ import {
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
-import { initHub, openHub, hubOpen, openWallet, openTicket, openTopUp, festAccount } from './hub.js';
+import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, festAccount } from './hub.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
 import { openMenu, hasMenu, openOrder, activeOrders, orderStatus, tickOrders, initOrders } from './menu.js';
@@ -480,13 +480,32 @@ function squadCard() {
     </div>`;
 }
 
+// prietenul pe hartă: prietenii se văd doar cu buddy mode pornit (consimțământ de ambele părți)
+function showFriendAt(f) {
+  const go2 = () => goMap({ focus: [f.loc.x, f.loc.y], layer: 'friends' });
+  if (!f?.loc) return;
+  if (state.buddy) go2(); else { go('squad'); setTimeout(() => toggleBuddy(go2), 300); }
+}
+// prietenii FestOS (după @handle) care vin la festivalul ăsta
+function festFriendsCard() {
+  if (!net.ok || !net.user || !state.account) return '';
+  const here = net.friends.filter(f => f.going === (state.activeFest || 'vyra') || f.loc);
+  const others = net.friends.length - here.length;
+  return `<div class="section card ff-card">
+    <div class="row"><div class="grow"><h3>Prieteni la ${esc(FESTIVAL.name)}</h3><p class="mute" style="font-size:13px;margin-top:3px">${here.length ? `${here.length} ${here.length === 1 ? 'prieten vine' : 'prieteni vin'} și ${here.length === 1 ? 'el' : 'ei'}` : 'Niciun prieten nu a anunțat încă că vine.'}</p></div>
+      <button class="btn small ghost" data-act="friends-all">${icon('users', 16)}Toți</button></div>
+    ${here.length ? `<div class="list" style="margin-top:8px">${here.map(f => `<button ${f.loc ? `data-ff="${f.id}"` : 'data-act="friends-all"'}><span class="avatar round" style="display:grid;place-items:center;background:${f.color};color:#0b0612;font:800 17px var(--display)">${esc(f.name[0])}</span><span class="grow"><h3>${esc(f.name)}</h3><p class="mute" style="font-size:12.5px">@${esc(f.handle)} · ${f.loc ? '<span style="color:var(--lime)">aici acum, vezi pe hartă</span>' : 'are bilet'}</p></span>${f.loc ? icon('map', 18) : ''}</button>`).join('')}</div>` : ''}
+    ${others > 0 ? `<p class="mute" style="font-size:12.5px;margin-top:10px">Încă ${others} ${others === 1 ? 'prieten merge' : 'prieteni merg'} la alte festivaluri.</p>` : ''}
+  </div>`;
+}
 function renderSquad() {
   const el = $('#squad');
   const fr = friends();
   const liveSquad = net.ok && net.squad;
   el.innerHTML = `${topbar()}
-    <h1>Social</h1><p class="mute" style="margin-top:6px">${liveSquad ? `${net.squad.members.length} ${net.squad.members.length === 1 ? 'persoană' : 'persoane'} în grup` : `Grupul tău: ${fr.length + 1} persoane`}</p>
+    <h1>Social</h1><p class="mute" style="margin-top:6px">${liveSquad ? `${net.squad.members.length} ${net.squad.members.length === 1 ? 'persoană' : 'persoane'} în grup` : net.friends.length ? `${net.friends.length} ${net.friends.length === 1 ? 'prieten' : 'prieteni'} pe FestOS` : `Grupul tău: ${fr.length + 1} persoane`}</p>
     ${squadCard()}
+    ${festFriendsCard()}
     <div class="section card">
       <div class="row"><div class="grow"><h3>Buddy mode</h3><p class="mute" style="font-size:13px;margin-top:3px">Vă vedeți pe hartă doar cât e pornit, doar cu acordul fiecăruia.</p></div>
         <button class="switch" role="switch" aria-checked="${state.buddy}" data-act="buddy" aria-label="Buddy mode"></button></div>
@@ -509,6 +528,8 @@ function renderSquad() {
     <div class="section note">${net.ok ? 'Cu semnal, grupul se sincronizează prin serverul FestOS: locația pleacă doar la membrii grupului, doar cât e pornit buddy mode, și nu se salvează. Fără semnal, aplicația iOS trimite pozițiile direct telefon la telefon prin Bluetooth și Wi-Fi.' : 'Serverul FestOS nu e disponibil aici, deci prietenii sunt simulați. Pe serverul FestOS (ex. Railway) creezi grupuri reale cu invitație. Offline, aplicația iOS folosește Bluetooth și Wi-Fi direct.'}</div>
     <div class="section"><button class="btn ghost block" data-act="settings">${icon('settings', 18)}Permisiuni și date</button></div>`;
   bindCommon(el);
+  $$('[data-ff]', el).forEach(b => b.onclick = () => showFriendAt(net.friends.find(x => x.id === b.dataset.ff)));
+  $$('[data-act="friends-all"]', el).forEach(b => b.onclick = () => { heroRun(false); openProfile(); });
   bindSos($('[data-act="sos-hold"]', el));
 }
 
@@ -655,6 +676,7 @@ async function joinFlow(code) {
 // evenimente live de la grup
 const nameOf = d => d?.from?.name || d?.user?.name || d?.by?.name || 'Cineva';
 on('net', () => { if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
+on('net:friends', () => { if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('friends', () => { map2d?.update(); if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('queues', () => map2d?.update());
 on('wallet', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
@@ -676,13 +698,13 @@ on('net:sos', d => {
   const g = sh.querySelector('[data-go-sos]'); if (g) g.onclick = () => { closeSheet(); goMap({ routeTo: [d.x, d.y], color: '#FF4D6D', layer: 'friends', dest: { name: nameOf(d), sub: 'SOS' } }); };
 });
 
-function toggleBuddy() {
+function toggleBuddy(after) {
   if (!state.buddy) {
     openSheet(`<h2>Pornești buddy mode?</h2>
-      <p style="margin:10px 0" class="mute">Prietenii din grup îți vor vedea poziția pe hartă, iar tu pe a lor. Fiecare persoană trebuie să accepte separat. Poți opri oricând; poziția nu se păstrează după festival.</p>
+      <p style="margin:10px 0" class="mute">Prietenii din grup și prietenii tăi FestOS îți vor vedea poziția pe hartă, iar tu pe a lor. Fiecare persoană trebuie să accepte separat. Poți opri oricând; poziția nu se păstrează după festival.</p>
       <div class="note" style="margin-bottom:14px">Fără semnal, aplicația iOS trimite pozițiile direct între telefoane prin Bluetooth/Wi-Fi.</div>
       <button class="btn block" data-yes>Accept și pornesc</button>`);
-    $('.sheet [data-yes]').onclick = () => { state.buddy = true; save(); closeSheet(); renderSquad(); map2d?.update(); N.shareNow(); toast('Buddy mode pornit', net.squad ? 'Grupul îți vede poziția. Fiecare prieten își pornește separat buddy mode.' : 'Radu, Ana, Vlad și Ioana au acceptat.'); };
+    $('.sheet [data-yes]').onclick = () => { state.buddy = true; save(); closeSheet(); renderSquad(); map2d?.update(); N.shareNow(); toast('Buddy mode pornit', net.squad || net.friends.length ? 'Prietenii îți văd poziția cât e pornit. Fiecare își pornește separat buddy mode.' : 'Radu, Ana, Vlad și Ioana au acceptat.'); after?.(); };
   } else { state.buddy = false; save(); N.shareTick(); renderSquad(); map2d?.update(); }
 }
 
@@ -846,7 +868,7 @@ const embedded = new URLSearchParams(location.search).has('embed');
 if (embedded) document.body.classList.add('embed');
 if (new URLSearchParams(location.search).has('inframe')) document.body.classList.add('inframe');
 // FestOS hub: fără cont sau fără festival deschis, pornești din lista de festivaluri; ?hub îl deschide oricum (pentru capturi)
-initHub({ enter: () => { current === 'home' ? (renderHome(), placeIndicator()) : go('home'); if (!state.onboarded && !embedded) onboarding(); else startDemoMoments(); } });
+initHub({ showFriend: f => showFriendAt(f), enter: () => { current === 'home' ? (renderHome(), placeIndicator()) : go('home'); if (!state.onboarded && !embedded) onboarding(); else startDemoMoments(); } });
 const wantHub = new URLSearchParams(location.search).has('hub');
 if (wantHub || (!embedded && (!state.account || !state.activeFest || !festAccount(state.activeFest).linked))) { heroRun(false); openHub(); }
 else if (!state.onboarded && !embedded) onboarding(); else startDemoMoments();

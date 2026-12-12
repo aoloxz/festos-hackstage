@@ -6,7 +6,7 @@ export const FESTIVAL = {
   poweredBy: 'FestOS',
   edition: '2027',
   dates: '8 – 11 iulie 2027',
-  place: 'Litoral, plajă demo',
+  place: 'Litoral',
   // perimetrul pentru Fit Check (în modul fără server); serverul are propriul FESTOS_GEOFENCE
   geo: { lat: 44.2465, lon: 28.6232, r: 1200 },
 };

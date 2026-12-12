@@ -82,6 +82,7 @@ Pentru test cu prieteni: cu semnal, setează serverul FestOS și intrați în ac
 
 FestOS e hub-ul, iar festivalurile partenere au fiecare aplicația lor pe platformă (VYRA e primul partener, restul sunt fictive și „în curând”).
 - Cont FestOS (nume, email, poză opțională), apoi **Adaugă bilet**: scanezi QR-ul (camera, `BarcodeDetector` unde există; pe iPhone scrii codul) sau scrii codul (orice cod `VYRA-27-…` valid ca format, ex. `VYRA-27-GA-4H2P`).
+- **Rețeaua FestOS**: cont cu email, parolă (scrypt pe server) și **@handle unic** verificat live. Profil „Contul meu” cu festivalurile la care ai fost (logo-uri), statistici, editare. Cauți prieteni după @handle, trimiți sau accepți cereri, vezi la ce festival merg și, la festival, unde sunt pe hartă (doar cu buddy mode pornit de ambele părți). În aplicația VYRA, Social → „Prieteni la VYRA”. API: `/api/auth/signup|login`, `/api/handles/:h`, `/api/people?q=`, `/api/friends`.
 - **Cont de test**: `test@festos.app` / `Vyra2027`, deja înscris la VYRA cu bilet VIP, brățară legată și 240 lei sold. Pe desktop, `/app/` se deschide într-o ramă de iPhone (`?noframe` o dezactivează).
 - Contul la festival: îl legi pe cel existent (email + cod) sau îți faci unul nou cu poza ta (pentru intrare și plata cu brățara).
 - Portofel per festival: sold, top-up (Apple Pay / card, simulate), istoric, bilet cu QR. Comenzile din meniu se plătesc din sold.

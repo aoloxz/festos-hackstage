@@ -97,6 +97,23 @@ try {
   await call('/api/me', { token: b.token, method: 'DELETE' });
   await assert.rejects(call('/api/me', { token: b.token }), e => e.status === 401);
   assert.equal((await call('/api/squad', { token: a.token })).squad.members.length, 1); ok('ștergerea contului scoate tot');
+  // conturi cu parolă, @handle unic, prieteni
+  const u1 = (await call('/api/auth/signup', { method: 'POST', body: { name: 'Ana Test', email: 'ana@t.ro', password: 'parola1', handle: 'Ana.Test' } })).user;
+  assert.equal(u1.handle, 'ana.test'); ok('cont nou cu @handle');
+  await assert.rejects(call('/api/auth/signup', { method: 'POST', body: { name: 'Alt', email: 'alt@t.ro', password: 'parola1', handle: 'ana.test' } }), e => e.status === 409); ok('handle-ul e unic');
+  assert.equal((await call('/api/handles/ana.test')).available, false);
+  await assert.rejects(call('/api/auth/login', { method: 'POST', body: { email: 'ana@t.ro', password: 'gresit' } }), e => e.status === 401);
+  const u1b = (await call('/api/auth/login', { method: 'POST', body: { email: 'ana@t.ro', password: 'parola1' } })).user; assert.equal(u1b.token, u1.token); ok('login cu parolă');
+  const u2 = (await call('/api/auth/signup', { method: 'POST', body: { name: 'Bob Test', email: 'bob@t.ro', password: 'parola2', handle: 'bob_t', going: 'vyra' } })).user;
+  assert.equal((await call('/api/people?q=bob', { token: u1.token })).people[0].handle, 'bob_t'); ok('căutare după handle');
+  assert.equal((await call('/api/friends/bob_t', { token: u1.token, method: 'POST' })).status, 'requested');
+  assert.equal((await call('/api/friends', { token: u2.token })).requests[0].handle, 'ana.test');
+  assert.equal((await call('/api/friends/ana.test', { token: u2.token, method: 'POST' })).status, 'friends');
+  await call('/api/location', { token: u2.token, method: 'POST', body: { x: 500, y: 600 } });
+  const f1 = (await call('/api/friends', { token: u1.token })).friends[0]; assert.equal(f1.going, 'vyra'); assert.equal(f1.loc.x, 500); ok('cerere acceptată, prietenul se vede pe hartă');
+  const t = (await call('/api/auth/login', { method: 'POST', body: { email: 'test@festos.app', password: 'Vyra2027' } })).user;
+  assert.ok((await call('/api/friends', { token: t.token })).friends.length >= 4); ok('contul de test are prieteni');
+  await assert.rejects(call('/api/me', { token: t.token, method: 'DELETE' }), e => e.status === 403); ok('contul de test nu se poate șterge');
   sa.close(); sb.close();
   console.log('\nToate testele au trecut.');
 } catch (e) { console.error('\n✗', e); process.exitCode = 1; }

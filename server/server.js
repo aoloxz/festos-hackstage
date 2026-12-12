@@ -4,7 +4,7 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, rename, unlink, stat } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, timingSafeEqual, scryptSync } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -51,7 +51,30 @@ const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => { let c; do { c = Array.from({ length: 6 }, () => CODE_ABC[randomInt(CODE_ABC.length)]).join(''); } while (db.squads[c]); return c; };
 const clean = (s, max = 40) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
 const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
-const publicUser = u => u && ({ id: u.id, name: u.name, color: u.color });
+const publicUser = u => u && ({ id: u.id, name: u.name, color: u.color, handle: u.handle || null });
+// handle: @nume unic, 3–20 caractere: litere mici, cifre, punct, underscore
+const HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{1,18})[a-z0-9]$/;
+const normHandle = h => String(h ?? '').trim().replace(/^@/, '').toLowerCase();
+const byHandle = h => Object.values(db.users).find(u => u.handle === h);
+const FESTS = ['vyra', 'moko', 'playa-rush', 'lunex', 'marelo', 'bassyard', 'zunya', 'wild-hour', 'avora', 'solrift', 'orvia', 'naeva', 'fluxa'];
+const cleanFests = a => Array.isArray(a) ? [...new Set(a.map(x => clean(x, 20)).filter(x => FESTS.includes(x)))].slice(0, 20) : [];
+function claimHandle(u, raw) {
+  const h = normHandle(raw);
+  if (!HANDLE_RE.test(h)) throw new HttpError(400, 'Handle-ul are 3–20 caractere: litere mici, cifre, punct sau _.');
+  const other = byHandle(h);
+  if (other && other.id !== u.id) throw new HttpError(409, `@${h} e deja folosit.`);
+  u.handle = h;
+}
+// profilul văzut de alții: prietenii îți văd și locația, dar doar cât ai buddy mode pornit
+function profileView(u, me) {
+  const friend = !!me?.friends?.includes(u.id);
+  const l = friend ? live.get(u.id) : null;
+  return {
+    ...publicUser(u), bio: u.bio || '', fests: u.fests || [], going: u.going || null,
+    friends: (u.friends || []).length, friend, requested: !!u.reqIn?.includes(me?.id), wantsMe: !!me?.reqIn?.includes(u.id),
+    online: streams.has(u.id) || !!u.seed, loc: l && Date.now() - l.at < 30 * 60000 ? l : null,
+  };
+}
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
@@ -132,25 +155,107 @@ api('GET', '/api/health', () => ({ ok: true, name: 'FestOS', version: VERSION, u
 
 api('POST', '/api/users', async ({ body }) => {
   const name = clean(body.name, 24) || 'Raver';
-  const u = { id: id(6), token: id(24), name, color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null };
+  const u = { id: id(6), token: id(24), name, color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, friends: [], reqIn: [] };
+  if (body.handle) claimHandle(u, body.handle);
+  if (body.fests) u.fests = cleanFests(body.fests);
+  if (body.going) u.going = cleanFests([body.going])[0] || null;
+  if (body.friendsWith) for (const h of [].concat(body.friendsWith).slice(0, 10)) { const f = byHandle(normHandle(h)); if (f && f.seed) befriend(u, f); }
   db.users[u.id] = u; persist();
   return { user: { ...publicUser(u), token: u.token } };
 });
-api('GET', '/api/me', ({ user }) => ({ user: publicUser(user), squad: squadView(db.squads[user.squad], user) }));
+api('GET', '/api/me', ({ user }) => ({ user: { ...meView(user), token: undefined }, squad: squadView(db.squads[user.squad], user) }));
 api('PATCH', '/api/me', ({ user, body }) => {
   if (body.name) user.name = clean(body.name, 24) || user.name;
+  if (body.handle !== undefined) claimHandle(user, body.handle);
+  if (body.bio !== undefined) user.bio = clean(body.bio, 120);
+  if (body.fests !== undefined) user.fests = cleanFests(body.fests);
+  if (body.going !== undefined) user.going = cleanFests([body.going])[0] || null;
   persist(); toSquad(db.squads[user.squad], 'squad', null);
-  return { user: publicUser(user) };
+  return { user: { ...meView(user), token: undefined } };
 });
 // dreptul de a fi uitat: șterge tot ce ține de utilizator
 api('DELETE', '/api/me', async ({ user }) => {
+  if (user.id === 'test-andrei') throw new HttpError(403, 'Contul de test nu poate fi șters.');
   leaveSquad(user);
   for (const f of Object.values(db.fits)) {
     if (f.user === user.id) { delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); }
     else if (f.voters?.includes(user.id)) f.voters = f.voters.filter(v => v !== user.id);
   }
+  for (const o of Object.values(db.users)) { if (o.friends) o.friends = o.friends.filter(f => f !== user.id); if (o.reqIn) o.reqIn = o.reqIn.filter(f => f !== user.id); }
   delete db.scores[user.id]; delete db.users[user.id]; live.delete(user.id);
   persist(); return { ok: true };
+});
+
+// ---- cont FestOS cu email și parolă (parola: scrypt cu sare, niciodată în clar) ----
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const hashPw = (pw, salt = randomBytes(16).toString('hex')) => `${salt}:${scryptSync(String(pw), salt, 32).toString('hex')}`;
+const checkPw = (pw, stored) => { if (!stored) return false; const [salt, h] = stored.split(':'); const a = Buffer.from(h, 'hex'), b = scryptSync(String(pw), salt, 32); return a.length === b.length && timingSafeEqual(a, b); };
+const byEmail = e => Object.values(db.users).find(u => u.email === e);
+const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, bio: u.bio || '', fests: u.fests || [], going: u.going || null });
+api('POST', '/api/auth/signup', ({ body }) => {
+  const email = clean(body.email, 80).toLowerCase(), name = clean(body.name, 40);
+  if (name.length < 2) throw new HttpError(400, 'Scrie-ți numele.');
+  if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Emailul nu pare corect.');
+  if (String(body.password || '').length < 6) throw new HttpError(400, 'Parola are nevoie de minim 6 caractere.');
+  if (byEmail(email)) throw new HttpError(409, 'Există deja un cont cu emailul ăsta. Intră în cont.');
+  const u = { id: id(6), token: id(24), name, email, pw: hashPw(body.password), color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, friends: [], reqIn: [] };
+  claimHandle(u, body.handle);
+  u.fests = cleanFests(body.fests); u.going = cleanFests([body.going])[0] || null;
+  db.users[u.id] = u; persist();
+  return { user: meView(u) };
+});
+const loginFails = new Map();
+api('POST', '/api/auth/login', ({ body }) => {
+  const email = clean(body.email, 80).toLowerCase();
+  const f = loginFails.get(email) || { n: 0, t: 0 };
+  if (f.n >= 8 && Date.now() - f.t < 10 * 60000) throw new HttpError(429, 'Prea multe încercări. Mai încearcă peste 10 minute.');
+  const u = byEmail(email);
+  if (!u || !checkPw(body.password, u.pw)) { loginFails.set(email, { n: f.n + 1, t: Date.now() }); throw new HttpError(401, 'Email sau parolă greșite.'); }
+  loginFails.delete(email);
+  if (!u.token) u.token = id(24);
+  persist(); return { user: meView(u) };
+});
+
+// ---- handle, căutare, prieteni ----
+function befriend(a, b) {
+  a.friends = [...new Set([...(a.friends || []), b.id])]; b.friends = [...new Set([...(b.friends || []), a.id])];
+  a.reqIn = (a.reqIn || []).filter(x => x !== b.id); b.reqIn = (b.reqIn || []).filter(x => x !== a.id);
+}
+const friendTarget = (user, params) => {
+  const o = byHandle(normHandle(params.handle));
+  if (!o) throw new HttpError(404, 'Nu există nimeni cu acest handle.');
+  if (o.id === user.id) throw new HttpError(400, 'Ăsta ești tu.');
+  return o;
+};
+api('GET', '/api/handles/:handle', ({ params }) => {
+  const h = normHandle(decodeURIComponent(params.handle));
+  return { handle: h, valid: HANDLE_RE.test(h), available: HANDLE_RE.test(h) && !byHandle(h) };
+});
+api('GET', '/api/people', ({ user, url }) => {
+  const q = normHandle(url.searchParams.get('q')).slice(0, 30);
+  if (q.length < 2) return { people: [] };
+  const people = Object.values(db.users).filter(u => u.id !== user.id && u.handle && (u.handle.includes(q) || u.name.toLowerCase().includes(q)))
+    .sort((a, b) => (b.handle.startsWith(q) - a.handle.startsWith(q))).slice(0, 12).map(u => profileView(u, user));
+  return { people };
+});
+api('GET', '/api/people/:handle', ({ user, params }) => ({ person: profileView(friendTarget(user, params), user) }));
+api('GET', '/api/friends', ({ user }) => ({
+  friends: (user.friends || []).map(f => db.users[f]).filter(Boolean).map(u => profileView(u, user)),
+  requests: (user.reqIn || []).map(f => db.users[f]).filter(Boolean).map(u => profileView(u, user)),
+}));
+api('POST', '/api/friends/:handle', ({ user, params }) => {
+  const o = friendTarget(user, params);
+  if (user.friends?.includes(o.id)) return { status: 'friends' };
+  if (user.reqIn?.includes(o.id) || o.seed) { befriend(user, o); persist(); push(o.id, 'friends', null); return { status: 'friends' }; }
+  o.reqIn = [...new Set([...(o.reqIn || []), user.id])]; persist();
+  push(o.id, 'friend-request', { from: publicUser(user) });
+  return { status: 'requested' };
+});
+api('DELETE', '/api/friends/:handle', ({ user, params }) => {
+  const o = friendTarget(user, params);
+  user.friends = (user.friends || []).filter(x => x !== o.id); o.friends = (o.friends || []).filter(x => x !== user.id);
+  user.reqIn = (user.reqIn || []).filter(x => x !== o.id); o.reqIn = (o.reqIn || []).filter(x => x !== user.id);
+  persist(); push(o.id, 'friends', null); return { ok: true };
 });
 
 // ---- grupuri ----
@@ -183,12 +288,13 @@ api('GET', '/api/squad', ({ user }) => ({ squad: squadView(db.squads[user.squad]
 // locația: doar în memorie, doar pentru membrii grupului, doar cât e pornit buddy mode
 api('POST', '/api/location', ({ user, body }) => {
   const s = db.squads[user.squad];
-  if (body.sharing === false) { live.delete(user.id); toSquad(s, 'loc', { id: user.id, loc: null }, user.id); return { ok: true }; }
+  if (body.sharing === false) { live.delete(user.id); toSquad(s, 'loc', { id: user.id, loc: null }, user.id); for (const f of user.friends || []) push(f, 'friend-loc', { id: user.id, loc: null }); return { ok: true }; }
   const x = num(body.x, 0, 1000), y = num(body.y, 0, 1400);
   if (x == null || y == null) throw new HttpError(400, 'Poziție invalidă.');
   const loc = { x: Math.round(x), y: Math.round(y), at: Date.now(), battery: num(body.battery, 0, 100), mode: body.mode === 'gps' ? 'gps' : 'demo' };
   live.set(user.id, loc);
   toSquad(s, 'loc', { id: user.id, loc }, user.id);
+  for (const f of user.friends || []) if (!s?.members.includes(f)) push(f, 'friend-loc', { id: user.id, loc });
   return { ok: true };
 });
 api('POST', '/api/sos', ({ user, body }) => {
@@ -377,7 +483,7 @@ const server = http.createServer(async (req, res) => {
       for (const r of routes) {
         if (r.method !== req.method) continue;
         const m = r.re.exec(p); if (!m) continue;
-        const open = p === '/api/health' || p === '/api/fits/rules' || (p === '/api/users' && req.method === 'POST') || p.startsWith('/api/staff/') || p.endsWith('/preview');
+        const open = p === '/api/health' || p.startsWith('/api/handles/') || p === '/api/fits/rules' || (p === '/api/users' && req.method === 'POST') || p.startsWith('/api/auth/') || p.startsWith('/api/staff/') || p.endsWith('/preview');
         const ctx = { req, url, params: m.groups || {}, body: req.method === 'GET' ? {} : await readBody(req) };
         // lista de fit-uri se vede și fără cont (votul și postarea cer doar un nume, fără grup)
         if (p === '/api/fits' && req.method === 'GET') { try { ctx.user = auth(req, url); } catch { ctx.user = { id: null }; } }
@@ -405,6 +511,33 @@ const server = http.createServer(async (req, res) => {
 });
 
 await load();
+// comunitatea de pornire: câțiva participanți VYRA cu profil public, ca rețeaua să nu fie goală la prima deschidere
+const SEED = [
+  { handle: 'ioana.m', name: 'Ioana Marin', color: '#4ADE80', fests: ['vyra', 'moko', 'marelo'], going: 'vyra', bio: 'Drum & bass și răsărituri pe plajă.', at: [700, 980] },
+  { handle: 'vlad.rave', name: 'Vlad Ionescu', color: '#FDE047', fests: ['vyra', 'bassyard', 'lunex', 'wild-hour'], going: 'vyra', bio: 'Rândul doi la Main Stage, mereu.', at: [520, 330] },
+  { handle: 'ana.popa', name: 'Ana Popa', color: '#F472B6', fests: ['vyra', 'playa-rush'], going: 'vyra', bio: 'Fit Check champion 2026.', at: [300, 650] },
+  { handle: 'radu.s', name: 'Radu Stan', color: '#22D3EE', fests: ['vyra', 'zunya', 'solrift', 'naeva'], going: 'vyra', bio: 'Techno, cafea, repeat.', at: [610, 760] },
+  { handle: 'mara.dnb', name: 'Mara Dobre', color: '#A78BFA', fests: ['lunex', 'orvia'], going: 'lunex', bio: '', at: null },
+  { handle: 'tudor.fx', name: 'Tudor Fx', color: '#FB923C', fests: ['vyra', 'moko', 'fluxa'], going: 'moko', bio: 'Fac poze la festivaluri.', at: null },
+];
+for (const p of SEED) {
+  let u = byHandle(p.handle);
+  if (!u) { u = { id: 'seed-' + p.handle.replace(/\W/g, ''), token: null, created: Date.now(), squad: null, friends: [], reqIn: [] }; db.users[u.id] = u; }
+  Object.assign(u, { seed: true, handle: p.handle, name: p.name, color: p.color, fests: p.fests, going: p.going, bio: p.bio, home: p.at });
+}
+// contul de test: test@festos.app / Vyra2027, prieten cu participanții de mai sus, cu o cerere de prietenie în așteptare
+{
+  let t = byEmail('test@festos.app');
+  if (!t) { t = { id: 'test-andrei', token: id(24), created: Date.now(), squad: null, friends: [], reqIn: [], color: '#D6FF54' }; db.users[t.id] = t; }
+  Object.assign(t, { email: 'test@festos.app', name: 'Andrei Popescu', handle: 'andrei.popescu', bio: 'Primul la poartă, ultimul la after.', fests: ['vyra', 'moko', 'playa-rush', 'lunex', 'bassyard'], going: 'vyra' });
+  if (!checkPw('Vyra2027', t.pw)) t.pw = hashPw('Vyra2027');
+  for (const h of ['ioana.m', 'vlad.rave', 'ana.popa', 'radu.s', 'tudor.fx']) { const f = byHandle(h); if (f && !t.friends.includes(f.id)) befriend(t, f); }
+  const mara = byHandle('mara.dnb'); if (mara && !t.friends.includes(mara.id) && !t.reqIn.includes(mara.id)) t.reqIn.push(mara.id);
+}
+// participanții de pornire se mișcă puțin prin festival (doar cei care sunt la VYRA)
+const seedTick = () => { const t = Date.now() / 1000; let i = 0; for (const u of Object.values(db.users)) if (u.seed && u.home) { i++; const loc = { x: Math.round(u.home[0] + Math.sin(t / 40 + i * 2) * 26), y: Math.round(u.home[1] + Math.cos(t / 50 + i) * 22), at: Date.now(), battery: 90 - i * 13, mode: 'gps' }; live.set(u.id, loc); for (const f of u.friends || []) push(f, 'friend-loc', { id: u.id, loc }); } };
+seedTick(); setInterval(seedTick, 15_000).unref();
+persist();
 server.listen(PORT, () => console.log(`FestOS ${VERSION} pornit pe :${PORT} · date în ${DATA_DIR}${existsSync(DB_FILE) ? '' : ' (nou)'}`));
 const bye = () => { clearTimeout(saveTimer); writeFile(DB_FILE, JSON.stringify(db)).finally(() => process.exit(0)); };
 process.on('SIGTERM', bye); process.on('SIGINT', bye);
