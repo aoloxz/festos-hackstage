@@ -497,6 +497,9 @@ const server = http.createServer(async (req, res) => {
     const j = /^\/j\/([A-Za-z0-9]{4,12})\/?$/.exec(p);
     if (j) { res.writeHead(302, { location: `/app/?join=${j[1].toUpperCase()}` }); return res.end(); }
     if (p.startsWith('/media/')) { if (await serveFile(res, MEDIA, p.slice(7), 'public, max-age=86400')) return; throw new HttpError(404, 'Nu există.'); }
+    // site-ul deschide direct aplicația (login-ul FestOS); prezentarea rămâne la /site
+    if (p === '/' || p === '/index.html') { res.writeHead(302, { location: '/app/' + (url.search || '') }); return res.end(); }
+    if (p === '/site' || p === '/site/') { if (await serveFile(res, WEB, '/index.html', 'no-cache')) return; }
     if (p === '/staff' ) { res.writeHead(301, { location: '/staff/' }); return res.end(); }
     const noCache = p.endsWith('/') || /\.(html|js|mjs|css|webmanifest)$/.test(p);
     if (await serveFile(res, WEB, p, noCache ? 'no-cache' : 'public, max-age=86400')) return;

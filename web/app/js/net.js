@@ -31,7 +31,7 @@ export async function api(path, { method = 'GET', body, timeout = 10000 } = {}) 
   } catch { throw new Error(navigator.onLine ? 'Serverul FestOS nu răspunde.' : 'Nu ai semnal. Încearcă din nou când revine.'); }
   finally { clearTimeout(tm); }
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && net.user) { net.user = null; net.squad = null; persist(); applySquad(); }
+  if (r.status === 401 && net.user) { net.user = null; net.squad = null; persist(); applySquad(); closeStream(); emit('session-expired'); }
   if (!r.ok) throw new Error(j.error || `Eroare ${r.status}`);
   return j;
 }
@@ -43,7 +43,7 @@ export async function connect(base = net.base) {
   catch { net.ok = false; }
   if (net.ok && net.user) {
     try { const me = await api('/api/me'); net.user = { ...net.user, ...me.user }; net.squad = me.squad; persist(); }
-    catch { /* token expirat: rămânem fără cont până creează altul */ }
+    catch { /* token expirat: api() a emis 'session-expired', hub-ul cere login din nou */ }
   }
   applySquad();
   if (net.ok && net.user) openStream(); else closeStream();
