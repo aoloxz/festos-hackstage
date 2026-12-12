@@ -7,7 +7,8 @@ import {
 import { portrait, stageLogo, icon } from './art.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
-import { openMenu, hasMenu } from './menu.js';
+import { openMenu, hasMenu, openOrder, activeOrders, orderStatus, tickOrders, initOrders } from './menu.js';
+import { openSearch, initSearch } from './search.js';
 import * as Nav from './nav.js';
 import * as play from './play.js';
 import * as N from './net.js';
@@ -56,6 +57,9 @@ function heatIndex() {
   const h = (now() % 1440) / 60;
   return Math.round(24 + 9 * Math.max(0, Math.sin(((h - 9) / 24) * Math.PI * 2 * 0.9)));
 }
+// „Pleacă la 22:51”: ora la care trebuie să pornești ca să prinzi începutul (mers + 3 min rezervă)
+function leaveAt(slot) { const st = stageById[slot.stage]; return slot.start - route([state.me.x, state.me.y], [st.x, st.y]).minutes - 3; }
+function leaveLabel(slot, t) { const l = leaveAt(slot); return l <= t ? 'pleacă acum' : l - t < 90 ? `pleacă la ${fmt(l)}` : `în ${Math.round(slot.start - t)} min`; }
 function renderHome() {
   const el = $('#home');
   const t = now();
@@ -83,6 +87,7 @@ function renderHome() {
       }).join('') || '<div class="card">Scenele sunt în pauză. Următorul set începe în curând.</div>'}</div>
     </div>
 
+    ${activeOrders().map(o => { const st = orderStatus(o); return `<div class="section card order-card${st.k === 'ready' ? ' ready' : ''}" data-order="${o.id}" role="button"><span class="oc-code">#${o.code}</span><div class="grow"><h3>${st.k === 'ready' ? 'Comanda ta e gata' : 'Comanda ta se prepară'}</h3><p class="mute" style="font-size:13px">${o.poiName} · ghișeul Pre-order</p><div class="progress"><i style="width:${st.p * 100}%"></i></div></div>${icon('chev', 18)}</div>`; }).join('')}
     <div class="section card alert">
       <div class="row"><div class="grow"><p class="mute" style="font-size:13px">Siguranță · hidratare</p>
         <div class="row" style="gap:10px;margin-top:4px"><span class="temp">${temp}°C</span><p style="font-size:14px">${sinceWater == null ? 'Nu ai înregistrat apă azi.' : `Ultima apă acum ${sinceWater} min.`}<br><span class="mute">Cea mai apropiată apă gratuită: ${water.name}, ${water.r.minutes} min pe jos</span></p></div></div></div>
@@ -96,7 +101,7 @@ function renderHome() {
 
     <div class="section">
       <div class="section-head"><h2>Planul meu</h2><button data-go="lineup">Line-up</button></div>
-      <div class="card list">${myNext.map(s => { const a = artistById[s.artist]; const st = stageById[s.stage]; const isLive = s.start <= t; return `<button data-artist="${a.id}"><span class="avatar">${portrait(a)}</span><span class="grow"><h3>${a.name}</h3><p class="mute" style="font-size:13px">${st.name} · ${fmt(s.start)}</p></span>${isLive ? '<span class="pill live">LIVE</span>' : `<span class="pill">în ${Math.round(s.start - t)} min</span>`}</button>`; }).join('') || '<p class="mute">Adaugă artiști la favorite din Line-up și îi vezi aici.</p>'}</div>
+      <div class="card list">${myNext.map(s => { const a = artistById[s.artist]; const st = stageById[s.stage]; const isLive = s.start <= t; return `<button data-artist="${a.id}"><span class="avatar">${portrait(a)}</span><span class="grow"><h3>${a.name}</h3><p class="mute" style="font-size:13px">${st.name} · ${fmt(s.start)}</p></span>${isLive ? '<span class="pill live">LIVE</span>' : `<span class="pill">${leaveLabel(s, t)}</span>`}</button>`; }).join('') || '<p class="mute">Adaugă artiști la favorite din Line-up și îi vezi aici.</p>'}</div>
     </div>
 
     <div class="section">
@@ -136,7 +141,7 @@ function renderLineup() {
 // ======================= HARTĂ =======================
 let map2d = null, map3d = null, mapView = '2d';
 const layers = { stages: true, queues: true, water: true, food: true, services: true, friends: true, heat: false, hunt: true };
-const LAYER_UI = [['queues', 'Cozi live', '#FFB547'], ['heat', 'CrowdPulse', '#FF6B3D'], ['water', 'Apă', '#38BDF8'], ['food', 'Mâncare & bar', '#F472B6'], ['friends', 'Prieteni', '#4ADE80'], ['services', 'Servicii', '#A3A3C2'], ['hunt', 'Comoara', '#FDE047']];
+const LAYER_UI = [['queues', 'Cozi live', '#FFB340'], ['heat', 'CrowdPulse', '#FF6B3D'], ['water', 'Apă', '#40C8E0'], ['food', 'Mâncare & bar', '#FF9F0A'], ['friends', 'Prieteni', '#30D158'], ['services', 'Servicii', '#5E5CE6'], ['hunt', 'Comoara', '#FFD60A']];
 
 function ensureMap() {
   if (map2d) { map2d.update(); return; }
@@ -145,11 +150,12 @@ function ensureMap() {
     <div class="map-host" id="m2"></div>
     <div class="map-host hidden" id="m3"></div>
     <div class="map-top">
-      <div class="row"><div class="grow row" style="gap:10px"><img src="../assets/img/os-white.png" alt="" style="height:18px"><h3>Nova Shore</h3></div>
+      <div class="row">
+        <button class="search-pill grow" data-act="search">${icon('search', 18)}<span>Caută în Nova Shore</span></button>
         <div class="seg" role="group" aria-label="Mod hartă"><button data-view="2d" aria-pressed="true">2D</button><button data-view="3d" aria-pressed="false">3D</button></div></div>
-      <div class="chips">${LAYER_UI.map(([k, l, c]) => `<button class="chip" data-layer-t="${k}" aria-pressed="${layers[k]}"><span class="dot" style="background:${c}"></span>${l}</button>`).join('')}</div>
     </div>
     <div class="fabs">
+      <button class="fab" data-act="layers" aria-label="Straturi hartă">${icon('layers', 20)}</button>
       <button class="fab" data-act="daynight" aria-label="Zi / noapte" hidden>${icon('sun', 20)}</button>
       <button class="fab" data-act="locate" aria-label="Poziția mea">${icon('locate', 20)}</button>
     </div>
@@ -168,11 +174,8 @@ function ensureMap() {
       : p && p.q != null ? [{ label: 'Raportează coada', icon: 'clock', run: () => openPoi(p.id) }] : [],
   });
   for (const [k, v] of Object.entries(layers)) map2d.setLayer(k, v);
-  $$('[data-layer-t]', el).forEach(b => b.onclick = () => {
-    const k = b.dataset.layerT; layers[k] = !layers[k]; b.setAttribute('aria-pressed', layers[k]);
-    map2d.setLayer(k, layers[k]); haptic(6);
-    if (k === 'friends' && layers[k] && !state.buddy) toast('Buddy mode e oprit', 'Pornește-l din Squad ca să-ți vezi prietenii.');
-  });
+  $('[data-act="layers"]', el).onclick = openLayers;
+  $('[data-act="search"]', el).onclick = () => openSearch();
   $$('[data-view]', el).forEach(b => b.onclick = () => setView(b.dataset.view));
   $('[data-act="locate"]', el).onclick = locate;
   let day = false;
@@ -190,6 +193,20 @@ function renderRail() {
   }).join('');
   $$('[data-stage]', rail).forEach(b => b.onclick = () => openStage(b.dataset.stage));
 }
+function setLayerOn(k, on) {
+  layers[k] = on; map2d?.setLayer(k, on);
+  if (k === 'friends' && on && !state.buddy) toast('Buddy mode e oprit', 'Pornește-l din Squad ca să-ți vezi prietenii.');
+}
+// Straturile hărții, într-un singur buton (ca în Apple Maps), în loc de rândul de chipuri
+function openLayers() {
+  const desc = { queues: 'Minutele de așteptare la baruri, mâncare și toalete', heat: 'Unde e aglomerat acum', water: 'Puncte de apă gratuită', food: 'Baruri și mâncare', friends: 'Prietenii din grup (buddy mode)', services: 'Toalete, medical, încărcare, intrări', hunt: 'Zona comorii' };
+  const sh = openSheet(`<h2>Straturi</h2><p class="mute" style="font-size:13px;margin:4px 0 8px">Alege ce vezi pe hartă.</p>
+    ${LAYER_UI.map(([k, l, c]) => `<div class="row layer-row"><span class="dot" style="background:${c}"></span><div class="grow"><h3>${l}</h3><p class="mute" style="font-size:12.5px">${desc[k]}</p></div><button class="switch" role="switch" aria-checked="${layers[k]}" data-ly="${k}" aria-label="${l}"></button></div>`).join('')}`);
+  $$('[data-ly]', sh).forEach(b => b.onclick = () => { const k = b.dataset.ly; setLayerOn(k, !layers[k]); b.setAttribute('aria-checked', layers[k]); haptic(6); });
+}
+const openPoiOnMap = id => { go('map'); if (mapView !== '2d') setView('2d'); const p = POIS.find(x => x.id === id); setTimeout(() => { map2d.flyTo(p.x, p.y, 380, 600, 0.2); openPoi(id); }, 80); };
+const openStageOnMap = id => { go('map'); if (mapView !== '2d') setView('2d'); setTimeout(() => openStage(id), 80); };
+
 async function setView(v) {
   mapView = v;
   $$('#map [data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v));
@@ -219,7 +236,7 @@ function locate() {
 export function goMap({ routeTo, color, focus, layer, dest = {}, simulate } = {}) {
   go('map');
   if (mapView !== '2d') setView('2d');
-  if (layer && !layers[layer]) $(`#map [data-layer-t="${layer}"]`)?.click();
+  if (layer && !layers[layer]) setLayerOn(layer, true);
   setTimeout(() => {
     if (routeTo) {
       Nav.startNav({ to: routeTo, color, name: dest.name || 'Destinație', sub: dest.sub, poiId: dest.poiId });
@@ -437,6 +454,7 @@ function bindCommon(root) {
     if (current === 'lineup') renderLineup();
   });
   $$('[data-open]', root).forEach(b => b.onclick = () => play.open(b.dataset.open, ctx));
+  $$('[data-order]', root).forEach(b => b.onclick = () => openOrder(b.dataset.order));
   $$('[data-act]', root).forEach(b => {
     const a = b.dataset.act;
     if (a === 'sos') b.onclick = () => go('squad');
@@ -504,6 +522,7 @@ const nameOf = d => d?.from?.name || d?.user?.name || d?.by?.name || 'Cineva';
 on('net', () => { if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('friends', () => { map2d?.update(); if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('queues', () => map2d?.update());
+on('orders', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
 on('net:joined', d => { notify(`${nameOf(d)} a intrat în grup`, 'Vă vedeți pe hartă când pornește buddy mode.', { tag: 'squad' }); });
 on('net:ping', d => { haptic(30); notify(`${nameOf(d)}: ${d.text}`, 'Atinge ca să vezi unde e pe hartă.', { tag: 'ping-' + d.from.id }); });
 on('net:meet', d => {
@@ -636,10 +655,35 @@ function startDemoMoments() {
   }, 45000);
 }
 
+// Navigare spre următorul favorit: când e momentul să pleci (după drumul de acum, cu mulțimea inclusă),
+// primești notificare și, dacă nu faci altceva în aplicație, o propunere de traseu.
+const leavePrompted = new Set();
+function leaveCheck(t) {
+  for (const s of SCHEDULE) {
+    if (!state.favorites.includes(s.artist) || leavePrompted.has(s.id) || s.start <= t || s.start - t > 60) continue;
+    const l = leaveAt(s);
+    if (t < l) continue;
+    leavePrompted.add(s.id);
+    const a = artistById[s.artist], st = stageById[s.stage];
+    const r = route([state.me.x, state.me.y], [st.x, st.y]);
+    if (r.meters < 60) continue; // ești deja acolo
+    notify(`E timpul să pleci spre ${a.name}`, `Începe la ${fmt(s.start)} pe ${st.name}. Drumul durează ${r.minutes} min${r.crowdedAt ? `, ocolind mulțimea` : ''}.`, { tag: 'leave-' + s.id });
+    if (Nav.isNav() || document.querySelector('.sheet.open') || document.querySelector('.page.open')) continue;
+    const sh = openSheet(`<p class="mute" style="font-size:13px">Din planul tău</p>
+      <div class="row" style="margin:10px 0 14px"><span class="avatar" style="width:56px;height:56px">${portrait(a)}</span><div class="grow"><h2>${a.name}</h2><p class="mute" style="font-size:14px">${st.name} · începe la ${fmt(s.start)}</p></div></div>
+      <div class="stats"><div class="stat"><b>${Math.max(0, Math.round(s.start - t))} min</b><span>până începe</span></div><div class="stat"><b>${r.minutes} min</b><span>de mers</span></div><div class="stat"><b>${fmt(t + r.minutes)}</b><span>ajungi la</span></div></div>
+      <div class="btn-row"><button class="btn" data-go-fav>${icon('route', 18)}Pornește navigarea</button><button class="btn ghost" data-later>Mai târziu</button></div>`);
+    $('[data-go-fav]', sh).onclick = () => { closeSheet(); goMap({ routeTo: [st.x, st.y], color: st.color, dest: { name: st.name, sub: `${a.name} la ${fmt(s.start)}` } }); };
+    $('[data-later]', sh).onclick = closeSheet;
+    break;
+  }
+}
+
 let lastMin = -1;
 function tick() {
   const t = now();
   $$('[data-clock]').forEach(e => e.textContent = fmt(t));
+  tickOrders();
   $$('[data-prog]').forEach(e => { const s = SCHEDULE.find(x => x.id === e.dataset.prog); if (s) e.style.width = `${setProgress(s, t) * 100}%`; });
   const m = Math.floor(t);
   if (m !== lastMin) {
@@ -647,12 +691,14 @@ function tick() {
     map2d?.update(); map3d?.update(); renderRail();
     play.onMinute(t, ctx);
     N.postScores({ league: play.leaguePoints(t) });
-    // notificare cu 10 minute înainte de un favorit
-    SCHEDULE.forEach(s => { if (state.favorites.includes(s.artist) && Math.floor(s.start - t) === 10) notify(`${artistById[s.artist].name} începe în 10 min`, `Pe ${stageById[s.stage].name}. Drum: ${route([state.me.x, state.me.y], [stageById[s.stage].x, stageById[s.stage].y]).minutes} min.`); });
+    leaveCheck(t);
   }
 }
 on('tick', () => { lastMin = -1; tick(); if (current === 'home') renderHome(); if (current === 'lineup') renderLineup(); });
 on('me', () => { map2d?.update(); play.onMove(ctx); Nav.onMove(); });
+
+initOrders({ goMap });
+initSearch({ openPoiOnMap, openStageOnMap, openArtist, openMenu });
 
 // ======================= start =======================
 const start = (location.hash || '#home').slice(1);

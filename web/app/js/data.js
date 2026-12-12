@@ -18,6 +18,9 @@ export const STAGES = [
   { id: 'sunset', name: 'Sunset Deck', kind: 'Indie, afro & chill', x: 330, y: 960, color: '#FF6B8B', color2: '#F43F5E', capacity: 6000 },
 ];
 
+// în ce direcție stă publicul față de scenă (grade; 0 = est, 90 = sud)
+export const FACING = { horizon: 90, dome: 0, dune: 180, lagoon: 215, sunset: 10 };
+
 export const ARTISTS = [
   // headlineri Horizon
   { id: 'kairo', name: 'KAIRO', genre: 'hip-hop', stage: 'horizon', tier: 'headliner', origin: 'RO' },

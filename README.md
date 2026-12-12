@@ -47,6 +47,10 @@ Privacy: profilul de pe server e doar un nume + culoare (fără email/telefon). 
 Ce face PWA-ul:
 - **Hartă 2D** vectorială (SVG) în stilul Apple Maps, 100% offline: clădiri pseudo-3D pentru scene, baruri, food court, toalete, puncte medicale, apă, intrări și repere (turnul cu ceas, roata mare, farul); pinii rămân de aceeași mărime la orice zoom, iar detaliile (mese, umbrele, cabine, numele aleilor) apar doar de aproape. Straturi: cozi live, CrowdPulse heatmap, apă, mâncare, prieteni, comoara.
 - **Navigare pas cu pas**: instrucțiuni cu repere („Fă la dreapta la Turnul cu ceas”), ETA și ora sosirii, coada de la destinație, urmărire cu „Recentrează”, traseu roz în stilul GTA 6, simulare de mers pentru demo, scurtături la sosire (ex. meniul barului).
+- **Căutare** în stilul Apple Maps: locuri, scene, artiști și produse din meniuri („mojito” îți arată barurile care îl au); pe categorii, locurile sunt ordonate după timpul total (mers + coadă). Straturile hărții sunt într-un singur buton.
+- **Rute care ocolesc mulțimea**: Dijkstra penalizează aleile din fața scenelor pline (după CrowdPulse) și alege ocolul doar când chiar ajungi mai repede; navigarea îți spune ce ai ocolit.
+- **„E timpul să pleci”**: pentru artiștii din plan, aplicația calculează când trebuie să pornești (după drumul de acum) și îți propune navigarea.
+- **Comandă fără coadă**: coș în meniu, plată simulată (brățară / card), confirmare 18+ pentru alcool, cod + QR de ridicare la ghișeul Pre-order, status live și notificare când e gata, card pe Acasă.
 - **Meniuri** pentru baruri și locurile cu mâncare (generate după tipul locației): prețuri, etichete (vegan, picant, fără gluten), alergeni UE, kcal și valori nutriționale, filtre, plus „Alergiile mele” care marchează automat produsele periculoase.
 - **Hartă 3D** three.js generată procedural (~150 KB gzip, încărcată doar la cerere): scene cu ecrane, lumini colorate, fascicule animate, public instanțiat, zi/noapte.
 - Toate funcțiile din brief, cu permisiuni reale (localizare, notificări, cameră) și ecran de consimțământ.

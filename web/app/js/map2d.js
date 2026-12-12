@@ -3,12 +3,11 @@
 // - pini cu mărime constantă pe ecran, oricât de mult faci zoom; clădirile cresc/scad cu zoom-ul
 // - nivel de detaliu (LOD): mese, umbrele, cabine și etichete apar doar de aproape
 // - traseu de navigare în stilul GTA 6 (panglică roz cu margine luminoasă)
-import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES } from './data.js';
+import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
 import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById } from './store.js';
 import { portrait, stageLogo, ICONS } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const FACING = { horizon: 90, dome: 0, dune: 180, lagoon: 215, sunset: 10 };
 const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
 const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
 const MINOR_POI = new Set(['wc', 'water', 'charge', 'merch', 'gate']);

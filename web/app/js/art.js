@@ -111,6 +111,8 @@ export const ICONS = {
   invite: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>',
   nav: '<path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/>',
   // glife pentru pini și navigare
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  bag: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
   martini: '<path d="M8 22h8"/><path d="M12 11v11"/><path d="m19 3-7 8-7-8Z"/>',
   burger: '<path d="M4.5 10a7.5 6 0 0 1 15 0Z"/><path d="M3 14h18"/><path d="M5 17.5h14a0 0 0 0 1 0 0 2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5"/>',
   pizza: '<path d="M12 3 3.6 18.4a1 1 0 0 0 .7 1.5 40 40 0 0 0 15.4 0 1 1 0 0 0 .7-1.5Z"/><circle cx="12" cy="10.5" r="1.1"/><circle cx="9.3" cy="15.2" r="1.1"/><circle cx="14.6" cy="15.8" r="1.1"/>',

@@ -63,6 +63,11 @@ export function startNav(dest) {
   map.setNav(true);
   map.select(dest.poiId || null);
   const r = route([state.me.x, state.me.y], nav.to);
+  // comparăm cu drumul cel mai scurt: dacă ocolim mulțimea, spunem de ce
+  const plain = route([state.me.x, state.me.y], nav.to, { avoidCrowd: false });
+  nav.note = plain.nodes.join() !== r.nodes.join() && plain.minutes > r.minutes
+    ? `Ocolești mulțimea de la ${plain.crowdedAt || 'scenă'} · câștigi ${plain.minutes - r.minutes} min`
+    : r.crowdedAt ? `Aglomerat lângă ${r.crowdedAt} · am inclus încetinirea în timp` : '';
   map.showRoute(r, { fit: true });
   render(r);
   haptic(12);
@@ -85,7 +90,7 @@ export function stopNav() {
 
 export function onGesture() {
   if (!nav || !nav.follow) return;
-  nav.follow = false;
+  nav.follow = false; nav.panned = true;
   ui().querySelector('.nav-recenter')?.classList.add('on');
 }
 
@@ -122,6 +127,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
           <div class="grow">
             <div class="nc-eta"><b></b><span></span></div>
             <p class="nc-dest"><i style="background:${nav.color || '#ff2e97'}"></i>${esc(nav.name)}${nav.sub ? ` <span>· ${esc(nav.sub)}</span>` : ''}</p>
+            ${nav.note ? `<p class="nc-note">${icon('squad', 13)}${esc(nav.note)}</p>` : ''}
           </div>
           <div class="nc-q" hidden><b></b><span>coadă</span></div>
         </div>
@@ -133,7 +139,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
     root.querySelector('[data-nend]').onclick = () => { stopNav(); haptic(10); };
     root.querySelector('[data-nsim]').onclick = toggleSim;
     root.querySelector('.nav-recenter').onclick = () => {
-      nav.follow = true; root.querySelector('.nav-recenter').classList.remove('on');
+      nav.follow = true; nav.panned = false; root.querySelector('.nav-recenter').classList.remove('on');
       ctx.map().flyTo(state.me.x, state.me.y, Math.min(ctx.map().view.w, 340), 700, -0.1);
     };
   }
@@ -152,7 +158,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
   const sb = root.querySelector('[data-nsim]');
   sb.hidden = state.me.mode !== 'demo';
   set('[data-nsim]', `${icon('walk', 16)}${sim ? 'Oprește' : 'Simulează mersul'}`);
-  root.querySelector('.nav-recenter').classList.toggle('on', !nav.follow);
+  root.querySelector('.nav-recenter').classList.toggle("on", !!nav.panned && !nav.follow);
 }
 
 function arrive() {

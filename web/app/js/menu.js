@@ -3,7 +3,7 @@
 // produsele, prețurile și valorile sunt alese pseudo-aleator, dar stabil (același meniu la fiecare deschidere).
 // Detaliile fiecărui produs: alergeni (cele 14 din regulamentul UE 1169/2011), kcal, macronutrienți, sare, alcool.
 import { POI_TYPES } from './data.js';
-import { state, save, queue, queueLevel } from './store.js';
+import { state, save, queue, queueLevel, notify, emit, on, route } from './store.js';
 import { icon } from './art.js';
 import { $, $$, esc, openPage, openSheet, closeSheet, toast, haptic } from './ui.js';
 
@@ -225,29 +225,35 @@ export function openMenu(poi) {
         return `<section class="menu-sec" id="mcat-${si}"><h3>${s.title}</h3>
           ${items.length ? `<div class="menu-list">${items.map(it => {
             const bad = conflicts(it);
-            return `<button class="menu-item${bad.length ? ' warn' : ''}" data-item="${it.id}">
+            const qty = cartQty(poi, it.id);
+            return `<div class="menu-item${bad.length ? ' warn' : ''}" data-item="${it.id}" role="button" tabindex="0">
               <span class="grow">
                 <span class="mi-name">${esc(it.name)}${it.badge ? `<span class="mi-badge">${it.badge}</span>` : ''}</span>
                 <span class="mi-desc">${esc(it.desc)}</span>
                 <span class="mi-meta">${it.size} · ${it.kcal} kcal${it.abv > 0.5 ? ` · ${it.abv}% alc.` : ''}${it.tags.filter(t => TAGS[t]).map(t => `<i title="${TAGS[t][0]}">${icon(TAGS[t][1], 12)}${TAGS[t][0]}</i>`).join('')}</span>
                 ${bad.length ? `<span class="mi-warn">${icon('alert', 13)}Conține ${bad.map(a => ALLERGENS[a].toLowerCase()).join(', ')}</span>` : ''}
               </span>
-              <span class="mi-price">${lei(it.price)}</span>
-            </button>`;
+              <span class="mi-side"><span class="mi-price">${lei(it.price)}</span>
+                <button class="mi-add${qty ? ' has' : ''}" data-add="${it.id}" aria-label="Adaugă ${esc(it.name)} în comandă">${qty ? `${qty}×` : '+'}</button></span>
+            </div>`;
           }).join('')}</div>` : '<p class="mute" style="font-size:13px;padding:8px 0">Niciun produs nu se potrivește filtrelor.</p>'}
         </section>`;
       }).join('')}
+      ${cartBar(poi)}
       <p class="note" style="margin-top:18px">Meniu demo generat pentru ${esc(poi.name)}. Valorile nutriționale sunt orientative, per porție. ${M.traces.length ? `În bucătărie se folosesc și: ${M.traces.map(a => ALLERGENS[a].toLowerCase()).join(', ')}. ` : ''}Dacă ai o alergie severă, întreabă personalul înainte să comanzi.</p>`);
     pageEl.scrollTop = st;
     $$('[data-mf]', body).forEach(b => b.onclick = () => { const k = b.dataset.mf; filters.has(k) ? filters.delete(k) : filters.add(k); haptic(6); render(true); });
     $$('[data-cat]', body).forEach(b => b.onclick = () => { const s = $(`#mcat-${b.dataset.cat}`, body); pageEl.scrollTo({ top: s.offsetTop - 70, behavior: 'smooth' }); });
-    $$('[data-item]', body).forEach(b => b.onclick = () => openItem(poi, M.sections.flatMap(s => s.items.map(i => ({ ...i, cat: s.title }))).find(i => i.id === b.dataset.item), M));
+    const flat = M.sections.flatMap(s => s.items.map(i => ({ ...i, cat: s.title })));
+    $$('[data-item]', body).forEach(b => b.onclick = () => openItem(poi, flat.find(i => i.id === b.dataset.item), M, () => render(true)));
+    $$('[data-add]', body).forEach(b => b.onclick = e => { e.stopPropagation(); addToCart(poi, b.dataset.add); haptic(10); render(true); });
+    $('[data-cart]', body)?.addEventListener('click', () => openCart(poi, () => render(true)));
     $('[data-allergies]', body).onclick = () => openAllergies(() => render(true));
   };
   render(false);
 }
 
-function openItem(poi, it, M) {
+function openItem(poi, it, M, rerender) {
   const bad = conflicts(it);
   const row = (l, v, sub) => `<div class="nut-row${sub ? ' sub' : ''}"><span>${l}</span><b>${v}</b></div>`;
   const traces = M.traces.filter(a => !it.allergens.includes(a));
@@ -273,7 +279,9 @@ function openItem(poi, it, M) {
         ${it.abv > 0.5 ? row('Alcool', `${it.alcG} g · ${it.abv}% vol.`) : ''}
       </div>
     </div>
-    <p class="note" style="margin-top:16px">Valori orientative pentru demo.</p>`);
+    <p class="note" style="margin-top:16px">Valori orientative pentru demo.</p>
+    <button class="btn block" style="margin-top:16px" data-add-one>${icon('menu', 18)}Adaugă în comandă · ${lei(it.price)}</button>`);
+  $('.sheet [data-add-one]').onclick = () => { addToCart(poi, it.id); haptic(12); closeSheet(); toast('Adăugat în comandă', `${it.name} · ${lei(it.price)}`); rerender?.(); };
   haptic(8);
 }
 
@@ -288,3 +296,115 @@ function openAllergies(done) {
 }
 
 export const hasMenu = poi => !!(poi && poi.menu && PROFILES[poi.menu]);
+
+// ======================= comandă din meniu, fără coadă =======================
+// Coșul e per locație; comanda plătită primește un cod și se ridică de la ghișeul Pre-order.
+// Statusul avansează singur (primită → se prepară → gata), iar când e gata primești notificare.
+let cart = { poi: null, lines: {} };
+const cartQty = (poi, id) => (cart.poi === poi.id ? cart.lines[id] || 0 : 0);
+function itemById(poi, id) { return menuFor(poi).sections.flatMap(s => s.items).find(i => i.id === id); }
+function addToCart(poi, id, n = 1) {
+  if (cart.poi !== poi.id) cart = { poi: poi.id, lines: {} };
+  cart.lines[id] = Math.max(0, (cart.lines[id] || 0) + n);
+  if (!cart.lines[id]) delete cart.lines[id];
+}
+function cartLines(poi) { return cart.poi === poi.id ? Object.entries(cart.lines).map(([id, q]) => ({ it: itemById(poi, id), q })) : []; }
+function cartBar(poi) {
+  const ls = cartLines(poi); if (!ls.length) return '';
+  const n = ls.reduce((s, l) => s + l.q, 0), tot = ls.reduce((s, l) => s + l.q * l.it.price, 0);
+  return `<button class="cart-bar" data-cart><span class="cb-n">${n}</span><span class="grow">Vezi comanda<small>Ridici fără coadă, de la ghișeul Pre-order</small></span><b>${lei(tot)}</b></button>`;
+}
+function openCart(poi, rerender) {
+  let pay = 'band', adult = false;
+  const draw = () => {
+    const ls = cartLines(poi);
+    if (!ls.length) { closeSheet(); rerender?.(); return; }
+    const tot = ls.reduce((s, l) => s + l.q * l.it.price, 0);
+    const alc = ls.some(l => l.it.abv > 0.5);
+    const sh = openSheet(`<h2>Comanda ta</h2><p class="mute" style="font-size:13px;margin-top:4px">${esc(poi.name)} · ridici de la ghișeul Pre-order, fără să stai la coadă</p>
+      <div class="cart-lines">${ls.map(l => `<div class="cl"><span class="grow"><b>${esc(l.it.name)}</b><small>${lei(l.it.price)} · ${l.it.size}</small></span>
+        <span class="stepper"><button data-dec="${l.it.id}" aria-label="Mai puțin">−</button><b>${l.q}</b><button data-inc="${l.it.id}" aria-label="Mai mult">+</button></span></div>`).join('')}</div>
+      <div class="cart-total"><span>Total</span><b>${lei(tot)}</b></div>
+      <h3 style="margin-top:16px">Plătești cu</h3>
+      <div class="chips" style="margin-top:8px"><button class="chip" data-pay="band" aria-pressed="${pay === 'band'}">Brățara FestOS</button><button class="chip" data-pay="card" aria-pressed="${pay === 'card'}">Card / Apple Pay</button></div>
+      ${alc ? `<label class="age"><input type="checkbox" data-adult ${adult ? 'checked' : ''}> Confirm că am peste 18 ani. La ridicare se verifică brățara de vârstă.</label>` : ''}
+      <button class="btn block" style="margin-top:16px" data-place ${alc && !adult ? 'disabled' : ''}>Plătește ${lei(tot)}</button>
+      <p class="note" style="margin-top:12px">Demo: plata e simulată, nu se trage niciun ban.</p>`, { onClose: () => rerender?.() });
+    $$('[data-inc]', sh).forEach(b => b.onclick = () => { addToCart(poi, b.dataset.inc, 1); draw(); });
+    $$('[data-dec]', sh).forEach(b => b.onclick = () => { addToCart(poi, b.dataset.dec, -1); draw(); });
+    $$('[data-pay]', sh).forEach(b => b.onclick = () => { pay = b.dataset.pay; draw(); });
+    const ad = $('[data-adult]', sh); if (ad) ad.onchange = () => { adult = ad.checked; draw(); };
+    $('[data-place]', sh).onclick = () => { const o = placeOrder(poi, ls, tot, pay); cart = { poi: null, lines: {} }; rerender?.(); openOrder(o.id); };
+  };
+  draw();
+}
+function placeOrder(poi, ls, total, pay) {
+  const items = ls.reduce((s, l) => s + l.q, 0);
+  const n = (state.orders || []).length;
+  const code = `${'ABCDEFGHJK'[hash(poi.id) % 10]}${String(17 + n * 7 + (Date.now() % 50)).padStart(2, '0')}`;
+  // demo: pregătirea durează 40 s + 12 s/produs (în realitate câteva minute, estimate de bar)
+  const prep = Math.min(150, 40 + items * 12) * 1000;
+  const o = { id: `o${Date.now()}`, code, poiId: poi.id, poiName: poi.name, x: poi.x, y: poi.y, lines: ls.map(l => ({ name: l.it.name, q: l.q, price: l.it.price })), total, pay, at: Date.now(), readyAt: Date.now() + prep, notified: false, done: false };
+  state.orders = [...(state.orders || []), o].slice(-10);
+  save(); haptic([20, 30, 20]); emit('orders');
+  return o;
+}
+export function orderStatus(o, t = Date.now()) {
+  if (o.done) return { k: 'done', label: 'Ridicată', p: 1 };
+  if (t >= o.readyAt) return { k: 'ready', label: 'Gata de ridicare', p: 1 };
+  if (t - o.at < 6000) return { k: 'received', label: 'Primită', p: 0.12 };
+  return { k: 'prep', label: 'Se prepară', p: 0.12 + 0.88 * (t - o.at) / (o.readyAt - o.at) };
+}
+export const activeOrders = () => (state.orders || []).filter(o => !o.done && Date.now() - o.readyAt < 45 * 60000);
+let orderSheetId = null;
+export function openOrder(id, { goMap } = {}) {
+  const o = (state.orders || []).find(x => x.id === id); if (!o) return;
+  const st = orderStatus(o);
+  const mins = Math.max(0, Math.ceil((o.readyAt - Date.now()) / 60000));
+  const step = (k, l) => { const order = ['received', 'prep', 'ready']; const on = order.indexOf(st.k) >= order.indexOf(k) || st.k === 'done'; return `<div class="os-step${on ? ' on' : ''}"><i></i><span>${l}</span></div>`; };
+  const sh = openSheet(`<p class="mute" style="font-size:13px">${esc(o.poiName)} · ghișeul Pre-order</p>
+    <div class="order-code"><span>Comanda</span><b>#${o.code}</b></div>
+    <div class="os-steps" data-k="${st.k}">${step('received', 'Primită')}${step('prep', 'Se prepară')}${step('ready', 'Gata')}</div>
+    <div class="progress" style="margin:4px 0 14px"><i style="width:${st.p * 100}%"></i></div>
+    <p style="text-align:center;font:650 15px var(--display)" data-eta>${st.k === 'ready' ? 'E gata! Arată codul la ghișeu.' : st.k === 'done' ? 'Poftă bună!' : `Gata în ~${mins || 1} min. Îți trimitem notificare.`}</p>
+    <div style="display:grid;place-items:center;margin:16px 0">${qrSvg(o.code + o.id)}</div>
+    <div class="cart-lines">${o.lines.map(l => `<div class="cl"><span class="grow">${l.q}× ${esc(l.name)}</span><span>${lei(l.q * l.price)}</span></div>`).join('')}</div>
+    <div class="cart-total"><span>Plătit cu ${o.pay === 'band' ? 'brățara' : 'cardul'}</span><b>${lei(o.total)}</b></div>
+    <div class="btn-row" style="margin-top:14px"><button class="btn" data-go-order>${icon('route', 18)}Du-mă la ghișeu</button>${st.k === 'ready' ? '<button class="btn ghost" data-picked>Am ridicat-o</button>' : ''}</div>`,
+  { onClose: () => { orderSheetId = null; } });
+  orderSheetId = id;
+  $('[data-go-order]', sh).onclick = () => { closeSheet(); (goMap || orderCtx.goMap)?.({ routeTo: [o.x, o.y], dest: { name: `${o.poiName} · Pre-order`, sub: `comanda #${o.code}`, poiId: o.poiId } }); };
+  const pk = $('[data-picked]', sh); if (pk) pk.onclick = () => { o.done = true; save(); emit('orders'); closeSheet(); toast('Poftă bună!', 'Comanda a fost ridicată.'); };
+}
+const orderCtx = {};
+export function initOrders(c) { Object.assign(orderCtx, c); }
+// verificat la fiecare secundă de bucla aplicației
+export function tickOrders() {
+  let changed = false;
+  for (const o of state.orders || []) {
+    if (!o.done && !o.notified && Date.now() >= o.readyAt) {
+      o.notified = true; changed = true;
+      const r = route([state.me.x, state.me.y], [o.x, o.y]);
+      notify(`Comanda #${o.code} e gata`, `Ridic-o de la ghișeul Pre-order, ${o.poiName} (${r.minutes} min de mers). Fără coadă.`, { tag: 'order-' + o.id });
+    }
+  }
+  if (changed) { save(); emit('orders'); }
+  // fișa comenzii deschisă: bara avansează, iar la schimbarea etapei se redesenează
+  if (orderSheetId) {
+    const o = state.orders.find(x => x.id === orderSheetId), steps = document.querySelector('.sheet.open .os-steps');
+    if (o && steps) {
+      const st = orderStatus(o);
+      if (steps.dataset.k !== st.k) openOrder(o.id);
+      else { const bar = document.querySelector('.sheet.open .progress i'); if (bar) bar.style.width = `${st.p * 100}%`; const m = document.querySelector('.sheet.open [data-eta]'); if (m && st.k === 'prep') m.textContent = `Gata în ~${Math.max(1, Math.ceil((o.readyAt - Date.now()) / 60000))} min. Îți trimitem notificare.`; }
+    }
+  }
+}
+function qrSvg(seed) {
+  let h = hash(seed), cells = '';
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
+    const f = (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13);
+    const on = f ? (x % 14 === 0 || x % 14 === 6 || y % 14 === 0 || y % 14 === 6 || (x % 14 >= 2 && x % 14 <= 4 && y % 14 >= 2 && y % 14 <= 4)) : ((h = (Math.imul(h, 1103515245) + 12345) >>> 0) & 4);
+    if (on) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+  }
+  return `<svg viewBox="-2 -2 25 25" width="132" height="132" style="background:#fff;border-radius:14px"><g fill="#000">${cells}</g></svg>`;
+}
