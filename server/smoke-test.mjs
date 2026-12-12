@@ -100,6 +100,9 @@ try {
   const gal = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: Date.now() - 5 * 3600_000 } });
   const gal2 = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: undefined } });
   assert.equal((await call(`/api/fits/${gal.id}`)).fit.gallery, true);
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: Date.now() - 3600_000, exifLat: 44.43, exifLon: 26.10 } }), e => e.status === 403);
+  const gal3 = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: Date.now() - 3600_000, exifLat: inside.lat, exifLon: inside.lon } });
+  await call(`/api/fits/${gal3.id}`, { token: a.token, method: 'DELETE' }); ok('galerie: locația din poză (EXIF) trebuie să fie în festival');
   await call(`/api/fits/${gal.id}`, { token: a.token, method: 'DELETE' }); await call(`/api/fits/${gal2.id}`, { token: a.token, method: 'DELETE' });
   ok('Fit Check: acceptă poze din galerie din festival (cu sau fără data pozei)');
   const fit = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo' } });
@@ -155,6 +158,17 @@ try {
   assert.equal((await call('/api/squad', { token: u1.token })).squads.find(q => q.name === 'Cortul').members.find(m => m.handle === 'bob_t').loc, null); ok('locația temporară expiră singură');
   await call('/api/squads/leave', { token: u1.token, method: 'POST', body: { code: g3.squad.code } });
   assert.equal((await call('/api/squads', { token: u1.token })).squads.length, 1); ok('ieșire dintr-un singur grup');
+  // creatorul grupului scoate un membru; cel scos nu mai poate intra cu același cod până nu e primit înapoi
+  await assert.rejects(call(`/api/squads/${g2.squad.code}/kick`, { token: u2.token, method: 'POST', body: { id: u1.id } }), e => e.status === 403);
+  await call(`/api/squads/${g2.squad.code}/kick`, { token: u1.token, method: 'POST', body: { id: u2.id } });
+  assert.ok(!(await call('/api/squads', { token: u2.token })).squads.some(q => q.code === g2.squad.code));
+  await assert.rejects(call('/api/squads/join', { token: u2.token, method: 'POST', body: { code: g2.squad.code } }), e => e.status === 403); ok('creatorul scoate un membru, care nu mai poate reintra');
+  await call(`/api/squads/${g2.squad.code}/unban`, { token: u1.token, method: 'POST', body: { id: u2.id, restore: true } });
+  assert.ok((await call('/api/squads', { token: u2.token })).squads.some(q => q.code === g2.squad.code)); ok('scos din greșeală: primit înapoi direct');
+  // handle și nume fără cuvinte urâte
+  await assert.rejects(call('/api/auth/signup', { method: 'POST', body: { name: 'X', email: 'bad@t.ro', password: 'parola1', handle: 'pula.mea' } }), e => e.status === 400);
+  await assert.rejects(call('/api/auth/signup', { method: 'POST', body: { name: 'Muie Psd', email: 'bad2@t.ro', password: 'parola1', handle: 'cineva.ok' } }), e => e.status === 400);
+  assert.equal((await call('/api/handles/p1zda')).bad, true); assert.equal((await call('/api/handles/future.raver')).bad, false); ok('filtru de înjurături pe handle și nume');
 
   // chat: grup, 1:1 doar între prieteni, canale cu slow mode, carduri, raportare
   const s1 = listen(u1.token), s2 = listen(u2.token); await s1.wait('hello'); await s2.wait('hello');

@@ -96,6 +96,8 @@ const after = r => { setSquads(r); applySquad(); emit('net'); loadChats(); retur
 export async function createSquad(name) { const r = await api('/api/squads', { method: 'POST', body: { name } }); after(r); shareNow(); return net.squad; }
 export async function joinSquad(code) { const r = await api('/api/squads/join', { method: 'POST', body: { code } }); after(r); shareNow(); return net.squad; }
 export async function leaveSquad(code = net.squad?.code) { const r = await api('/api/squads/leave', { method: 'POST', body: { code } }); after(r); }
+export async function kickMember(code, id) { const r = await api(`/api/squads/${code}/kick`, { method: 'POST', body: { id } }); after(r); }
+export async function unbanMember(code, id) { const r = await api(`/api/squads/${code}/unban`, { method: 'POST', body: { id, restore: true } }); after(r); }
 export async function setActiveSquad(code) { const r = await api('/api/squads/active', { method: 'POST', body: { code } }); after(r); }
 export async function editSquad(code, p) { const r = await api(`/api/squads/${code}`, { method: 'PATCH', body: p }); after(r); }
 export const previewSquad = code => api(`/api/squads/${encodeURIComponent(code)}/preview`);
@@ -228,7 +230,7 @@ function openStream() {
     applySquad(); emit('net:loc');
   }));
   es.addEventListener('queue', J(d => { if (d?.poi) { community[d.poi] = d; emit('queues'); } }));
-  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits', 'trade', 'incident']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
+  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits', 'trade', 'incident', 'kicked']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
   es.addEventListener('msg', J(d => { if (!d) return; const c = chatCache[d.chat]; if (c && !c.msgs.some(m => m.id === d.msg.id)) c.msgs.push(d.msg); bumpChat(d.chat, d.msg, false); emit('net:msg', d); }));
   es.addEventListener('meet', () => refreshSquad());
   es.onerror = () => {

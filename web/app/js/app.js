@@ -978,7 +978,8 @@ if (new URLSearchParams(location.search).has('inframe')) document.body.classList
 // FestOS hub: fără cont sau fără festival deschis, pornești din lista de festivaluri; ?hub îl deschide oricum (pentru capturi)
 initHub({ showFriend: f => showFriendAt(f), enter: () => { current === 'home' ? (renderHome(), placeIndicator()) : go('home'); if (!state.onboarded && !embedded) onboarding(); else startDemoMoments(); } });
 const wantHub = new URLSearchParams(location.search).has('hub');
-if (wantHub || (!embedded && (!state.account || !state.activeFest || !festAccount(state.activeFest).linked))) { heroRun(false); openHub(); }
+// la pornire: fără cont -> login; cu cont -> hub-ul FestOS cu biletele (festivalul se deschide din „Intră în festival”)
+if (wantHub || !embedded) { heroRun(false); openHub(); }
 else if (!state.onboarded && !embedded) onboarding(); else startDemoMoments();
 setTimeout(() => heatCheck(), 60000);
 

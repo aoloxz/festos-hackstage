@@ -73,13 +73,15 @@ function groups(body) {
       <div class="btn-row"><button class="btn" data-act="sq-create">Creează grup</button><button class="btn ghost" data-act="sq-join">Am un cod</button></div></div>`}
     ${act ? meetCard(act) : ''}
     ${act ? `<div class="sx-sec-head"><h2>În ${esc(act.name)}</h2><span class="mute">${act.members.length - 1} ${act.members.length === 2 ? 'persoană' : 'persoane'}</span></div>
-      <div class="sx-people">${act.members.filter(m => !m.me).map(m => personRow(m, act)).join('') || '<p class="mute sx-pad">Ești singur în grup. Trimite linkul de invitație.</p>'}</div>` : ''}
+      <div class="sx-people">${act.members.filter(m => !m.me).map(m => personRow(m, act)).join('') || '<p class="mute sx-pad">Ești singur în grup. Trimite linkul de invitație.</p>'}</div>
+      ${undoKick && undoKick.code === act.code && undoKick.until > Date.now() ? `<button class="sx-undo" data-unkick>${icon('route', 15)}L-ai scos pe ${esc(first(undoKick.name))} din greșeală? Primește-l înapoi</button>` : ''}` : ''}
     ${fr.length ? `<div class="sx-sec-head"><h2>Prieteni la ${esc(FESTIVAL.name)}</h2><button class="sx-link" data-act="friends-all">Toți</button></div>
       <div class="sx-people">${fr.map(f => personRow(f, null)).join('')}</div>` : net.friends.length ? '' : `<button class="sx-addfr" data-act="friends-all">${icon('userPlus', 20)}<span><b>Adaugă prieteni</b><small>Caută-i după @handle. Prietenii acceptați te pot vedea pe hartă cât ai buddy mode pornit.</small></span>${icon('chev', 16)}</button>`}
     <div class="sx-perm"><button class="btn ghost block" data-act="settings">${icon('shield', 18)}Permisiuni și date</button></div>`;
   ctx.bindCommon(body);
   bindGroups(body);
 }
+let undoKick = null; // ultimul membru scos, ca să-l poți primi înapoi un minut
 function friendsHere() {
   const inGroup = new Set(net.squad?.members.map(m => m.id) || []);
   return net.friends.filter(f => !inGroup.has(f.id) && (f.going === (state.activeFest || 'vyra') || f.loc));
@@ -118,6 +120,7 @@ function personRow(m, q) {
       <button ${l ? `data-p-go="${m.id}"` : 'disabled'} aria-label="Du-mă la ${esc(first(m.name))}">${icon('route', 17)}</button>
       <button data-p-msg="${m.id}" aria-label="Mesaj">${icon('chat', 17)}</button>
       <button data-p-ping="${m.id}" aria-label="Ping „Unde ești?”">${icon('wave', 17)}</button>
+      ${q && q.owner === net.user?.id && !m.me ? `<button class="sx-kick" data-p-kick="${m.id}" aria-label="Scoate pe ${esc(first(m.name))} din grup">${icon('x', 17)}</button>` : ''}
     </div></div>`;
 }
 const findPerson = id => net.squads.flatMap(q => q.members).find(m => m.id === id) || net.friends.find(f => f.id === id);
@@ -130,6 +133,21 @@ function bindGroups(body) {
   $$('[data-p-open]', body).forEach(b => b.onclick = () => { const m = findPerson(b.dataset.pOpen); toast(m.name, m.online ? 'E online, dar nu își partajează locația acum.' : 'Offline. Când pornește buddy mode, apare pe hartă.'); });
   $$('[data-p-go]', body).forEach(b => b.onclick = () => { const m = findPerson(b.dataset.pGo); ctx.goMap({ routeTo: [m.loc.x, m.loc.y], color: N.groupOf(m.id)?.color || m.color, dest: { name: first(m.name), sub: 'prieten' } }); });
   $$('[data-p-msg]', body).forEach(b => b.onclick = () => messagePerson(b.dataset.pMsg));
+  $$('[data-p-kick]', body).forEach(b => b.onclick = () => {
+    const q = net.squad, m = q?.members.find(x => x.id === b.dataset.pKick); if (!q || !m) return;
+    const sh = openSheet(`<h2>Scoți pe ${esc(m.name)} din „${esc(q.name)}”?</h2>
+      <p class="mute" style="margin:6px 0 16px">Nu mai vede grupul, chatul și locațiile voastre. Nu mai poate intra cu același cod până nu îl primești înapoi.</p>
+      <button class="btn danger block" data-kick-ok>${icon('x', 18)}Scoate din grup</button><button class="btn ghost block" style="margin-top:8px" data-kick-no>Anulează</button>`);
+    $('[data-kick-no]', sh).onclick = closeSheet;
+    $('[data-kick-ok]', sh).onclick = async () => {
+      try {
+        await N.kickMember(q.code, m.id); closeSheet(); haptic(14); rerender();
+        toast(`${first(m.name)} a fost scos din grup`, 'Dacă a fost o greșeală, îl poți primi înapoi.', { ms: 6000 });
+        undoKick = { code: q.code, id: m.id, name: m.name, until: Date.now() + 60000 }; rerender();
+      } catch (e) { toast('Nu a mers', e.message); }
+    };
+  });
+  const uk = $('[data-unkick]', body); if (uk) uk.onclick = async () => { const u = undoKick; undoKick = null; try { await N.unbanMember(u.code, u.id); toast(`${first(u.name)} e din nou în grup`, 'A revenit direct, fără cod nou.'); } catch (e) { toast('Nu a mers', e.message); } rerender(); };
   $$('[data-p-ping]', body).forEach(b => b.onclick = async () => { const m = findPerson(b.dataset.pPing); try { await N.sendPing('where', m.id); haptic(12); toast('Ping trimis', `${first(m.name)} a primit „Unde ești?”.`); } catch (e) { toast('Nu a mers', e.message); } });
   bindMeet(body);
   tickCountdown(body);
@@ -657,3 +675,6 @@ on('net:chats', () => {
   updateBadges();
   if (el?.isConnected && state.socialTab === 'chat' && !conv && !document.querySelector('.sheet.open')) { const b = $('[data-sx-body]', el); if (b) chatTab(b); }
 });
+
+// ai fost scos dintr-un grup
+on('net:kicked', d => { toast(`Ai ieșit din „${d.name}”`, `${d.by?.name || 'Creatorul grupului'} te-a scos din grup.`, { ms: 6000 }); rerender(); });
