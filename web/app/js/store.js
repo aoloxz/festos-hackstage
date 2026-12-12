@@ -8,6 +8,7 @@ const saved = JSON.parse(localStorage.getItem(LS) || '{}');
 export const state = Object.assign({
   onboarded: false,
   consent: { location: false, notifications: false, camera: false, nearby: false, analytics: false },
+  queueWatch: {}, // locuri cu stea: te anunțăm când coada scade sub QUEUE_OK minute
   demoMode: true, // mod prezentare: ora festivalului 22:40 + prietenii demo; conturile noi pornesc pe ora reală
   clock: { base: 22 * 60 + 40, at: Date.now(), speed: 1 },
   favorites: ['kairo', 'halcyon', 'tidewalker'],
@@ -38,8 +39,8 @@ export const state = Object.assign({
 
 // păstrăm doar ce e serializabil
 export function save() {
-  const { demoMode, onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest } = state;
-  localStorage.setItem(LS, JSON.stringify({ demoMode, onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest }));
+  const { queueWatch, demoMode, onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest } = state;
+  localStorage.setItem(LS, JSON.stringify({ queueWatch, demoMode, onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest }));
 }
 
 export function resetAll() { localStorage.removeItem(LS); location.reload(); }
@@ -101,6 +102,7 @@ export function queue(poi, t = now()) {
   const trend = Math.cos(t / 11 + seed) > 0 ? 'up' : 'down';
   return { min: Math.max(1, Math.round(m)), trend };
 }
+export const QUEUE_OK = 6; // „coadă mică” pentru alertele cu stea
 export function queueLevel(min) { return min <= 5 ? 'low' : min <= 12 ? 'mid' : 'high'; }
 export const community = {}; // poi -> { min, n, at } primit de la server
 export function reportQueue(poiId, min) {
