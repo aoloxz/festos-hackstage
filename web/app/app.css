@@ -145,12 +145,12 @@ p { margin: 0; line-height: 1.45; }
 @keyframes wave { to { stroke-dashoffset: -152; } }
 .map2d .b-shadow { fill: #000; opacity: .28; }
 .map2d .b-roof { stroke: rgba(255, 255, 255, .07); stroke-width: .8; }
-.map2d .street-name { font: 600 8.5px var(--body); fill: #8e8e93; letter-spacing: .02em; paint-order: stroke; stroke: #3b3b3f; stroke-width: 2.5px; }
-.map2d .area-label { font: 700 13px var(--display); fill: #8e8e93; text-anchor: middle; letter-spacing: .32em; opacity: .75; paint-order: stroke; stroke: #18181a; stroke-width: 3px; }
-.map2d .area-label.sea-label { fill: #4f7192; font-weight: 600; letter-spacing: .6em; stroke: none; font-size: 15px; }
-.map2d .area-label.park-label { fill: #5f8a6c; font-size: 10px; }
+.map2d .street-name { font: 650 11px var(--body); fill: #c9c4d6; letter-spacing: .03em; paint-order: stroke; stroke: #3b3b3f; stroke-width: 3px; } /* ≥10 px pe ecran: apar doar de aproape */
+.map2d .area-label { font: 800 12px var(--display); fill: #ece7f6; text-anchor: middle; letter-spacing: .32em; paint-order: stroke; stroke: #0b0714; stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+.map2d .area-label.sea-label { fill: #8cc4ee; letter-spacing: .6em; font-size: 13px; }
+.map2d .area-label.park-label { fill: #a9dcb6; }
 .map2d:not(.near) .lod-near { display: none; }
-.map2d.near .area-label { opacity: .45; }
+.map2d.near .area-label { opacity: .7; }
 .map2d .beam { transform-box: fill-box; transform-origin: 50% 0; animation: sway 4.5s ease-in-out infinite alternate; opacity: .09; }
 .map2d.far .beams, .map2d.near .beams { display: none; }
 @keyframes sway { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
@@ -168,11 +168,20 @@ p { margin: 0; line-height: 1.45; }
 .map2d .poi.sel .pin-balloon { display: inline; animation: balloon .45s var(--spring) both; transform-origin: 0 0; }
 @keyframes balloon { from { transform: scale(.4) translateY(10px); opacity: 0; } }
 .map2d .pois.has-sel .poi:not(.sel) { opacity: .55; }
-.map2d.far .poi.minor .pin-body { transform: scale(.42); }
-.map2d.far .poi.minor .pin-glyph { display: none; }
-.map2d .poi-label { font: 650 11px var(--body); text-anchor: middle; paint-order: stroke; stroke: #111113; stroke-width: 3.5px; stroke-linejoin: round; opacity: 0; transition: opacity .25s; pointer-events: none; }
-.map2d.zoomed .poi:not(.minor) .poi-label, .map2d.near .poi-label, .map2d .poi.sel .poi-label { opacity: 1; }
-.map2d .poi.sel .poi-label { font-weight: 750; }
+/* ierarhia pe zoom: nivelul 2 (intrări, prim ajutor, repere, food court, toalete principale) rămâne iconiță medie de departe;
+   nivelul 3 devine punct de departe și iconiță completă de aproape */
+.map2d.far .poi.tier2 .pin-body { transform: scale(.86); }
+.map2d.far .poi.tier3 .pin-body { transform: scale(.42); }
+.map2d.far .poi.tier3 .pin-glyph { display: none; }
+.map2d.far .friend .f-label { display: none; }
+.map2d.far .friend .pin { opacity: .85; }
+/* etichetele POI: pastile închise semitransparente, text alb (contrast AA); vizibilitatea o decide anti-suprapunerea (.on) */
+.map2d .poi-label { opacity: 0; transition: opacity .2s; pointer-events: none; }
+.map2d .poi-label.on { opacity: 1; }
+.map2d .pl-bg { fill: rgba(16, 10, 26, .84); stroke: rgba(255, 255, 255, .16); stroke-width: .8; }
+.map2d .pl-tx { font: 600 10.5px var(--body); fill: #f6f3fb; }
+.map2d .poi.sel .pl-tx { font-weight: 750; }
+.map2d .poi.sel .pl-bg { stroke: rgba(214, 255, 84, .5); }
 .map2d .qbadge rect { fill: #1c1c1e; stroke-width: 1.2; }
 .map2d .qbadge text { font: 750 9.5px var(--display); text-anchor: middle; font-variant-numeric: tabular-nums; }
 .map2d .qbadge.q-low rect { stroke: #30d158; } .map2d .qbadge.q-low text { fill: #30d158; }
@@ -189,6 +198,13 @@ p { margin: 0; line-height: 1.45; }
 .map2d .chip-sub { font: 600 8.5px var(--body); fill: #ff6482; letter-spacing: .04em; }
 .map2d .live-dot { fill: #ff375f; animation: blink 1.4s infinite; }
 .map2d .live-chip { transition: opacity .3s; }
+/* de departe: doar rândul compact sub logo; de aproape: chipul cu poza (mutat de cod ca să rămână în ecran) */
+.map2d.far .live-chip { display: none; }
+.map2d:not(.far) .live-mini { display: none; }
+.map2d .lm-bg { fill: rgba(12, 8, 20, .86); stroke: rgba(255, 255, 255, .14); stroke-width: .8; }
+.map2d .lm-tx { font: 700 10px var(--display); fill: #fff; letter-spacing: .01em; }
+.map2d .live-mini.idle .lm-tx { fill: var(--mute); }
+.map2d .live-mini.idle .live-dot { fill: #8e8e93; animation: none; }
 .map2d .live-chip.idle .chip-sub { fill: var(--mute); }
 .map2d.far .live-chip .chip-sub { display: none; }
 .map2d.far .live-chip .chip-name { transform: translateY(4px); }
