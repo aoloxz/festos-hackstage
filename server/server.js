@@ -678,10 +678,19 @@ api('GET', '/api/fits', ({ user, url }) => {
   return {
     counts,
     fits: all.filter(f => !cat || f.category === cat).sort((a, b) => b.voters.length - a.voters.length || b.at - a.at).slice(0, 60).map(f => ({
-      id: f.id, user: db.users[f.user]?.name || 'raver', mine: f.user === user.id, img: `/media/${f.file}`, caption: f.caption, category: f.category,
-      votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
+      ...fitView(f, user),
     })),
   };
+});
+// un singur fit (linkul de vot /f/<id> trimis pe story sau pe chat); se vede și fără cont
+const fitView = (f, user) => ({
+  id: f.id, user: db.users[f.user]?.name || 'raver', handle: db.users[f.user]?.handle || null, mine: f.user === user.id, img: `/media/${f.file}`,
+  caption: f.caption, category: f.category || 'solo', votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
+});
+api('GET', '/api/fits/:fid', ({ user, params }) => {
+  const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Fit-ul nu mai există. Poate a fost șters de autor.');
+  const all = Object.values(db.fits).filter(x => (x.category || 'solo') === (f.category || 'solo')).sort((a, b) => b.voters.length - a.voters.length || b.at - a.at);
+  return { fit: fitView(f, user), rank: all.findIndex(x => x.id === f.id) + 1, of: all.length };
 });
 function checkFitOrigin(body) {
   if (body.source !== 'camera') throw new HttpError(422, 'Poza trebuie făcută acum, cu camera din aplicație (nu din galerie).');
@@ -823,7 +832,7 @@ const server = http.createServer(async (req, res) => {
         const open = p === '/api/health' || p.startsWith('/api/handles/') || p === '/api/fits/rules' || (p === '/api/users' && req.method === 'POST') || (p.startsWith('/api/auth/') && !p.startsWith('/api/auth/verify')) || p.startsWith('/api/staff/') || p.endsWith('/preview');
         const ctx = { req, url, params: m.groups || {}, body: req.method === 'GET' ? {} : await readBody(req) };
         // lista de fit-uri se vede și fără cont (votul și postarea cer doar un nume, fără grup)
-        if (p === '/api/fits' && req.method === 'GET') { try { ctx.user = auth(req, url); } catch { ctx.user = { id: null }; } }
+        if ((p === '/api/fits' || /^\/api\/fits\/[\w-]+$/.test(p)) && req.method === 'GET') { try { ctx.user = auth(req, url); } catch { ctx.user = { id: null }; } }
         else if (!open) ctx.user = auth(req, url);
         return send(res, 200, await r.fn(ctx));
       }
@@ -833,6 +842,9 @@ const server = http.createServer(async (req, res) => {
     // link de invitație scurt: /j/ABC123 -> aplicația cu codul completat
     const j = /^\/j\/([A-Za-z0-9]{4,12})\/?$/.exec(p);
     if (j) { res.writeHead(302, { location: `/app/?join=${j[1].toUpperCase()}` }); return res.end(); }
+    // link de vot pentru un fit: /f/<id> -> aplicația deschide direct fit-ul în Fit Check
+    const fl = /^\/f\/([\w-]{6,16})\/?$/.exec(p);
+    if (fl) { res.writeHead(302, { location: `/app/?fit=${fl[1]}` }); return res.end(); }
     if (p.startsWith('/media/')) { if (await serveFile(res, MEDIA, p.slice(7), 'public, max-age=86400')) return; throw new HttpError(404, 'Nu există.'); }
     // site-ul deschide direct aplicația (login-ul FestOS); prezentarea rămâne la /site
     if (p === '/' || p === '/index.html') { res.writeHead(302, { location: '/app/' + (url.search || '') }); return res.end(); }

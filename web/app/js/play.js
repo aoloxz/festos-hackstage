@@ -6,6 +6,7 @@ import { categoryArt } from './fitart.js';
 import { $, $$, esc, openPage, closePage, openSheet, closeSheet, toast, haptic } from './ui.js';
 import { on } from './store.js';
 import * as N from './net.js';
+import { shareFitSheet } from './fitshare.js';
 const { net } = N;
 
 // clasament live de pe serverul FestOS (dacă e disponibil)
@@ -184,8 +185,18 @@ function fixNow() {
   });
 }
 let fitCat = null; // categoria aleasă (rămâne cât e aplicația deschisă)
-function fitCheck(ctx) {
-  const body = openPage('Fit Check', '');
+// linkul de vot /f/<id>: deschide Fit Check direct la fit-ul primit (și peste ecranul de login, dacă nu ai cont)
+export async function openFit(fid, ctx) {
+  let focus;
+  try { focus = await N.fit(fid); } catch (e) { toast('Fit-ul nu se poate deschide', e.message); return; }
+  fitCat = focus.fit.category;
+  const over = !!document.querySelector('.hub.open, body.in-hub');
+  if (over) document.body.classList.add('fit-over');
+  fitCheck(ctx, focus, () => document.body.classList.remove('fit-over'));
+}
+const catLabel = id => FIT_CATS.find(c => c.id === id)?.label || 'SOLO';
+function fitCheck(ctx, focus = null, onClose = null) {
+  const body = openPage('Fit Check', '', { onClose });
   let remote = null, counts = null, rules = null; // fit-urile reale de pe server
   const live = () => net.ok;
   const load = async () => {
@@ -201,7 +212,7 @@ function fitCheck(ctx) {
   const vote = async (id, isRemote) => {
     haptic(12);
     if (!isRemote) { state.fitVotes[id] = !state.fitVotes[id]; save(); draw(); return; }
-    const go = async () => { const r = await N.voteFit(id); const f = remote.find(x => x.id === id); if (f) Object.assign(f, r); draw(); };
+    const go = async () => { const r = await N.voteFit(id); const f = remote?.find(x => x.id === id); if (f) Object.assign(f, r); if (focus?.fit.id === id) Object.assign(focus.fit, r); draw(); };
     if (net.user) { try { await go(); } catch (e) { toast('Like-ul nu a mers', e.message); } } else ctx.askName(go);
   };
 
@@ -215,7 +226,13 @@ function fitCheck(ctx) {
     const all = fitCat ? [...inCat(liveFits), ...inCat(demo)] : []; // fit-urile reale primele
     const cat = FIT_CATS.find(c => c.id === fitCat);
     const liked = f => (f.remote ? f.voted : !!state.fitVotes[f.id]);
-    body.innerHTML = `<p class="mute">Alege categoria, postează-ți ținuta și dă like celor care îți plac. Top 3 din fiecare categorie la 23:59 câștigă premii.</p>
+    const ff = focus && (remote?.find(x => x.id === focus.fit.id) || focus.fit);
+    const focusHtml = ff ? `<div class="fit-focus enter-pop">
+        <div class="ff-img"><img src="${N.media(ff.img)}" alt="Fit ${esc(ff.user)}"><span class="ff-tag">Fit Check · ${catLabel(ff.category)}</span></div>
+        <div class="ff-row"><div class="grow"><b>${ff.handle ? '@' + esc(ff.handle) : esc(ff.user)}${ff.mine ? ' (tu)' : ''}</b><small>${focus.rank ? `Locul ${focus.rank} din ${focus.of} în ${catLabel(ff.category)}` : ''}</small></div>
+        ${ff.mine ? `<button class="btn ghost" data-share="${ff.id}">${icon('send', 17)}Distribuie</button>` : `<button class="btn ff-vote" data-vote="${ff.id}" data-remote aria-pressed="${!!ff.voted}">${icon('heart', 18, ff.voted ? 'fill="currentColor"' : '')}${ff.voted ? 'Ai votat' : 'Votează'} · ${ff.votes}</button>`}</div>
+      </div>` : '';
+    body.innerHTML = `${focusHtml}<p class="mute">Alege categoria, postează-ți ținuta și dă like celor care îți plac. Top 3 din fiecare categorie la 23:59 câștigă premii.</p>
       <div class="fit-cats section">${FIT_CATS.map(c => `<button class="fit-cat ${fitCat && fitCat !== c.id ? 'dim' : ''}" data-cat="${c.id}" aria-pressed="${fitCat === c.id}">
         ${categoryArt(c.id)}<span class="fc-txt"><b>${c.label}</b><small>${c.sub}</small><em>${count(c.id)} fit-uri</em></span></button>`).join('')}</div>
       ${cat ? `<div class="section enter-pop">
@@ -223,12 +240,16 @@ function fitCheck(ctx) {
         <button class="btn block" style="margin:14px 0 16px" data-shoot>${icon('camera', 18)}Postează fit-ul · ${cat.label}</button>
         ${live() ? `<p class="mute" style="font-size:12px;margin-bottom:10px"><span class="live-dot"></span>Live · ${inCat(liveFits).length} ${inCat(liveFits).length === 1 ? 'fit postat' : 'fit-uri postate'} în ${cat.label}, plus exemple demo</p>` : ''}
         <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" loading="lazy" decoding="async">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
-          <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span>${f.remote && f.mine ? `<span class="vote" aria-disabled="true">${icon('heart', 15)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${liked(f)}" aria-label="${liked(f) ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 15, liked(f) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button>` : ''}</div>`).join('') || '<p class="mute">Încă nu e niciun fit aici. Fii primul.</p>'}</div>
+          <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span>${f.remote && f.mine ? `<span class="vote" aria-disabled="true">${icon('heart', 15)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${liked(f)}" aria-label="${liked(f) ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 15, liked(f) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button><button class="del share" data-share="${f.id}" aria-label="Distribuie">${icon('send', 13)}</button>` : ''}</div>`).join('') || '<p class="mute">Încă nu e niciun fit aici. Fii primul.</p>'}</div>
       </div>` : '<p class="note section">Alege o categorie ca să vezi clasamentul și să-ți postezi fit-ul.</p>'}
       <p class="note section">Moderare: pozele trec printr-un filtru automat și pot fi raportate. Le ștergi oricând; după festival dispar.</p>`;
     $$('[data-cat]', body).forEach(b => b.onclick = () => { fitCat = fitCat === b.dataset.cat ? null : b.dataset.cat; haptic(8); draw(); });
     $$('[data-vote]', body).forEach(b => b.onclick = () => vote(b.dataset.vote, b.hasAttribute('data-remote')));
     $$('[data-del]', body).forEach(b => b.onclick = async () => { if (!confirm('Ștergi fit-ul?')) return; try { await N.deleteFit(b.dataset.del); await load(); } catch (e) { toast('Nu a mers', e.message); } });
+    $$('[data-share]', body).forEach(b => b.onclick = () => {
+      const f = remote?.find(x => x.id === b.dataset.share) || (focus?.fit.id === b.dataset.share ? focus.fit : null); if (!f) return;
+      shareFitSheet({ id: f.id, img: N.media(f.img), user: f.user, handle: f.handle || net.user?.handle, category: catLabel(f.category) });
+    });
     const sh = $('[data-shoot]', body); if (sh) sh.onclick = () => fitCamera(fitCat, post);
   };
 
@@ -237,15 +258,19 @@ function fitCheck(ctx) {
     const g = geofence();
     if (g && metersBetween(shot.lat, shot.lon, g.lat, g.lon) > g.r + Math.min(shot.accuracy, 50)) throw new Error('Poza nu e făcută în interiorul festivalului, așa că nu e eligibilă.');
     if (live()) {
-      await new Promise((res, rej) => {
-        const send = async () => { try { await N.postFit(shot); res(); } catch (e) { rej(e); } };
+      const r = await new Promise((res, rej) => {
+        const send = async () => { try { res(await N.postFit(shot)); } catch (e) { rej(e); } };
         net.user ? send() : ctx.askName(send);
       });
-      toast('Fit postat!', 'Toți participanții îl pot vedea și îi pot da like.'); await load(); return;
+      await load();
+      // pop-up de share: story cu brandul festivalului sau link direct la vot
+      setTimeout(() => shareFitSheet({ id: r.id, img: shot.image, user: net.user?.name || 'tu', handle: net.user?.handle || state.account?.handle, category: catLabel(shot.category), fresh: true }), 350);
+      return;
     }
     const mine = loadMyFits(); mine.unshift({ id: 'me' + Date.now(), user: 'tu', votes: 0, img: shot.image, category: shot.category });
     localStorage.setItem('festos.fits', JSON.stringify(mine.slice(0, 6)));
-    toast('Fit postat!', 'Salvat pe telefon.'); draw();
+    draw();
+    setTimeout(() => shareFitSheet({ img: shot.image, user: state.account?.name || 'tu', handle: state.account?.handle, category: catLabel(shot.category), fresh: true }), 350);
   };
   draw(); load();
 }

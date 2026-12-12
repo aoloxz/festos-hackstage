@@ -951,7 +951,8 @@ addEventListener('online', onlineFlag); addEventListener('offline', onlineFlag);
 
 // ======================= server FestOS (grupuri reale) =======================
 const joinCode = new URLSearchParams(location.search).get('join');
-if (joinCode) history.replaceState(null, '', location.pathname + location.hash);
+const fitId = new URLSearchParams(location.search).get('fit'); // linkul de vot /f/<id>
+if (joinCode || fitId) history.replaceState(null, '', location.pathname + location.hash);
 on('session-expired', sessionExpired);
 N.connect().then(ok => {
   if (ok && state.account && !N.net.user) sessionExpired();
@@ -960,6 +961,11 @@ N.connect().then(ok => {
     if (!ok) { toast('Invitația are nevoie de serverul FestOS', 'Deschide linkul cu semnal, de pe site-ul FestOS.'); return; }
     const go2 = () => joinFlow(joinCode);
     if (document.querySelector('.onboard')) pendingJoin = go2; else go2();
+  }
+  if (fitId) {
+    if (!ok) { toast('Fit-ul are nevoie de internet', 'Deschide linkul din nou când ai semnal.'); return; }
+    const go3 = () => play.openFit(fitId, ctx);
+    if (document.querySelector('.onboard')) pendingJoin = go3; else go3();
   }
 });
 
