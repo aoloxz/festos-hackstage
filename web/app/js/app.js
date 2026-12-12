@@ -264,6 +264,14 @@ function ensureMap() {
       toast('Te-ai mutat aici', 'Cu localizarea pornită, poziția vine din GPS.');
     },
     onGesture: () => Nav.onGesture(),
+    // zona utilă a hărții: sub bara de căutare, deasupra cardurilor cu artiști și a barei de tab-uri
+    insets: () => {
+      const hr = $('#m2').getBoundingClientRect();
+      const top = $('#map .map-top')?.getBoundingClientRect().bottom ?? hr.top;
+      const lows = [$('#map .map-rail'), $('.tabbar')].map(e => e?.getBoundingClientRect()).filter(r => r && r.height);
+      const bottom = lows.length ? Math.min(...lows.map(r => r.top)) : hr.bottom;
+      return { top: Math.max(0, top - hr.top + 4), bottom: Math.max(0, hr.bottom - bottom + 4) };
+    },
   });
   Nav.initNav({
     map: activeMap, root: () => $('#map'),

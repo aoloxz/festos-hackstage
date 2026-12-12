@@ -22,7 +22,6 @@ export const PLAZAS = [[450, 790, 46], [460, 620, 30], [470, 1300, 34], [690, 99
 export const TREES = [[70, 520], [95, 560], [60, 640], [118, 610], [90, 1000], [60, 1080], [110, 1120], [70, 1150], [250, 1300], [300, 1290], [345, 1298], [600, 150], [650, 160], [380, 170], [340, 140], [440, 150], [520, 160], [560, 1310], [700, 1300], [760, 200], [740, 1180], [770, 1215], [712, 1210], [52, 860], [60, 940], [400, 1306], [620, 1296]];
 export const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
 const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
-const MINOR_POI = new Set(['wc', 'water', 'charge', 'merch', 'gate']);
 
 // paleta: gri închis ca Apple Maps noaptea, culorile categoriilor apar doar în pini și accente
 const C = {
@@ -134,7 +133,14 @@ function treasureZone(parent, cx, cy, R) {
   return g;
 }
 
-export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onLongPress, onGesture }) {
+// Nivelul 2 (vizibile și de departe, mărime medie): intrări, prim ajutor, repere, food court-ul și toaletele principale.
+// Restul sunt nivelul 3: de departe doar puncte, iconița și coada apar când te apropii.
+const TIER2_TYPES = new Set(['gate', 'medic', 'meet']), TIER2_IDS = new Set(['f1', 't2']);
+const tierOf = p => (TIER2_TYPES.has(p.type) || TIER2_IDS.has(p.id) ? 2 : 3);
+// conturul festivalului (incintă + plajă) folosit la încadrare și la limitele de pan
+const BOUNDS = { x0: 30, y0: 100, x1: 905, y1: 1340 };
+
+export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onLongPress, onGesture, insets }) {
   host.innerHTML = '';
   const svg = el('svg', { class: 'map2d', 'aria-label': 'Harta festivalului', role: 'application' }, host);
   svg.innerHTML = `
@@ -480,11 +486,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
 
   // ---- etichete de zonă ----
   const areaG = layer('area-labels');
-  const areaLabel = (x, y, t, rot = 0, cls = '') => { const n = el('text', { x, y, class: `area-label ${cls}`, transform: rot ? `rotate(${rot} ${x} ${y})` : null }, areaG); n.textContent = t; };
-  areaLabel(131, 116, 'CAMPING');
-  areaLabel(842, 960, 'PLAJA', -84);
-  areaLabel(985, 640, 'MAREA', 90, 'sea-label');
-  areaLabel(112, 600, 'PARC', 0, 'park-label');
+  const areaDefs = [[131, 116, 'CAMPING', 0, ''], [842, 960, 'PLAJA', -84, ''], [955, 640, 'MAREA', 90, 'sea-label'], [92, 600, 'PARC', 0, 'park-label']];
 
   // ================= traseu (stil GTA 6) =================
   const routeG = layer('route');
@@ -503,6 +505,11 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     scaled.push(inner);
     return { outer, inner };
   };
+  // CAMPING / PLAJA / MAREA / PARC: 12 px pe ecran la orice zoom, cu contur pentru contrast
+  for (const [x, y, t, r, cls] of areaDefs) {
+    const { inner } = pinWrap(areaG, x, y, { class: `area ${cls}` });
+    const tx = el('text', { class: `area-label ${cls}`, transform: r ? `rotate(${r})` : null }, inner); tx.textContent = t;
+  }
   const glyph = (parent, name, size, color = '#fff') => {
     if (name === 'wc') { const t = el('text', { class: 'wc-glyph', y: size * 0.18, 'font-size': size * 0.62, fill: color }, parent); t.textContent = 'WC'; return t; }
     const s = size / 24;
@@ -517,7 +524,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const t = POI_TYPES[p.type];
     const lay = p.type === 'water' ? 'water' : (p.type === 'food' || p.type === 'bar') ? 'food' : 'services';
     const gname = p.icon || t.icon;
-    const { outer, inner } = pinWrap(poiG, p.x, p.y, { class: `poi poi-${p.type}${MINOR_POI.has(p.type) ? ' minor' : ''}`, 'data-layer': lay, tabindex: 0, role: 'button', 'aria-label': p.name });
+    const { outer, inner } = pinWrap(poiG, p.x, p.y, { class: `poi poi-${p.type} tier${tierOf(p)}`, 'data-layer': lay, tabindex: 0, role: 'button', 'aria-label': p.name });
     const body = el('g', { class: 'pin-body' }, inner);
     el('circle', { r: 12.4, cy: 1.4, fill: '#000', opacity: .45 }, body);
     el('circle', { r: 12, fill: '#fff', opacity: .92 }, body);
@@ -528,14 +535,18 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     el('path', { d: 'M0 0 C-3 -6 -17 -15 -17 -30 A17 17 0 1 1 17 -30 C17 -15 3 -6 0 0Z', fill: t.color, stroke: '#fff', 'stroke-width': 1.6 }, bal);
     glyph(el('g', { transform: 'translate(0 -30)' }, bal), gname, 19);
     el('circle', { r: 3, fill: '#fff', stroke: t.color, 'stroke-width': 1.5 }, bal);
-    const lab = el('text', { y: 25, class: 'poi-label', fill: shade(t.color, 1.15) }, inner); lab.textContent = p.name;
+    // eticheta: pastilă închisă semitransparentă (frosted), text alb, cu un punct în culoarea categoriei
+    const lab = el('g', { class: 'poi-label' }, inner);
+    const labBg = el('rect', { y: 17, height: 18, rx: 9, class: 'pl-bg' }, lab);
+    const labDot = el('circle', { cy: 26, r: 3, fill: t.color }, lab);
+    const labTx = el('text', { y: 29.6, class: 'pl-tx' }, lab); labTx.textContent = p.name;
     let badge = null;
     if (p.q != null) {
       badge = el('g', { class: 'qbadge', 'data-layer': 'queues', transform: 'translate(7 -18)' }, inner);
       el('rect', { x: 0, y: -8, width: 36, height: 16, rx: 8 }, badge);
       el('text', { x: 18, y: 3.6 }, badge);
     }
-    poiRefs[p.id] = { g: outer, badge };
+    poiRefs[p.id] = { g: outer, badge, lab, labBg, labDot, labTx, tier: tierOf(p), p, lw: 0, layer: lay };
     outer._tap = () => onPoi?.(p.id);
     outer.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPoi?.(p.id); } });
   }
@@ -554,13 +565,18 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const logo = el('g', {}, logoG); logo.innerHTML = stageLogo(s, W);
     const lsvg = logo.querySelector('svg'); lsvg.setAttribute('x', -W / 2); lsvg.setAttribute('y', -Hh / 2);
     const name = el('text', { y: Hh / 2 + 13, class: 'stage-name' }, inner); name.textContent = s.name;
+    // de departe: un rând compact sub logo („● LIVE · Artist”); de aproape: chipul cu poza, încadrat în ecran
+    const mini = el('g', { class: 'live-mini' }, inner);
+    const miniBg = el('rect', { y: -9, height: 18, rx: 9, class: 'lm-bg' }, mini);
+    const miniDot = el('circle', { cy: 0, r: 3, class: 'live-dot' }, mini);
+    const miniTx = el('text', { y: 3.6, class: 'lm-tx' }, mini);
     const chip = el('g', { class: 'live-chip', transform: `translate(0 ${-Hh / 2 - 20})` }, inner);
     const bg = el('rect', { x: -60, y: -15, width: 120, height: 30, rx: 15, class: 'chip-bg' }, chip);
     const av = el('g', {}, chip);
     const dot = el('circle', { cx: 0, cy: 0, r: 3.2, class: 'live-dot' }, chip);
     const t1 = el('text', { x: 0, y: -1.5, class: 'chip-name' }, chip);
     const t2 = el('text', { x: 0, y: 9.5, class: 'chip-sub' }, chip);
-    stageRefs[s.id] = { g, chip, bg, av, dot, t1, t2, last: null, logoG, pulse, name, W, Hh };
+    stageRefs[s.id] = { g, chip, bg, av, dot, t1, t2, last: null, logoG, pulse, name, W, Hh, mini, miniBg, miniDot, miniTx, s, pos, cw: 120, mw: 80, px: 120, chipDx: 0, chipBelow: false };
     const open = () => onStage?.(s.id);
     g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     g._tap = open;
@@ -631,23 +647,58 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     view.h = view.w * aspect;
     apply(true);
   }
+  // ---- încadrare și limite ----
+  // zona utilă = ecranul minus bara de căutare (sus) și cardurile + bara de tab-uri (jos)
+  let ins = { top: 0, bottom: 0 }, insT = 0;
+  function readInsets(force) {
+    const t = performance.now();
+    if (force || t - insT > 400) { insT = t; ins = insets?.() || { top: 0, bottom: 0 }; }
+    return ins;
+  }
+  let fitW = 1300;
+  // vederea care cuprinde tot festivalul în zona utilă (și zoom-ul minim)
+  function fitView() {
+    const i = readInsets(true), hh = hostW * aspect;
+    const bw = BOUNDS.x1 - BOUNDS.x0, bh = BOUNDS.y1 - BOUNDS.y0;
+    const usableH = Math.max(120, hh - i.top - i.bottom - 16);
+    const sc = Math.min((hostW - 16) / bw, usableH / bh);
+    fitW = hostW / sc;
+    return { w: fitW, x: (BOUNDS.x0 + BOUNDS.x1) / 2 - fitW / 2, y: (BOUNDS.y0 + BOUNDS.y1) / 2 - (i.top + 8 + usableH / 2) / sc };
+  }
+  // poziția permisă pentru un zoom dat: festivalul nu iese din zona utilă (cu o mică margine)
+  function bounded(v) {
+    const i = readInsets(), sc = hostW / v.w, h = v.w * aspect, pad = 26;
+    const topU = i.top / sc, botU = i.bottom / sc;
+    const bw = BOUNDS.x1 - BOUNDS.x0, bh = BOUNDS.y1 - BOUNDS.y0, usable = h - topU - botU;
+    const x = v.w >= bw + 2 * pad ? (BOUNDS.x0 + BOUNDS.x1) / 2 - v.w / 2 : Math.max(BOUNDS.x0 - pad, Math.min(BOUNDS.x1 + pad - v.w, v.x));
+    const y = usable >= bh + 2 * pad ? (BOUNDS.y0 + BOUNDS.y1) / 2 - topU - usable / 2 : Math.max(BOUNDS.y0 - pad - topU, Math.min(BOUNDS.y1 + pad - h + botU, v.y));
+    return { x, y };
+  }
+  let rubber = false; // în timpul tragerii, marginile sunt elastice
   function clamp() {
-    view.w = Math.max(150, Math.min(1300, view.w));
+    view.w = Math.max(150, Math.min(fitW, view.w));
     view.h = view.w * aspect;
-    view.x = Math.max(-250, Math.min(MAP_W + 250 - view.w, view.x));
-    view.y = Math.max(-250, Math.min(MAP_H + 250 - view.h, view.y));
+    if (rot) { // hartă rotită (navigare): doar limite largi
+      view.x = Math.max(-250, Math.min(MAP_W + 250 - view.w, view.x));
+      view.y = Math.max(-250, Math.min(MAP_H + 250 - view.h, view.y));
+      return;
+    }
+    const b = bounded(view);
+    if (rubber) { view.x = b.x + (view.x - b.x) * .3; view.y = b.y + (view.y - b.y) * .3; } else { view.x = b.x; view.y = b.y; }
   }
   function apply(force) {
     clamp();
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+    scheduleDeclutter();
     if (!force && Math.abs(view.w - lastW) < 0.5) return;
     const zoomChanged = lastW && Math.abs(view.w - lastW) > 0.5;
     lastW = view.w;
     // k = unități de hartă pe pixel: pinii au aceeași mărime pe ecran la orice zoom (puțin mai mici de departe)
     kNow = (view.w / hostW) * Math.max(0.72, Math.min(1.08, Math.pow(560 / view.w, 0.3)));
     applyPins();
+    // ierarhia pe zoom: far = festivalul întreg; zoomed = apar etichetele importante; near = toate detaliile
     svg.classList.toggle('near', view.w < 420);
-    svg.classList.toggle('far', view.w > 820);
+    svg.classList.toggle('far', view.w > 760);
     svg.classList.toggle('zoomed', view.w < 600);
     if (zoomChanged && userZoomed) showScale();
   }
@@ -668,7 +719,74 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       r.chip.setAttribute('transform', `translate(0 ${(-h / 2 - 20).toFixed(1)})`);
       r.name.setAttribute('y', (h / 2 + 13).toFixed(1));
       r.name.style.display = 'none'; // logo-ul are deja numele scenei; textul rămâne doar pentru cititoarele de ecran
+      r.px = px; r.mini.setAttribute('transform', `translate(0 ${(h / 2 + 4).toFixed(1)})`);
+      placeChip(r);
     }
+  }
+  function layoutMini(r) {
+    const w = (r.miniTx.getComputedTextLength?.() || r.miniTx.textContent.length * 6) + 26;
+    r.mw = w;
+    r.miniBg.setAttribute('x', -w / 2); r.miniBg.setAttribute('width', w);
+    r.miniDot.setAttribute('cx', -w / 2 + 10); r.miniTx.setAttribute('x', -w / 2 + 18);
+  }
+  function placeChip(r) {
+    const h = r.Hh * r.px / r.W;
+    const y = r.chipBelow ? h / 2 + 24 : -h / 2 - 20;
+    r.chip.setAttribute('transform', `translate(${r.chipDx.toFixed(1)} ${y.toFixed(1)})`);
+  }
+
+  // ---- anti-suprapunere: etichetele POI care ar acoperi o scenă, un chip LIVE sau o etichetă mai importantă se ascund ----
+  let dcl = 0;
+  function scheduleDeclutter() { if (!dcl) dcl = requestAnimationFrame(() => { dcl = 0; declutter(); }); }
+  const toScreen = (x, y) => { const v = rot ? rotPt([x, y], -rot) : [x, y], sc = hostW / view.w; return [(v[0] - view.x) * sc, (v[1] - view.y) * sc]; };
+  const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  function declutter() {
+    const i = readInsets(), sc = hostW / view.w, kpx = kNow * sc, hh = hostW * aspect;
+    const far = view.w > 760, zoomed = view.w < 600, near = view.w < 420;
+    const boxes = [];
+    // 1) scenele: logo + chipul LIVE (chipul e mutat ca să rămână în ecran și sub bara de căutare)
+    for (const r of Object.values(stageRefs)) {
+      const [cx, cy] = toScreen(r.pos[0], r.pos[1]);
+      const lw = r.px * kpx, lh = r.Hh * r.px / r.W * kpx;
+      boxes.push([cx - lw / 2, cy - lh / 2, cx + lw / 2, cy + lh / 2]);
+      if (far) { boxes.push([cx - r.mw * kpx / 2, cy + lh / 2, cx + r.mw * kpx / 2, cy + lh / 2 + 22 * kpx]); continue; }
+      const cw = r.cw * kpx, chH = 30 * kpx;
+      let dx = 0, below = false;
+      let top = cy - lh / 2 - 20 * kpx - chH / 2;
+      if (top < i.top + 4) below = true;
+      const left = cx - cw / 2, right = cx + cw / 2;
+      if (left < 6) dx = 6 - left; else if (right > hostW - 6) dx = hostW - 6 - right;
+      if (dx / kpx !== r.chipDx || below !== r.chipBelow) { r.chipDx = dx / kpx; r.chipBelow = below; placeChip(r); }
+      const cyc = below ? cy + lh / 2 + 24 * kpx : cy - lh / 2 - 20 * kpx;
+      boxes.push([cx + dx - cw / 2, cyc - chH / 2, cx + dx + cw / 2, cyc + chH / 2]);
+    }
+    // 2) etichetele POI, în ordinea importanței (cea selectată mereu vizibilă)
+    const refs = Object.values(poiRefs).sort((a, b) => (b.g.classList.contains('sel') - a.g.classList.contains('sel')) || a.tier - b.tier);
+    for (const r of refs) {
+      const sel = r.g.classList.contains('sel');
+      const want = sel || near || (zoomed && r.tier === 2);
+      let show = false;
+      if (want && !svg.classList.contains(`hide-${r.layer}`)) {
+        const [px, py] = toScreen(r.p.x, r.p.y);
+        const w = (r.lw || 80) * kpx;
+        const b = [px - w / 2, py + 16 * kpx, px + w / 2, py + 36 * kpx];
+        const inView = b[2] > 0 && b[0] < hostW && b[1] > i.top && b[3] < hh - i.bottom;
+        show = sel || (inView && !boxes.some(x => hit(x, b)));
+        if (show) boxes.push(b);
+      }
+      r.lab.classList.toggle('on', show);
+    }
+  }
+  // lățimea pastilelor după textul real (refăcută după ce se încarcă fontul)
+  function measureLabels() {
+    for (const r of Object.values(poiRefs)) {
+      const tw = r.labTx.getComputedTextLength?.() || r.p.name.length * 6;
+      const w = tw + 24; r.lw = w;
+      r.labBg.setAttribute('x', -w / 2); r.labBg.setAttribute('width', w);
+      r.labDot.setAttribute('cx', -w / 2 + 9); r.labTx.setAttribute('x', -w / 2 + 16);
+    }
+    for (const r of Object.values(stageRefs)) layoutMini(r);
+    scheduleDeclutter();
   }
   function showScale() {
     const mPerPx = view.w * 0.9 / hostW;
@@ -690,9 +808,9 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
 
   svg.addEventListener('pointerdown', e => {
     cancelAnimationFrame(anim);
-    svg.setPointerCapture(e.pointerId);
+    try { svg.setPointerCapture(e.pointerId); } catch { /* pointer deja eliberat */ }
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    moved = 0; longFired = false;
+    moved = 0; longFired = false; rubber = true;
     start = { view: { ...view }, ptrs: new Map(ptrs), target: e.target };
     clearTimeout(longT);
     // apăsare lungă pe hartă (un deget, fără mișcare)
@@ -734,7 +852,17 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       if (n && n._tap) n._tap(); else onBackground?.(toWorld(e.clientX, e.clientY));
     }
     if (ptrs.size) start = { view: { ...view }, ptrs: new Map(ptrs), target: null };
+    else { rubber = false; settle(); }
   };
+  // după tragere: dacă harta a ieșit din limite (elastic), revine lin
+  function settle() {
+    if (rot) return;
+    const b = bounded(view);
+    if (Math.abs(b.x - view.x) < .5 && Math.abs(b.y - view.y) < .5) return;
+    const from = { x: view.x, y: view.y }, t0 = performance.now();
+    const step = t => { const k = Math.min(1, (t - t0) / 320), e = 1 - Math.pow(1 - k, 3); view.x = from.x + (b.x - from.x) * e; view.y = from.y + (b.y - from.y) * e; rubber = true; apply(); rubber = false; if (k < 1) anim = requestAnimationFrame(step); };
+    anim = requestAnimationFrame(step);
+  }
   svg.addEventListener('pointerup', end);
   svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', e => {
@@ -779,9 +907,12 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
         ref.last = key;
         const a = slot ? artistById[slot.artist] : null;
         ref.t1.textContent = a ? a.name : 'Pauză de scenă';
+        ref.miniTx.textContent = a ? `LIVE · ${a.name}` : 'Pauză';
+        ref.mini.classList.toggle('idle', !a);
+        layoutMini(ref);
         ref.t2.textContent = a ? 'LIVE acum' : 'urmează în curând';
         const w = Math.max(104, (a ? a.name.length : 15) * 7.2 + 60);
-        ref.bg.setAttribute('x', -w / 2); ref.bg.setAttribute('width', w);
+        ref.bg.setAttribute('x', -w / 2); ref.bg.setAttribute('width', w); ref.cw = w;
         ref.av.innerHTML = a ? portrait(a, { round: true }) : '';
         const ps = ref.av.querySelector('svg');
         if (ps) { ps.setAttribute('x', -w / 2 + 4); ps.setAttribute('y', -11); ps.setAttribute('width', 22); ps.setAttribute('height', 22); }
@@ -845,7 +976,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     flyTo(cx, cy, w, dur, 0.04);
   }
   function clearRoute() { routeG.innerHTML = ''; svg.classList.remove('has-route'); destW.outer.setAttribute('transform', 'translate(-999 -999)'); }
-  function setLayer(name, on) { svg.classList.toggle(`hide-${name}`, !on); }
+  function setLayer(name, on) { svg.classList.toggle(`hide-${name}`, !on); scheduleDeclutter(); }
   function setNav(on) { svg.classList.toggle('nav', on); if (!on) { navHeading = null; setRotation(0); host.classList.remove('tilt'); } }
   // Heading-up + perspectivă (ca în Waze): harta se rotește în jurul poziției tale, săgeata arată în sus
   function setPivot(p) { pivot = p; world.setAttribute('transform', rot ? `rotate(${(-rot).toFixed(2)} ${f1(p[0])} ${f1(p[1])})` : ''); }
@@ -872,10 +1003,15 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     if (id) poiG.appendChild(poiRefs[id].g); // pinul selectat deasupra celorlalți
   }
 
-  new ResizeObserver(() => resize()).observe(host);
+  // dacă se schimbă mărimea ecranului și n-ai mutat harta, rămâne încadrată
+  new ResizeObserver(() => { resize(); fitView(); if (!userZoomed) fitAll(0); }).observe(host);
   resize();
-  view.w = 560; view.h = view.w * aspect; view.x = 470 - 280; view.y = 700 - view.h / 2; apply(true);
+  // la deschidere: tot festivalul încape în zona utilă (nu pornim mărit pe centru)
+  function fitAll(dur = 600) { const f = fitView(); if (dur) flyTo(f.x + f.w / 2, f.y + f.w * aspect / 2, f.w, dur); else { Object.assign(view, { x: f.x, y: f.y, w: f.w, h: f.w * aspect }); apply(true); } }
+  fitAll(0);
   userZoomed = false;
   update();
-  return { update, flyTo, fitPoints, showRoute, clearRoute, setLayer, setNav, setRotation, setHeading, select, get view() { return view; }, get rotation() { return rot; } };
+  measureLabels();
+  document.fonts?.ready.then(measureLabels);
+  return { update, flyTo, fitPoints, fitAll, showRoute, clearRoute, setLayer, setNav, setRotation, setHeading, select, refreshInsets: () => { readInsets(true); fitView(); apply(true); }, get view() { return view; }, get rotation() { return rot; } };
 }
