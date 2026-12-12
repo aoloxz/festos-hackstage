@@ -1,5 +1,5 @@
 // Stare globală, ceasul festivalului, simulări (cozi, mulțime, prieteni), notificări.
-import { SCHEDULE, STAGES, POIS, FRIENDS, NODES, EDGES, FACING, artistById, stageById } from './data.js';
+import { SCHEDULE, STAGES, POIS, FRIENDS, NODES, EDGES, FACING, TREASURES, artistById, stageById } from './data.js';
 export { NODES, EDGES };
 
 const LS = 'festos.v1';
@@ -20,7 +20,7 @@ export const state = Object.assign({
   fitVotes: {},
   myFits: [],
   cards: [],
-  hunt: { active: 'tr1', found: [] },
+  hunt: { active: 'tr1', found: [], joined: false, skipped: [], skipUsed: false },
   attended: {},
   memories: 0,
   allergies: [],
@@ -244,5 +244,17 @@ export async function notify(title, body, { tag, urgent } = {}) {
 export const nearest = (type, p = state.me) => POIS.filter(x => x.type === type)
   .map(x => ({ ...x, r: route([p.x, p.y], [x.x, x.y]) }))
   .sort((a, b) => a.r.meters - b.r.meters)[0];
+
+// ---------- vânătoarea de comori ----------
+// participi doar dacă ai ales asta; până atunci zona nu apare pe hartă și nu primești ghicitori
+export const huntJoined = () => !!state.hunt?.joined;
+export function activeTreasure() {
+  if (!huntJoined()) return null;
+  const h = state.hunt, skip = h.skipped || [];
+  return TREASURES.find(t => t.id === h.active && !h.found.includes(t.id) && !skip.includes(t.id)) || null;
+}
+export const nextTreasure = () => TREASURES.find(t => !state.hunt.found.includes(t.id) && !(state.hunt.skipped || []).includes(t.id)) || null;
+// zona aproximativă afișată pe hartă (nu locul exact)
+export const huntZone = t => [t.x + Math.sin(t.x) * 40, t.y + Math.cos(t.y) * 40];
 
 export { stageById, artistById };

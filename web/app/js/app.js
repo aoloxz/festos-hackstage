@@ -2,7 +2,7 @@
 import { STAGES, POIS, POI_TYPES, SCHEDULE, ARTISTS, TREASURES, FESTIVAL } from './data.js';
 import {
   state, save, on, emit, now, fmt, playing, upNext, setProgress, crowd, people, queue, queueLevel, reportQueue,
-  friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
+  friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock, activeTreasure, huntJoined,
 } from './store.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl } from './art.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
@@ -209,7 +209,7 @@ function setLayerOn(k, on) {
 function openLayers() {
   const desc = { queues: 'Minutele de așteptare la baruri, mâncare și toalete', heat: 'Unde e aglomerat acum', water: 'Puncte de apă gratuită', food: 'Baruri și mâncare', friends: 'Prietenii din grup (buddy mode)', services: 'Toalete, medical, încărcare, intrări', hunt: 'Zona comorii' };
   const sh = openSheet(`<h2>Straturi</h2><p class="mute" style="font-size:13px;margin:4px 0 8px">Alege ce vezi pe hartă.</p>
-    ${LAYER_UI.map(([k, l, c]) => `<div class="row layer-row"><span class="dot" style="background:${c}"></span><div class="grow"><h3>${l}</h3><p class="mute" style="font-size:12.5px">${desc[k]}</p></div><button class="switch" role="switch" aria-checked="${layers[k]}" data-ly="${k}" aria-label="${l}"></button></div>`).join('')}`);
+    ${LAYER_UI.filter(([k]) => k !== 'hunt' || huntJoined()).map(([k, l, c]) => `<div class="row layer-row"><span class="dot" style="background:${c}"></span><div class="grow"><h3>${l}</h3><p class="mute" style="font-size:12.5px">${desc[k]}</p></div><button class="switch" role="switch" aria-checked="${layers[k]}" data-ly="${k}" aria-label="${l}"></button></div>`).join('')}`);
   $$('[data-ly]', sh).forEach(b => b.onclick = () => { const k = b.dataset.ly; setLayerOn(k, !layers[k]); b.setAttribute('aria-checked', layers[k]); haptic(6); });
 }
 const openPoiOnMap = id => { go('map'); const p = POIS.find(x => x.id === id); setTimeout(() => { activeMap().flyTo(p.x, p.y, 380, 600, 0.2); openPoi(id); }, 80); };
@@ -566,6 +566,7 @@ const nameOf = d => d?.from?.name || d?.user?.name || d?.by?.name || 'Cineva';
 on('net', () => { if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('friends', () => { map2d?.update(); if (current === 'squad' && !document.querySelector('.sheet.open input')) renderSquad(); });
 on('queues', () => map2d?.update());
+on('hunt', () => { map2d?.update(); map3d?.update(); }); // intrare / ieșire din joc, ghicitoare nouă
 on('orders', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
 on('net:joined', d => { notify(`${nameOf(d)} a intrat în grup`, 'Vă vedeți pe hartă când pornește buddy mode.', { tag: 'squad' }); });
 on('net:ping', d => { haptic(30); notify(`${nameOf(d)}: ${d.text}`, 'Atinge ca să vezi unde e pe hartă.', { tag: 'ping-' + d.from.id }); });
@@ -694,7 +695,7 @@ function heatCheck(force = false) {
 }
 function startDemoMoments() {
   setTimeout(() => {
-    const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
+    const tr = activeTreasure(); // doar dacă participi
     if (tr) notify('Ghicitoare nouă 🗝️', tr.riddle, { tag: 'hunt' });
   }, 45000);
 }

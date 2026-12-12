@@ -3,7 +3,7 @@
 // Navigarea merge direct aici: traseu roz pe sol, săgeata ta, camera te urmărește din spate.
 import * as THREE from '../../vendor/three.bundle.min.js';
 import { STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
-import { playing, crowd, artistById, NODES, EDGES, state, friends } from './store.js';
+import { playing, crowd, artistById, NODES, EDGES, state, friends, activeTreasure } from './store.js';
 import { ICONS, artistPhoto, logoUrl } from './art.js';
 import { COAST, FENCE, LAWNS, POND, PLAZAS, TREES } from './map2d.js';
 
@@ -538,7 +538,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   const layerOn = { water: true, food: true, services: true, friends: true, hunt: true };
   function setLayer(name, on) { layerOn[name] = on; pins.forEach(p => { p.visible = layerOn[p.userData.layer] !== false; }); if (name === 'hunt') updateHunt(); }
   function updateHunt() {
-    const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
+    const tr = activeTreasure(); // null dacă nu participi la joc
     tz.visible = !!tr && layerOn.hunt;
     if (tr) tz.position.set((tr.x + Math.sin(tr.x) * 40) * S, .12, (tr.y + Math.cos(tr.y) * 40) * S);
   }

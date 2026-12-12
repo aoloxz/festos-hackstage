@@ -4,7 +4,7 @@
 // - nivel de detaliu (LOD): mese, umbrele, cabine și etichete apar doar de aproape
 // - traseu de navigare în stilul GTA 6 (panglică roz cu margine luminoasă)
 import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
-import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById } from './store.js';
+import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById, activeTreasure } from './store.js';
 import { portrait, stageLogo, ICONS, LOGO_SIZE } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -789,7 +789,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     meG.classList.toggle('gps', state.me.mode === 'gps');
     meAcc.classList.toggle('gps', state.me.mode === 'gps');
     // treasure hunt: o zonă aproximativă, nu punctul exact
-    const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
+    const tr = activeTreasure(); // null dacă nu participi la joc
     if ((tr?.id || '') === huntG.dataset.k) { /* zona nu s-a schimbat: nu o redesenăm (animațiile continuă) */ } else {
     huntG.dataset.k = tr?.id || '';
     huntG.innerHTML = ''; huntLabel = null;
