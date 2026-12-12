@@ -42,25 +42,15 @@ export function renderSocial(root) {
     <div class="sx-head"><h1>Social</h1><p class="mute">${esc(sub)}</p></div>
     <div class="sx-tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-sx="${k}" aria-selected="${k === tab}">${l}${k === 'chat' && net.unread > 0 ? `<i class="sx-badge">${net.unread > 99 ? '99+' : net.unread}</i>` : ''}</button>`).join('')}</div>
     <div class="sx-body" data-sx-body></div>
-    <div class="sos-band" role="button" tabindex="0" aria-label="Ține apăsat 2 secunde pentru SOS" data-sos-band><i class="sb-fill"></i>${icon('sos', 18)}<span><b>SOS</b> · ține apăsat 2 s</span><a href="tel:112" data-112>112</a></div>`;
+    <div class="sos-band" role="button" tabindex="0" aria-label="SOS: urgență medicală sau raportează o problemă" data-sos-band>${icon('sos', 18)}<span><b>SOS</b> · urgență sau problemă</span><a href="tel:112" data-112>112</a></div>`;
   ctx.bindCommon(root);
   $$('[data-sx]', root).forEach(b => b.onclick = () => { state.socialTab = b.dataset.sx; save(); renderSocial(root); root.scrollTop = 0; });
-  $('[data-sos-pill]', root).onclick = () => $('[data-sos-band]', root).scrollIntoView({ behavior: 'smooth', block: 'center' });
-  bindHold($('[data-sos-band]', root));
+  $('[data-sos-pill]', root).onclick = () => ctx.sosMenu();
+  $('[data-sos-band]', root).addEventListener('click', e => { if (!e.target.closest('[data-112]')) ctx.sosMenu(); });
   const body = $('[data-sx-body]', root);
   ({ groups, chat: chatTab, discover: discoverTab, profile: profileTab })[tab](body);
 }
 const rerender = () => { if (el && el.isConnected && !document.querySelector('.sheet.open input:focus, .sheet.open textarea:focus')) renderSocial(el); };
-
-// SOS compact: o bandă la baza paginii, ține apăsat 2 secunde
-function bindHold(b) {
-  let t0 = 0, raf = 0;
-  const fill = $('.sb-fill', b);
-  const reset = () => { cancelAnimationFrame(raf); fill.style.transform = 'scaleX(0)'; b.classList.remove('hold'); };
-  const tick = () => { const k = Math.min(1, (performance.now() - t0) / 2000); fill.style.transform = `scaleX(${k})`; if (k >= 1) { reset(); ctx.triggerSos(); return; } raf = requestAnimationFrame(tick); };
-  b.addEventListener('pointerdown', e => { if (e.target.closest('[data-112]')) return; e.preventDefault(); t0 = performance.now(); b.classList.add('hold'); haptic(20); raf = requestAnimationFrame(tick); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, reset));
-}
 
 function needAccount(body, what) {
   body.innerHTML = `<div class="card sx-empty">${icon('users', 34)}<h3>${what}</h3>

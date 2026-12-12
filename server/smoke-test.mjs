@@ -67,15 +67,41 @@ try {
 
   await call('/api/cards/send', { token: a.token, method: 'POST', body: { to: b.id, artist: 'kairo', rarity: 'rare' } });
   assert.equal((await sb.wait('card')).card.artist, 'kairo'); ok('cartonaș trimis');
+  // schimb de cartonașe: ambele confirmări + 3 secunde, anulabil
+  let tr = await call('/api/trades', { token: a.token, method: 'POST', body: { to: b.id, card: { artist: 'kairo', rarity: 'rare' } } });
+  assert.equal((await sb.wait('trade')).id, tr.id);
+  await assert.rejects(call(`/api/trades/${tr.id}/confirm`, { token: a.token, method: 'POST' }), e => e.status === 409);
+  await call(`/api/trades/${tr.id}/card`, { token: b.token, method: 'POST', body: { card: { artist: 'amaraa', rarity: 'common' } } });
+  await call(`/api/trades/${tr.id}/confirm`, { token: a.token, method: 'POST' });
+  tr = await call(`/api/trades/${tr.id}/confirm`, { token: b.token, method: 'POST' });
+  assert.equal(tr.status, 'countdown'); assert.ok(tr.left > 2500);
+  tr = await call(`/api/trades/${tr.id}/cancel`, { token: a.token, method: 'POST' }); assert.equal(tr.status, 'cancelled'); ok('schimb: confirmare dublă, anulat în cele 3 secunde');
+  let t2 = await call('/api/trades', { token: a.token, method: 'POST', body: { to: b.id, card: { artist: 'kairo', rarity: 'rare' } } });
+  await call(`/api/trades/${t2.id}/card`, { token: b.token, method: 'POST', body: { card: { artist: 'amaraa', rarity: 'common' } } });
+  await call(`/api/trades/${t2.id}/confirm`, { token: b.token, method: 'POST' }); await call(`/api/trades/${t2.id}/confirm`, { token: a.token, method: 'POST' });
+  await new Promise(r => setTimeout(r, 3300));
+  assert.equal((await call(`/api/trades/${t2.id}`, { token: a.token })).status, 'done'); ok('schimb încheiat după 3 secunde');
+  // raportare problemă: doar la securitate, preluată din dispecerat
+  const inc = await call('/api/incidents', { token: b.token, method: 'POST', body: { type: 'fight', note: 'lângă bar', x: 500, y: 600 } });
+  const st = await call('/api/staff/sos?key=test-key'); assert.equal(st.incidents[0].label, 'Ceartă / bătaie');
+  await call(`/api/staff/incidents/${inc.id}/ack?key=test-key`, { method: 'POST' });
+  assert.equal((await sb.wait('incident')).status, 'ack'); ok('raport la securitate, preluat de staff');
 
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const inside = { lat: 44.2465, lon: 28.6232, accuracy: 20, source: 'camera', takenAt: Date.now() };
   const rules = await call('/api/fits/rules'); assert.deepEqual(rules.categories, ['solo', 'duo', 'grup']); assert.ok(rules.geofence);
   await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside } }), e => e.status === 400); // fără categorie
-  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery' } }), e => e.status === 422);
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery', takenAt: Date.now() - 2 * 86400_000 } }), e => e.status === 422); // galerie, poză veche
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery', lat: 44.43, lon: 26.10 } }), e => e.status === 403); // galerie, din afara festivalului
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'web' } }), e => e.status === 422);
   await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', lat: 44.43, lon: 26.10 } }), e => e.status === 403); // București
   await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', takenAt: Date.now() - 3600_000 } }), e => e.status === 422);
-  ok('Fit Check: refuză galeria, pozele vechi și pe cele din afara festivalului');
+  ok('Fit Check: refuză pozele vechi (și din galerie) și pe cele din afara festivalului');
+  const gal = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: Date.now() - 5 * 3600_000 } });
+  const gal2 = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'grup', source: 'gallery', takenAt: undefined } });
+  assert.equal((await call(`/api/fits/${gal.id}`)).fit.gallery, true);
+  await call(`/api/fits/${gal.id}`, { token: a.token, method: 'DELETE' }); await call(`/api/fits/${gal2.id}`, { token: a.token, method: 'DELETE' });
+  ok('Fit Check: acceptă poze din galerie din festival (cu sau fără data pozei)');
   const fit = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo' } });
   assert.equal(fit.category, 'duo');
   await assert.rejects(call(`/api/fits/${fit.id}/vote`, { token: a.token, method: 'POST' }), e => e.status === 409);

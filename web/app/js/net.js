@@ -146,6 +146,12 @@ setInterval(shareTick, 5000);
 
 // ---------- acțiuni de grup ----------
 export const sendSos = (active = true) => api('/api/sos', { method: 'POST', body: { x: state.me.x, y: state.me.y, active } });
+export const reportIncident = (type, note) => api('/api/incidents', { method: 'POST', body: { type, note, x: state.me.x, y: state.me.y } });
+// schimb de cartonașe cu confirmare de ambele părți
+export const tradeStart = (to, card) => api('/api/trades', { method: 'POST', body: { to, card } });
+export const tradeCard = (id, card) => api(`/api/trades/${id}/card`, { method: 'POST', body: { card } });
+export const tradeConfirm = id => api(`/api/trades/${id}/confirm`, { method: 'POST' });
+export const tradeCancel = id => api(`/api/trades/${id}/cancel`, { method: 'POST' });
 export const sendMeet = (m, code = net.squad?.code) => api('/api/meet', { method: 'POST', body: { code, name: m.name, poi: m.poi || m.id, x: m.x, y: m.y, time: m.time } }).then(r => { if (r.squad) { net.squads = net.squads.map(q => q.code === r.squad.code ? r.squad : q); if (net.squad?.code === r.squad.code) net.squad = r.squad; emit('net'); } return r; });
 export const clearMeet = (code = net.squad?.code) => api('/api/meet', { method: 'POST', body: { code, clear: true } }).then(() => refreshSquad());
 export const rsvp = (answer, code = net.squad?.code) => api('/api/meet/rsvp', { method: 'POST', body: { code, answer } }).then(r => { setSquads({ squads: net.squads.map(q => q.code === r.squad.code ? r.squad : q), squad: net.squad?.code === r.squad.code ? r.squad : net.squad }); emit('net'); return r; });
@@ -222,7 +228,7 @@ function openStream() {
     applySquad(); emit('net:loc');
   }));
   es.addEventListener('queue', J(d => { if (d?.poi) { community[d.poi] = d; emit('queues'); } }));
-  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
+  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits', 'trade', 'incident']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
   es.addEventListener('msg', J(d => { if (!d) return; const c = chatCache[d.chat]; if (c && !c.msgs.some(m => m.id === d.msg.id)) c.msgs.push(d.msg); bumpChat(d.chat, d.msg, false); emit('net:msg', d); }));
   es.addEventListener('meet', () => refreshSquad());
   es.onerror = () => {

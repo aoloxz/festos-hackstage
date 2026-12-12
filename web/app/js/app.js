@@ -583,6 +583,44 @@ function bindSos(btn) {
   btn.addEventListener('pointerdown', e => { e.preventDefault(); t0 = performance.now(); haptic(20); raf = requestAnimationFrame(tick); });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, reset));
 }
+// SOS: întâi alegi ce s-a întâmplat. Urgența medicală pleacă imediat la echipa medicală și la grup;
+// o problemă (ceartă, furt, hărțuire...) pleacă doar la echipa de securitate, cu locația ta.
+const INCIDENTS = [
+  ['fight', 'Ceartă / bătaie'], ['harass', 'Hărțuire'], ['theft', 'Furt'],
+  ['unwell', 'Cineva nu se simte bine'], ['crowd', 'Aglomerație periculoasă'], ['other', 'Altceva'],
+];
+function sosMenu() {
+  haptic(20);
+  const sh = openSheet(`<div class="sos-menu"><h2>Ai nevoie de ajutor?</h2><p class="mute">Alege ce se întâmplă. Trimitem locația ta echipei potrivite.</p>
+    <button class="sos-opt med" data-med>${icon('medic', 26)}<span><b>Urgență medicală</b><small>Echipa medicală vine la tine, iar grupul tău e anunțat.</small></span></button>
+    <button class="sos-opt sec" data-sec>${icon('shield', 26)}<span><b>Raportează o problemă</b><small>Ceartă, hărțuire, furt sau altceva. Ajunge la echipa de securitate.</small></span></button>
+    <a class="btn danger block" href="tel:112" style="margin-top:14px;text-decoration:none">Sună 112</a></div>`);
+  $('[data-med]', sh).onclick = () => triggerSos();
+  $('[data-sec]', sh).onclick = () => reportProblem();
+}
+function reportProblem() {
+  let type = null;
+  const sh = openSheet(`<div class="sos-menu"><h2>Raportează o problemă</h2><p class="mute">Raportul ajunge la echipa de securitate a festivalului, cu locația ta de acum. Prietenii nu îl văd.</p>
+    <div class="inc-grid">${INCIDENTS.map(([k, l]) => `<button class="inc" data-inc="${k}" aria-pressed="false">${l}</button>`).join('')}</div>
+    <label class="field" style="margin-top:12px"><span>Detalii (opțional)</span><textarea data-note maxlength="300" rows="3" placeholder="ex. doi tipi se împing lângă barul de la Pulse"></textarea></label>
+    <button class="btn block" data-send disabled style="margin-top:14px">${icon('shield', 18)}Trimite la securitate</button>
+    <p class="note" style="margin-top:12px">Dacă e cineva rănit sau în pericol imediat, sună la 112.</p></div>`);
+  const send = $('[data-send]', sh);
+  $$('[data-inc]', sh).forEach(b => b.onclick = () => { type = b.dataset.inc; haptic(8); $$('[data-inc]', sh).forEach(x => x.setAttribute('aria-pressed', x === b)); send.disabled = false; });
+  send.onclick = () => {
+    if (!type) return;
+    if (!net.ok) { toast('Raportul nu a plecat', 'Nu ai semnal acum. Mergi la cel mai apropiat punct medical sau sună la 112.', { urgent: true }); return; }
+    const note = $('[data-note]', sh).value.trim(); send.disabled = true; send.textContent = 'Se trimite…';
+    const go3 = async () => {
+      try {
+        await N.reportIncident(type, note); haptic([30, 30, 30]); closeSheet();
+        toast('Raport trimis la securitate', 'Echipa vede locația ta. Primești o notificare când preia cineva raportul.');
+      } catch (e) { send.disabled = false; send.innerHTML = `${icon('shield', 18)}Trimite la securitate`; toast('Raportul nu a plecat', e.message, { urgent: true }); }
+    };
+    net.user ? go3() : askName(go3);
+  };
+}
+on('net:incident', d => { if (d?.status === 'ack') notify('Securitatea a preluat raportul', `${d.label}: echipa e pe drum spre locația ta.`, { urgent: true, tag: 'inc-' + d.id }); });
 function triggerSos() {
   haptic([60, 40, 60, 40, 120]);
   const m = nearest('medic');
@@ -619,7 +657,7 @@ function renderPlay() {
     <h1>Joacă</h1><p class="mute" style="margin-top:6px">Puncte, premii și amintiri din festival</p>
     <div class="section play-grid">
       ${gameTile('league', true, 'Liga Line-up', `Fă-ți primul 11 de artiști și ghicește ce se întâmplă pe scenă. ${pts} puncte acum.`)}
-      ${gameTile('quiz', false, 'Quiz', 'Cât de bine îi știi?')}
+      ${gameTile('quiz', false, 'Quiz', 'Totul corect = merch')}
       ${gameTile('fit', false, 'Fit Check', 'Votează ținute. Top 3 câștigă.')}
       ${gameTile('hunt', false, 'Vânătoarea de comori', 'Ghicitori pe hartă, merch real.')}
       ${gameTile('cards', false, 'Cartonașe', `${state.cards.length}/${ARTISTS.length} colectate`)}
@@ -649,7 +687,7 @@ function bindCommon(root) {
   $$('[data-order]', root).forEach(b => b.onclick = () => openOrder(b.dataset.order));
   $$('[data-act]', root).forEach(b => {
     const a = b.dataset.act;
-    if (a === 'sos') b.onclick = () => go('squad');
+    if (a === 'sos') b.onclick = () => sosMenu();
     if (a === 'drank') b.onclick = () => { state.lastWaterAt = Date.now(); save(); toast('Notat', 'Îți amintim din nou peste 2 ore dacă e cald.'); if (current === 'home') renderHome(); };
     if (a === 'buddy') b.onclick = () => toggleBuddy();
     if (a === 'meet') b.onclick = meetUp;
@@ -930,7 +968,7 @@ initSearch({ openPoiOnMap, openStageOnMap, openArtist, openMenu });
 
 // ======================= start =======================
 const start = (location.hash || '#home').slice(1);
-initSocial({ goMap, go, openArtist, toggleBuddy, triggerSos, askName, joinFlow, invite, copy, topbar, bindCommon, openSettings });
+initSocial({ goMap, go, openArtist, toggleBuddy, triggerSos, sosMenu, askName, joinFlow, invite, copy, topbar, bindCommon, openSettings });
 go(TABS.some(t => t.id === start) ? start : 'home');
 requestAnimationFrame(placeIndicator);
 setInterval(tick, 1000);
