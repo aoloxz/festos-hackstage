@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>FestOS · Dispecerat</title>
+<link rel="icon" href="../assets/img/favicon.png">
+<style>
+  @font-face { font-family: Montserrat; src: url(../assets/fonts/montserrat-latin-ext-wght-normal.woff2) format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: Montserrat; src: url(../assets/fonts/montserrat-latin-wght-normal.woff2) format('woff2'); font-weight: 100 900; }
+  :root { --ink: #07051A; --night: #110C30; --line: rgba(255,255,255,.1); --mute: #A9A3C9; --sos: #FF4D6D; --ok: #3BF2A5; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: Montserrat, system-ui, sans-serif; background: var(--ink); color: #fff; min-height: 100vh; }
+  header { display: flex; align-items: center; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+  header img { height: 26px; }
+  header h1 { font-size: 17px; font-weight: 800; }
+  header .stat { margin-left: auto; color: var(--mute); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 20px 24px; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--night); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+  svg { width: 100%; height: auto; max-height: calc(100vh - 150px); display: block; margin: 0 auto; border-radius: 12px; background: #0d1640; }
+  h2 { font-size: 14px; font-weight: 750; margin-bottom: 10px; }
+  .alert { padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 8px; border-left: 4px solid var(--sos); font-size: 14px; }
+  .alert.off { border-left-color: var(--ok); opacity: .7; }
+  .alert small { display: block; color: var(--mute); margin-top: 3px; }
+  .login { max-width: 380px; margin: 12vh auto; padding: 24px; }
+  input, button { font: inherit; }
+  input { width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: #fff; padding: 0 14px; margin: 14px 0; }
+  button { height: 46px; width: 100%; border: 0; border-radius: 12px; font-weight: 750; color: #fff; background: linear-gradient(90deg, #6D28F5, #E22BD0); cursor: pointer; }
+  .err { color: #FF7B92; font-size: 13px; min-height: 18px; }
+  @keyframes ping { from { r: 10; opacity: .9; } to { r: 60; opacity: 0; } }
+  .ping { animation: ping 1.6s ease-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .ping { animation: none; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { STAGES, POIS } from '../app/js/data.js';
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let key = sessionStorage.getItem('festos.staff') || '';
+let sos = [], meta = {};
+
+function login(msg = '') {
+  app.innerHTML = `<div class="panel login"><img src="../assets/img/logo-dark.png" alt="FestOS" style="height:28px"><h1 style="margin-top:18px;font-size:22px">Dispeceratul festivalului</h1>
+    <p style="color:var(--mute);font-size:14px;margin-top:6px">Alertele SOS din aplicație apar aici în timp real. Cheia e variabila <code>FESTOS_STAFF_KEY</code> de pe server.</p>
+    <form><input type="password" placeholder="Cheie staff" autocomplete="current-password" required><button>Intră</button></form><p class="err">${esc(msg)}</p></div>`;
+  app.querySelector('form').onsubmit = e => { e.preventDefault(); key = app.querySelector('input').value.trim(); start(); };
+}
+async function start() {
+  const r = await fetch(`/api/staff/sos?key=${encodeURIComponent(key)}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { sessionStorage.removeItem('festos.staff'); return login(j.error || 'Nu merge.'); }
+  sessionStorage.setItem('festos.staff', key);
+  sos = j.sos; meta = j; draw();
+  const es = new EventSource(`/api/staff/stream?key=${encodeURIComponent(key)}`);
+  es.addEventListener('sos', e => { const a = JSON.parse(e.data); sos.unshift(a); draw(); if (a.active) beep(); });
+}
+function beep() { try { const c = new AudioContext(), o = c.createOscillator(); o.frequency.value = 880; o.connect(c.destination); o.start(); o.stop(c.currentTime + .25); } catch { } }
+function latest() { // ultima stare per utilizator
+  const m = new Map(); for (const a of sos) if (!m.has(a.user.id)) m.set(a.user.id, a); return [...m.values()];
+}
+function draw() {
+  const act = latest().filter(a => a.active && a.x != null);
+  app.innerHTML = `<header><img src="../assets/img/logo-dark.png" alt="FestOS"><h1>Dispecerat · Nova Shore</h1><span class="stat">${act.length} SOS active · ${meta.users ?? '–'} utilizatori</span></header>
+  <main><div class="panel"><h2>Harta alertelor</h2><svg viewBox="0 0 1000 1400" role="img" aria-label="Harta festivalului cu alertele SOS">
+    <rect x="820" y="0" width="180" height="1400" fill="#0a2a55"/>
+    ${STAGES.map(s => `<circle cx="${s.x}" cy="${s.y}" r="34" fill="${s.color}" opacity=".35"/><text x="${s.x}" y="${s.y + 58}" fill="#fff" font-size="26" text-anchor="middle" font-weight="700">${s.name}</text>`).join('')}
+    ${POIS.filter(p => p.type === 'medic').map(p => `<rect x="${p.x - 14}" y="${p.y - 14}" width="28" height="28" rx="6" fill="#3BF2A5"/><text x="${p.x}" y="${p.y + 8}" text-anchor="middle" font-size="22" font-weight="900" fill="#07051A">+</text>`).join('')}
+    ${act.map(a => `<circle class="ping" cx="${a.x}" cy="${a.y}" r="10" fill="none" stroke="#FF4D6D" stroke-width="6"/><circle cx="${a.x}" cy="${a.y}" r="14" fill="#FF4D6D"/><text x="${a.x + 22}" y="${a.y + 8}" fill="#fff" font-size="26" font-weight="800">${esc(a.user.name)}</text>`).join('')}
+  </svg></div>
+  <div class="panel"><h2>Jurnal alerte</h2>${sos.length ? sos.slice(0, 40).map(a => `<div class="alert ${a.active ? '' : 'off'}"><b>${a.active ? 'SOS' : 'Anulat'} · ${esc(a.user.name)}</b><small>${new Date(a.at).toLocaleTimeString('ro-RO')} · ${a.x != null ? `poziție ${a.x}, ${a.y} pe hartă` : 'fără poziție'}${a.squad ? ` · grup ${a.squad}` : ''}</small></div>`).join('') : '<p style="color:var(--mute);font-size:14px">Nicio alertă încă. Ține apăsat SOS în aplicație ca să testezi.</p>'}</div></main>`;
+}
+key ? start() : login();
+</script>
+</body>
+</html>
