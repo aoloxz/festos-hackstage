@@ -77,27 +77,66 @@ function league() {
 }
 
 // ============== QUIZ ==============
-function quiz() {
-  const body = openPage('Quiz despre artiști', '');
-  let i = 0, score = 0, timer = 0, raf = 0;
-  const qs = [...QUIZ].sort(() => Math.random() - .5);
+const QUIZ_LEN = 8, QUIZ_MS = 12000;
+const COUNTRY = { RO: 'România', UK: 'Marea Britanie', SE: 'Suedia', US: 'SUA', FR: 'Franța', DE: 'Germania', NL: 'Olanda', IT: 'Italia', PL: 'Polonia', ES: 'Spania', BE: 'Belgia', HU: 'Ungaria', NG: 'Nigeria', PT: 'Portugalia', GR: 'Grecia', JP: 'Japonia' };
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const shuffle = arr => { const a = [...arr]; for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+// întrebare cu răspunsul corect + 3 greșite, în ordine aleatoare
+const mcq = (q, right, wrong) => { const a = shuffle([right, ...shuffle([...new Set(wrong)].filter(w => w !== right)).slice(0, 3)]); return { q, a, c: a.indexOf(right) }; };
+// toate întrebările posibile: cele scrise de mână + cele generate din line-up
+function quizPool() {
+  const genres = [...new Set(ARTISTS.map(a => a.genre))], countries = [...new Set(ARTISTS.map(a => COUNTRY[a.origin] || a.origin))];
+  const out = [...QUIZ];
+  for (const a of ARTISTS) {
+    out.push(mcq(`Pe ce scenă cântă ${a.name}?`, stageById[a.stage].name, STAGES.map(s => s.name)));
+    out.push(mcq(`Ce gen cântă ${a.name}?`, cap(a.genre), genres.map(cap)));
+    out.push(mcq(`De unde e ${a.name}?`, COUNTRY[a.origin] || a.origin, countries));
+  }
+  for (const s of STAGES) {
+    const here = ARTISTS.filter(a => a.stage === s.id), away = ARTISTS.filter(a => a.stage !== s.id);
+    const head = here.find(a => a.tier === 'headliner');
+    if (head) out.push(mcq(`Care artist e headliner pe ${s.name}?`, head.name, ARTISTS.filter(a => !(a.stage === s.id && a.tier === 'headliner')).map(a => a.name)));
+    const odd = away[Math.floor(Math.random() * away.length)];
+    if (here.length >= 3) out.push(mcq(`Cine NU cântă pe ${s.name}?`, odd.name, here.map(a => a.name)));
+  }
+  const seen = new Set();
+  return out.filter(x => !seen.has(x.q) && seen.add(x.q));
+}
+let quizRecent = new Set(); // întrebările din runda trecută, ca runda nouă să fie alt set
+function quizRound() {
+  const pool = shuffle(quizPool());
+  const fresh = pool.filter(x => !quizRecent.has(x.q));
+  const qs = [...fresh, ...pool.filter(x => quizRecent.has(x.q))].slice(0, QUIZ_LEN);
+  quizRecent = new Set(qs.map(x => x.q));
+  return qs;
+}
+function quiz(ctx) {
+  const body = openPage('Quiz despre artiști', '', { onClose: () => { cancelAnimationFrame(raf); clearTimeout(wait); } });
+  let i = 0, score = 0, raf = 0, wait = 0, qs = [];
+  const start = () => { cancelAnimationFrame(raf); clearTimeout(wait); qs = quizRound(); i = 0; score = 0; next(); };
+  const end = timedOut => {
+    cancelAnimationFrame(raf); clearTimeout(wait);
+    state.quiz.best = Math.max(state.quiz.best, score); save();
+    body.innerHTML = `<div class="card enter-pop" style="text-align:center;padding:28px">
+        ${timedOut ? `<span class="pill" style="color:var(--danger);border-color:var(--danger)">Timpul a expirat</span><p class="mute" style="margin-top:12px">Ai ajuns la întrebarea ${i + 1}/${qs.length}</p>` : '<p class="mute">Ai terminat toate întrebările</p>'}
+        <p class="mute" style="margin-top:10px">Scorul tău</p><div style="font:850 56px var(--display)">${score}</div><p class="mute">Cel mai bun: ${state.quiz.best}</p>
+        <p style="margin:14px 0">${score >= 700 ? 'Ești în top 5% azi. Intri la extragerea pentru meet & greet.' : 'Mai încearcă: top 3 la finalul zilei primesc merch.'}</p>
+        <button class="btn block" data-again>${timedOut ? 'Încearcă din nou' : 'Joacă din nou'}</button>
+        <button class="btn ghost block" style="margin-top:10px" data-home>Înapoi acasă</button></div>
+        ${net.ok ? '<div class="section"><h3>Clasament quiz</h3><div data-lb></div></div>' : ''}`;
+    if (net.ok && net.user) N.api('/api/scores', { method: 'POST', body: { quiz: score } }).catch(() => { }).finally(() => liveBoard($('[data-lb]', body), 'quiz'));
+    else if (net.ok) liveBoard($('[data-lb]', body), 'quiz');
+    $('[data-again]', body).onclick = () => { haptic(10); start(); };
+    $('[data-home]', body).onclick = () => { closePage(); ctx?.goHome?.(); };
+  };
   const next = () => {
     cancelAnimationFrame(raf);
-    if (i >= qs.length) {
-      state.quiz.best = Math.max(state.quiz.best, score); save();
-      body.innerHTML = `<div class="card enter-pop" style="text-align:center;padding:28px"><p class="mute">Scorul tău</p><div style="font:850 56px var(--display)">${score}</div><p class="mute">Cel mai bun: ${state.quiz.best}</p>
-        <p style="margin:14px 0">${score >= 700 ? 'Ești în top 5% azi. Intri la extragerea pentru meet & greet.' : 'Mai încearcă: top 3 la finalul zilei primesc merch.'}</p>
-        <button class="btn block" data-again>Joacă din nou</button></div>
-        ${net.ok ? '<div class="section"><h3>Clasament quiz</h3><div data-lb></div></div>' : ''}`;
-      if (net.ok && net.user) N.api('/api/scores', { method: 'POST', body: { quiz: score } }).catch(() => { }).finally(() => liveBoard($('[data-lb]', body), 'quiz'));
-      else if (net.ok) liveBoard($('[data-lb]', body), 'quiz');
-      $('[data-again]', body).onclick = () => { i = 0; score = 0; next(); };
-      return;
-    }
-    const q = qs[i]; const t0 = performance.now(); const T = 12000;
+    if (i >= qs.length) { end(false); return; }
+    const q = qs[i]; const t0 = performance.now(); const T = QUIZ_MS;
     body.innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:10px"><span class="pill">Întrebarea ${i + 1}/${qs.length}</span><b style="font-family:var(--display)">${score} p</b></div>
-      <div class="timer"><i></i></div><h2 class="enter-pop" style="margin:22px 0 8px;font-size:24px">${q.q}</h2>
-      ${q.a.map((a, k) => `<button class="opt" data-k="${k}">${a}</button>`).join('')}`;
+      <div class="timer"><i></i></div><h2 class="enter-pop" style="margin:22px 0 8px;font-size:24px">${esc(q.q)}</h2>
+      ${q.a.map((a, k) => `<button class="opt" data-k="${k}">${esc(a)}</button>`).join('')}
+      <p class="mute" data-timeout hidden style="margin-top:14px;text-align:center">Timpul a expirat. Răspunsul corect e marcat cu verde.</p>`;
     const bar = $('.timer i', body);
     const loop = () => { const k = 1 - (performance.now() - t0) / T; bar.style.transform = `scaleX(${Math.max(0, k)})`; if (k <= 0) { answer(-1); return; } raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
@@ -105,12 +144,16 @@ function quiz() {
       cancelAnimationFrame(raf);
       const left = Math.max(0, T - (performance.now() - t0));
       $$('.opt', body).forEach(o => { o.disabled = true; if (+o.dataset.k === q.c) o.classList.add('right'); else if (+o.dataset.k === k) o.classList.add('wrong'); });
+      if (k === -1) { // timpul a expirat: arătăm răspunsul corect, apoi ecranul de final
+        $('[data-timeout]', body).hidden = false; haptic([20, 30, 20]);
+        wait = setTimeout(() => end(true), 1800); return;
+      }
       if (k === q.c) { score += 60 + Math.round(left / T * 40); haptic(15); } else haptic([20, 30, 20]);
-      i++; setTimeout(next, 900);
+      i++; wait = setTimeout(next, 900);
     };
     $$('.opt', body).forEach(o => o.onclick = () => answer(+o.dataset.k));
   };
-  next();
+  start();
 }
 
 // ============== FIT CHECK ==============
