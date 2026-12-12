@@ -1250,11 +1250,11 @@ body.inframe { --safe-t: 50px; --safe-b: 22px; }
 .map2d .street-name { stroke: #5a5270; }
 
 /* zi: aerisită și luminoasă, ca modul de zi din 3D */
-.map2d.day { background: #e8e2d4; }
-.map2d.day .t-out { fill: #e8e2d4; }
-.map2d.day .t-ground { fill: #f5f1e8; }
-.map2d.day .t-sand { fill: #f2dfb2; }
-.map2d.day .t-sand-dot { fill: #d8bf86; }
+.map2d.day { background: #e3d2ab; }
+.map2d.day .t-out { fill: #e3d2ab; }
+.map2d.day .t-ground { fill: #efe0bb; } /* pământ crem: contrast clar față de noapte */
+.map2d.day .t-sand { fill: #e6c37a; }
+.map2d.day .t-sand-dot { fill: #c9a55c; }
 .map2d.day .sea-a { stop-color: #a6dbf6; } .map2d.day .sea-b { stop-color: #7cc7ef; } .map2d.day .sea-c { stop-color: #55b1e6; }
 .map2d.day .t-shore { stroke: #ffffff; }
 .map2d.day .waves path { stroke: #ffffff; }
@@ -1262,9 +1262,9 @@ body.inframe { --safe-t: 50px; --safe-b: 22px; }
 .map2d.day .t-camp-edge { stroke: #8cc278; }
 .map2d.day .t-pond { fill: #8fd0f3; stroke: #ffffff; }
 .map2d.day .t-fence { stroke: #8f8474; }
-.map2d.day .p-case, .map2d.day .pz-case { stroke: #d7cfbf; fill: #d7cfbf; }
-.map2d.day .p-fill, .map2d.day .p-major { stroke: #ffffff; }
-.map2d.day .pz-fill { fill: #ffffff; }
+.map2d.day .p-case, .map2d.day .pz-case { stroke: #cdb889; fill: #cdb889; }
+.map2d.day .p-fill, .map2d.day .p-major { stroke: #fffaf0; }
+.map2d.day .pz-fill { fill: #fffaf0; }
 .map2d.day .p-case, .map2d.day .p-fill, .map2d.day .p-major { fill: none; }
 .map2d.day .p-dash { stroke: #b9ae9b; stroke-opacity: .5; }
 .map2d.day .tree-c { fill: #7cb86c; } .map2d.day .tree-h { fill: #97cc84; } .map2d.day .tree-s { opacity: .12; }

@@ -23,35 +23,42 @@ function coastPoints(n = 90) {
 }
 
 // Solul: aceleași forme și culori ca harta 2D, desenate pe un canvas (x -200..1200, y -200..1550)
-function groundTexture() {
+// două palete: noapte (închisă) și zi (pământ crem, alei albe, iarbă verde), ca pe harta 2D
+const GROUND = {
+  night: { out: '#18181a', in: '#212124', sand: '#35302a', lawn: ['#1d2a22', '#213027'], pond: '#0f1f2e', pondEdge: '#1d3a52', paths: [[26, 34, '#2b2b2f', '#2b2b2f'], [20, 28, '#3b3b3f', '#424247']], plaza: ['#2b2b2f', '#3a3a3e'], fence: '#6b6b7080', zone: ['14', '55'] },
+  // lumina de zi din 3D e puternică, așa că pe textură culorile sunt mai închise: pe ecran ies crem
+  day: { out: '#a8905f', in: '#bea676', sand: '#c49a4c', lawn: ['#6f9a55', '#76a35c'], pond: '#5c9fc4', pondEdge: '#e8eef2', paths: [[26, 34, '#a38c5f', '#9f885b'], [20, 28, '#e2d4b4', '#e9dcbd']], plaza: ['#a38c5f', '#e2d4b4'], fence: '#7a674480', zone: ['22', '88'] },
+};
+function groundTexture(day = false) {
+  const P = day ? GROUND.day : GROUND.night;
   const c = document.createElement('canvas');
   c.width = 1400; c.height = 1750;
   const ctx = c.getContext('2d');
   ctx.translate(200, 200);
-  ctx.fillStyle = '#18181a'; ctx.fillRect(-200, -200, 1400, 1800);
-  ctx.fillStyle = '#212124'; ctx.fill(new Path2D(FENCE));
-  ctx.save(); ctx.translate(-48, 0); ctx.fillStyle = '#35302a'; ctx.fill(new Path2D(`${COAST} L 1400 1400 L 1400 1700 L 1400 -200 L 865 -200 Z`)); ctx.restore();
-  LAWNS.forEach((d, i) => { ctx.fillStyle = i % 2 ? '#213027' : '#1d2a22'; ctx.fill(new Path2D(d)); });
-  ctx.fillStyle = '#1d2a22'; ctx.beginPath(); ctx.roundRect(45, 125, 172, 234, 22); ctx.fill();
-  ctx.fillStyle = '#0f1f2e'; ctx.fill(new Path2D(POND)); ctx.strokeStyle = '#1d3a52'; ctx.lineWidth = 2.5; ctx.stroke(new Path2D(POND));
+  ctx.fillStyle = P.out; ctx.fillRect(-200, -200, 1400, 1800);
+  ctx.fillStyle = P.in; ctx.fill(new Path2D(FENCE));
+  ctx.save(); ctx.translate(-48, 0); ctx.fillStyle = P.sand; ctx.fill(new Path2D(`${COAST} L 1400 1400 L 1400 1700 L 1400 -200 L 865 -200 Z`)); ctx.restore();
+  LAWNS.forEach((d, i) => { ctx.fillStyle = P.lawn[i % 2]; ctx.fill(new Path2D(d)); });
+  ctx.fillStyle = P.lawn[0]; ctx.beginPath(); ctx.roundRect(45, 125, 172, 234, 22); ctx.fill();
+  ctx.fillStyle = P.pond; ctx.fill(new Path2D(POND)); ctx.strokeStyle = P.pondEdge; ctx.lineWidth = 2.5; ctx.stroke(new Path2D(POND));
   // alei: contur + umplere, aleea principală mai lată
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const isMajor = ([a, b]) => MAJOR.has(`${a}-${b}`) || MAJOR.has(`${b}-${a}`);
-  for (const [w, wm, col, colM] of [[26, 34, '#2b2b2f', '#2b2b2f'], [20, 28, '#3b3b3f', '#424247']]) {
+  for (const [w, wm, col, colM] of P.paths) {
     for (const major of [false, true]) {
       ctx.strokeStyle = major ? colM : col; ctx.lineWidth = major ? wm : w; ctx.beginPath();
       for (const e of EDGES) if (isMajor(e) === major) { ctx.moveTo(...NODES[e[0]]); ctx.lineTo(...NODES[e[1]]); }
       ctx.stroke();
     }
   }
-  for (const [x, y, r] of PLAZAS) { ctx.fillStyle = '#2b2b2f'; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 7); ctx.fill(); ctx.fillStyle = '#3a3a3e'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+  for (const [x, y, r] of PLAZAS) { ctx.fillStyle = P.plaza[0]; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 7); ctx.fill(); ctx.fillStyle = P.plaza[1]; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
   // zonele publicului, colorate discret în culoarea scenei
   for (const s of STAGES) {
     ctx.save(); ctx.translate(s.x, s.y); ctx.rotate((FACING[s.id] - 90) * Math.PI / 180);
-    ctx.fillStyle = s.color + '14'; ctx.beginPath(); ctx.ellipse(0, 92, 94, 64, 0, 0, 7); ctx.fill();
-    ctx.setLineDash([2, 7]); ctx.strokeStyle = s.color + '55'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();
+    ctx.fillStyle = s.color + P.zone[0]; ctx.beginPath(); ctx.ellipse(0, 92, 94, 64, 0, 0, 7); ctx.fill();
+    ctx.setLineDash([2, 7]); ctx.strokeStyle = s.color + P.zone[1]; ctx.lineWidth = 1.6; ctx.stroke(); ctx.restore();
   }
-  ctx.setLineDash([1, 6]); ctx.strokeStyle = '#6b6b7080'; ctx.lineWidth = 1.6; ctx.stroke(new Path2D(FENCE));
+  ctx.setLineDash([1, 6]); ctx.strokeStyle = P.fence; ctx.lineWidth = 1.6; ctx.stroke(new Path2D(FENCE));
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   return tex;
@@ -133,7 +140,8 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   const moon = new THREE.DirectionalLight(0xc9d2ff, 1.3); moon.position.set(-60, 120, -40); scene.add(moon);
 
   // sol
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 175), new THREE.MeshLambertMaterial({ map: groundTexture() }));
+  const groundTex = { night: groundTexture(false), day: null };
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 175), new THREE.MeshLambertMaterial({ map: groundTex.night }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(50, 0, 67.5); scene.add(ground);
 
   // mare animată, de la linia țărmului spre est
@@ -473,6 +481,9 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     seaMat.uniforms.fogColor.value = scene.fog.color; seaMat.uniforms.day.value = day ? 1 : 0;
     hemi.intensity = day ? 2.6 : 1.6; moon.intensity = day ? 2.4 : 1.3; moon.color = new THREE.Color(day ? 0xfff2d6 : 0xc9d2ff);
     stars.visible = !day;
+    // solul: pământ crem ziua, închis noaptea (texturile se fac o singură dată)
+    const g = ground.material, want = day ? (groundTex.day ||= groundTexture(true)) : groundTex.night;
+    if (g.map !== want) { g.map = want; g.needsUpdate = true; }
     stageObjs.forEach(o => o.beams.forEach(b => b.visible = !day));
   }
 
