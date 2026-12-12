@@ -19,6 +19,12 @@
 	</array>
 	<key>FestOSServerURL</key>
 	<string></string>
+	<key>FestOSNativeUI</key>
+	<false/>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>festos-hackstage-production.up.railway.app</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
