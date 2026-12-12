@@ -661,3 +661,9 @@ N.connect().then(ok => {
     if (document.querySelector('.onboard')) pendingJoin = go2; else go2();
   }
 });
+
+// când apare o versiune nouă a aplicației, pagina se reîncarcă o singură dată
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
