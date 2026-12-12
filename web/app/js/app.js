@@ -1,7 +1,7 @@
 // FestOS PWA — punctul de intrare.
 import { STAGES, POIS, POI_TYPES, SCHEDULE, ARTISTS, TREASURES, FESTIVAL } from './data.js';
 import {
-  state, save, on, emit, now, fmt, playing, upNext, setProgress, crowd, people, queue, queueLevel, reportQueue,
+  state, save, on, emit, now, fmt, playing, upNext, setProgress, crowd, people, queue, queueLevel, QUEUE_OK, reportQueue,
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
@@ -472,16 +472,33 @@ function openPoi(id) {
     <div class="poi-head"><span class="poi-ic" style="--c:${T.color}">${icon(p.icon || T.icon, 26)}</span>
       <div class="grow"><p class="mute" style="font-size:13px">${T.label}${menu ? ' · meniu disponibil' : ''}</p><h2>${p.name}</h2></div></div>
     <div class="stats">
-      ${q ? `<div class="stat"><b class="q-${queueLevel(q.min)}">${q.min} min</b><span>coadă ${q.trend === 'up' ? '↑ crește' : '↓ scade'}</span></div>` : `<div class="stat"><b>${p.type === 'water' ? 'Gratuit' : 'Deschis'}</b><span>non-stop</span></div>`}
+      ${q ? `<div class="stat q-stat"><b class="q-${queueLevel(q.min)}">${q.min} min</b><span>coadă ${q.trend === 'up' ? '↑ crește' : '↓ scade'}</span>
+        <button class="q-star fav-star" data-qwatch aria-pressed="${!!state.queueWatch?.[p.id]}" aria-label="Favorit: anunță-mă când coada e mică">${icon('star', 20, state.queueWatch?.[p.id] ? 'fill="currentColor"' : '')}</button></div>` : `<div class="stat"><b>${p.type === 'water' ? 'Gratuit' : 'Deschis'}</b><span>non-stop</span></div>`}
       <div class="stat"><b>${r.minutes} min</b><span>de mers</span></div>
       <div class="stat"><b>${q ? Math.max(1, r.minutes + q.min) : r.minutes} min</b><span>total estimat</span></div>
     </div>
+    ${q ? `<p class="q-watch-note" data-qnote ${state.queueWatch?.[p.id] ? '' : 'hidden'}>${icon('bell', 14)}Favorit: te anunțăm când coada scade la ${QUEUE_OK} min sau mai puțin, apoi scoatem steaua.</p>` : ''}
     <div class="btn-row" style="margin-bottom:14px">${menu ? `<button class="btn menu-btn" data-menu>${icon('menu', 18)}Meniu</button>` : ''}<button class="btn${menu ? ' ghost' : ''}" data-nav>${icon('route', 18)}Navighează</button></div>
     ${q ? `<div class="card"><h3>Cât e coada acum?</h3><p class="mute" style="font-size:13px;margin:4px 0 10px">Raportările voastre corectează estimarea pentru toată lumea, ca în Waze.</p>
       <div class="btn-row">${[[3, 'Mică'], [10, 'Medie'], [22, 'Mare']].map(([m, l]) => `<button class="btn small ghost" data-rep="${m}">${l}</button>`).join('')}</div></div>` : ''}`,
   { onClose: () => { if (!Nav.isNav()) activeMap()?.select(null); } });
   sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [p.x, p.y], color: T.color, dest: { name: p.name, sub: T.label, poiId: p.id } }); };
   const mb = sh.querySelector('[data-menu]'); if (mb) mb.onclick = () => { closeSheet(); openMenu(p); };
+  const qs = sh.querySelector('[data-qwatch]');
+  if (qs) qs.onclick = async () => {
+    const on = !state.queueWatch?.[p.id];
+    if (on && queue(p).min <= QUEUE_OK) { haptic(10); toast(`Coada e mică acum: ${queue(p).min} min`, 'E momentul bun să mergi. Steaua o pui când e aglomerat.'); return; }
+    state.queueWatch = { ...(state.queueWatch || {}) };
+    if (on) state.queueWatch[p.id] = { at: Date.now() }; else delete state.queueWatch[p.id];
+    save(); haptic(on ? [10, 30, 10] : 8);
+    qs.setAttribute('aria-pressed', on); qs.innerHTML = icon('star', 20, on ? 'fill="currentColor"' : '');
+    sh.querySelector('[data-qnote]').hidden = !on;
+    map2d?.update();
+    if (on) {
+      toast('Adăugat la favorite', `Te anunțăm când coada la ${p.name} scade la ${QUEUE_OK} min sau mai puțin.`);
+      if (!state.consent.notifications) requestPermission('notifications').then(() => save()).catch(() => { });
+    }
+  };
   $$('[data-rep]', sh).forEach(b => b.onclick = () => { reportQueue(p.id, +b.dataset.rep); haptic(15); toast('Mulțumim!', 'Raportul tău a actualizat coada pentru toți.'); closeSheet(); map2d?.update(); });
 }
 
@@ -889,7 +906,21 @@ function tick() {
     play.onMinute(t, ctx);
     N.postScores({ league: play.leaguePoints(t) });
     leaveCheck(t);
+    queueWatchCheck(t);
   }
+}
+// favorite de coadă: când locul cu stea ajunge la coadă mică, notificare și steaua se scoate singură
+function queueWatchCheck(t) {
+  const w = state.queueWatch || {}; let changed = false;
+  for (const id of Object.keys(w)) {
+    const p = POIS.find(x => x.id === id); const q = p && queue(p, t);
+    if (!q) { delete w[id]; changed = true; continue; }
+    if (q.min > QUEUE_OK) continue;
+    delete w[id]; changed = true;
+    const r = route([state.me.x, state.me.y], [p.x, p.y]);
+    notify(`Coadă mică la ${p.name}: ${q.min} min`, `Ajungi în ${r.minutes} min. Am scos locul de la favorite.`, { tag: 'q-' + id });
+  }
+  if (changed) { state.queueWatch = { ...w }; save(); map2d?.update(); }
 }
 on('tick', () => { lastMin = -1; tick(); if (current === 'home') renderHome(); if (current === 'lineup') renderLineup(); });
 on('me', () => { map2d?.update(); play.onMove(ctx); Nav.onMove(); });

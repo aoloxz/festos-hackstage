@@ -973,8 +973,10 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       const ref = poiRefs[p.id];
       if (!ref.badge) continue;
       const q = queue(p);
-      ref.badge.querySelector('text').textContent = `${q.min} min`;
-      ref.badge.setAttribute('class', `qbadge q-${queueLevel(q.min)}`);
+      const w = !!state.queueWatch?.[p.id]; // favorit de coadă: steluță pe insignă
+      ref.badge.querySelector('text').textContent = `${w ? '★ ' : ''}${q.min} min`;
+      ref.badge.querySelector('rect').setAttribute('width', w ? 48 : 36); ref.badge.querySelector('text').setAttribute('x', w ? 24 : 18);
+      ref.badge.setAttribute('class', `qbadge q-${queueLevel(q.min)}${w ? ' watch' : ''}`);
     }
     syncFriends(); syncMeet();
     friendG.classList.toggle('off', !state.buddy);
