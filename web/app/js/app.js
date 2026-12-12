@@ -409,7 +409,7 @@ export function openArtist(id) {
       <div class="over"><span class="pill">${a.genre} · ${a.origin}</span><h2 style="margin-top:8px">${a.name}</h2></div></div>
     <div class="stats"><div class="stat"><b>${fmt(slot.start)}</b><span>început</span></div><div class="stat"><b>${slot.end - slot.start} min</b><span>durată set</span></div><div class="stat"><b>${has ? has.rarity : '—'}</b><span>cartonaș</span></div></div>
     <p class="mute" style="font-size:14px;margin-bottom:14px">Artist fictiv pentru demo. Aici apar bio-ul, piesele de top și linkuri de streaming.</p>
-    <div class="btn-row"><button class="btn ghost" data-fav="${id}" aria-pressed="${fav}">${icon('star', 18, fav ? 'fill="currentColor"' : '')}${fav ? 'În plan' : 'Adaugă în plan'}</button><button class="btn" data-nav>${icon('route', 18)}Spre scenă</button></div>
+    <div class="btn-row"><button class="btn ghost fav-star" data-fav="${id}" aria-pressed="${fav}">${icon('star', 18, fav ? 'fill="currentColor"' : '')}${fav ? 'În plan' : 'Adaugă în plan'}</button><button class="btn" data-nav>${icon('route', 18)}Spre scenă</button></div>
     ${setlistSection(id)}`);
   bindSetlists(sh, id);
   sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [st.x, st.y], color: st.color, dest: { name: st.name, sub: `scena lui ${a.name}` } }); };
@@ -558,7 +558,7 @@ function renderPlay() {
 }
 
 // ======================= legături comune =======================
-const ctx = { goMap, openArtist, openStage, rerender: () => go(current) };
+const ctx = { goMap, openArtist, openStage, askName, rerender: () => go(current) };
 function bindCommon(root) {
   bindBrand(root);
   $$('[data-stage]', root).forEach(b => b.onclick = () => openStage(b.dataset.stage));

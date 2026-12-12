@@ -16,7 +16,8 @@ Demo-ul folosește un festival fictiv, **VYRA Music & Arts Festival 2027** (powe
 1. [railway.com](https://railway.com) → **New Project → Deploy from GitHub repo** → `aoloxz/festos-hackstage` (branch-ul dorit). Railway citește `railway.json` și `package.json`: pornește `node server/server.js`, verifică `/api/health`. Nu e nevoie de build.
 2. În serviciu → **Settings → Networking → Generate Domain**. Primești ceva de genul `https://festos-production.up.railway.app`.
 3. (Recomandat) **Variables**: `FESTOS_STAFF_KEY` = o parolă lungă, pentru dispeceratul de la `/staff/`.
-4. (Opțional, ca datele să rămână după redeploy) **Add Volume** montat la `/data` și variabila `DATA_DIR=/data`. Fără volum, grupurile și fit-urile se resetează la fiecare deploy.
+4. **Fit Check, perimetrul festivalului**: variabila `FESTOS_GEOFENCE` = `lat,lon,rază_în_metri` (ex. `44.2465,28.6232,1200`, perimetrul demo VYRA, folosit implicit). Doar pozele făcute cu camera din aplicație, cu GPS-ul în acest cerc, sunt eligibile. Pentru teste de acasă pune `FESTOS_GEOFENCE=off`.
+5. (Opțional, ca datele să rămână după redeploy) **Add Volume** montat la `/data` și variabila `DATA_DIR=/data`. Fără volum, grupurile și fit-urile se resetează la fiecare deploy.
 
 Linkuri după deploy:
 - `/` site-ul de prezentare

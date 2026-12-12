@@ -69,11 +69,21 @@ try {
   assert.equal((await sb.wait('card')).card.artist, 'kairo'); ok('cartonaș trimis');
 
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  const fit = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png } });
+  const inside = { lat: 44.2465, lon: 28.6232, accuracy: 20, source: 'camera', takenAt: Date.now() };
+  const rules = await call('/api/fits/rules'); assert.deepEqual(rules.categories, ['solo', 'duo', 'grup']); assert.ok(rules.geofence);
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside } }), e => e.status === 400); // fără categorie
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', source: 'gallery' } }), e => e.status === 422);
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', lat: 44.43, lon: 26.10 } }), e => e.status === 403); // București
+  await assert.rejects(call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo', takenAt: Date.now() - 3600_000 } }), e => e.status === 422);
+  ok('Fit Check: refuză galeria, pozele vechi și pe cele din afara festivalului');
+  const fit = await call('/api/fits', { token: a.token, method: 'POST', body: { image: png, ...inside, category: 'duo' } });
+  assert.equal(fit.category, 'duo');
   await assert.rejects(call(`/api/fits/${fit.id}/vote`, { token: a.token, method: 'POST' }), e => e.status === 409);
   assert.equal((await call(`/api/fits/${fit.id}/vote`, { token: b.token, method: 'POST' })).votes, 1);
   const list = (await call('/api/fits', { token: b.token })).fits; assert.equal(list[0].votes, 1); assert.equal(list[0].voted, true);
   assert.equal((await fetch(B + list[0].img)).status, 200); ok('Fit Check: postare, vot, imagine servită');
+  const guest = await call('/api/fits?category=duo'); assert.equal(guest.fits.length, 1); assert.equal(guest.counts.duo, 1); assert.equal(guest.fits[0].voted, false);
+  assert.equal((await call('/api/fits?category=solo')).fits.length, 0); ok('Fit Check: categorii, vizibil și fără cont');
 
   await call('/api/scores', { token: a.token, method: 'POST', body: { league: 120, quiz: 640 } });
   await call('/api/scores', { token: b.token, method: 'POST', body: { league: 180, quiz: 300 } });

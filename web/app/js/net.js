@@ -112,8 +112,10 @@ export const sendPing = (kind, to) => api('/api/ping', { method: 'POST', body: {
 export const sendCard = (to, card) => api('/api/cards/send', { method: 'POST', body: { to, artist: card.artist, rarity: card.rarity } });
 
 // ---------- social ----------
-export const fits = () => api('/api/fits');
-export const postFit = (image, caption) => api('/api/fits', { method: 'POST', body: { image, caption }, timeout: 30000 });
+export const fits = category => api('/api/fits' + (category ? `?category=${encodeURIComponent(category)}` : ''));
+export const fitRules = () => api('/api/fits/rules');
+// fit = { image, category, lat, lon, accuracy, takenAt, source: 'camera' }
+export const postFit = fit => api('/api/fits', { method: 'POST', body: fit, timeout: 30000 });
 export const voteFit = id => api(`/api/fits/${id}/vote`, { method: 'POST' });
 export const deleteFit = id => api(`/api/fits/${id}`, { method: 'DELETE' });
 export const reportFit = id => api(`/api/fits/${id}/report`, { method: 'POST' });

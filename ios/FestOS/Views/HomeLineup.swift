@@ -192,7 +192,7 @@ struct LineupView: View {
             if live { LivePill() }
             Button {
                 if fav { store.saved.favorites.removeAll { $0 == a.id } } else { store.saved.favorites.append(a.id) }
-            } label: { Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Theme.amber : Theme.mute).font(.system(size: 20)) }
+            } label: { Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Color(hex: "#FFC83D") : Theme.mute).font(.system(size: 20)) }
                 .sensoryFeedback(.impact(weight: .light), trigger: fav)
         }
         .padding(.vertical, 10)
