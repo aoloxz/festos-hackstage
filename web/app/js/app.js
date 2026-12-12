@@ -47,7 +47,7 @@ export function go(tab) {
   history.replaceState(null, '', `#${tab}`);
 }
 
-const topbar = (extra = '') => `<div class="topbar"><img class="brand" src="../assets/img/logo-dark.png" alt="FestOS"><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
+const topbar = (extra = '') => `<div class="topbar"><img class="brand" src="../assets/img/logo-white.png" alt="FestOS"><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
 
 // ======================= ACASĂ =======================
 function heatIndex() {
@@ -98,8 +98,8 @@ function renderHome() {
     </div>
 
     <div class="section">
-      <button class="tile wide" data-open="crowdpulse" style="width:100%;background:radial-gradient(120% 120% at 100% 0%, rgba(226,43,208,.35), transparent 60%), var(--night)">
-        <span class="glyph" style="color:var(--magenta);opacity:.5">${icon('pulse', 110)}</span>
+      <button class="tile wide" data-open="crowdpulse" style="width:100%">
+        <span class="glyph">${icon('pulse', 110)}</span>
         <h3>CrowdPulse</h3><p>Ce gen muzical preferă publicul, live, din prezența pe scene. Pentru organizatori și pentru anunțurile de line-up de anul viitor.</p>
       </button>
     </div>`;
@@ -134,7 +134,7 @@ function renderLineup() {
 // ======================= HARTĂ =======================
 let map2d = null, map3d = null, mapView = '2d';
 const layers = { stages: true, queues: true, water: true, food: true, services: true, friends: true, heat: false, hunt: true };
-const LAYER_UI = [['queues', 'Cozi live', '#FFB547'], ['heat', 'CrowdPulse', '#E22BD0'], ['water', 'Apă', '#38BDF8'], ['food', 'Mâncare & bar', '#F472B6'], ['friends', 'Prieteni', '#4ADE80'], ['services', 'Servicii', '#A3A3C2'], ['hunt', 'Comoara', '#FDE047']];
+const LAYER_UI = [['queues', 'Cozi live', '#FFB547'], ['heat', 'CrowdPulse', '#FF6B3D'], ['water', 'Apă', '#38BDF8'], ['food', 'Mâncare & bar', '#F472B6'], ['friends', 'Prieteni', '#4ADE80'], ['services', 'Servicii', '#A3A3C2'], ['hunt', 'Comoara', '#FDE047']];
 
 function ensureMap() {
   if (map2d) { map2d.update(); return; }
@@ -143,7 +143,7 @@ function ensureMap() {
     <div class="map-host" id="m2"></div>
     <div class="map-host hidden" id="m3"></div>
     <div class="map-top">
-      <div class="row"><div class="grow row" style="gap:10px"><img src="../assets/img/os-mark.png" alt="" style="height:18px"><h3>Nova Shore</h3></div>
+      <div class="row"><div class="grow row" style="gap:10px"><img src="../assets/img/os-white.png" alt="" style="height:18px"><h3>Nova Shore</h3></div>
         <div class="seg" role="group" aria-label="Mod hartă"><button data-view="2d" aria-pressed="true">2D</button><button data-view="3d" aria-pressed="false">3D</button></div></div>
       <div class="chips">${LAYER_UI.map(([k, l, c]) => `<button class="chip" data-layer-t="${k}" aria-pressed="${layers[k]}"><span class="dot" style="background:${c}"></span>${l}</button>`).join('')}</div>
     </div>
@@ -391,13 +391,13 @@ function renderPlay() {
   el.innerHTML = `${topbar()}
     <h1>Joacă</h1><p class="mute" style="margin-top:6px">Puncte, premii și amintiri din festival</p>
     <div class="section play-grid">
-      <button class="tile wide" data-open="league" style="background:radial-gradient(120% 140% at 100% 0%, rgba(109,40,245,.55), transparent 60%), var(--night)">
-        <span class="glyph" style="color:#a78bfa;opacity:.45">${icon('star', 110)}</span><h3>Liga Line-up</h3><p>Fă-ți primul 11 de artiști și ghicește ce se întâmplă pe scenă. ${pts} puncte acum.</p></button>
-      <button class="tile" data-open="quiz"><span class="glyph" style="color:var(--sky);opacity:.4">${icon('bell', 110)}</span><h3>Quiz</h3><p>Cât de bine îi știi?</p></button>
-      <button class="tile" data-open="fit"><span class="glyph" style="color:var(--magenta);opacity:.4">${icon('camera', 110)}</span><h3>Fit Check</h3><p>Votează ținute. Top 3 câștigă.</p></button>
-      <button class="tile" data-open="hunt"><span class="glyph" style="color:#FDE047;opacity:.35">${icon('gift', 110)}</span><h3>Vânătoarea de comori</h3><p>Ghicitori pe hartă, merch real.</p></button>
-      <button class="tile" data-open="cards"><span class="glyph" style="color:var(--amber);opacity:.35">${icon('layers', 110)}</span><h3>Cartonașe</h3><p>${state.cards.length}/${ARTISTS.length} colectate</p></button>
-      <button class="tile wide" data-open="movie" style="background:radial-gradient(120% 140% at 0% 100%, rgba(226,43,208,.4), transparent 60%), var(--night)"><span class="glyph" style="color:#f0abfc;opacity:.35">${icon('film', 110)}</span><h3>After-movie</h3><p>Adaugă poze și clipuri; la final primești montajul tău.</p></button>
+      <button class="tile wide" data-open="league">
+        <span class="glyph">${icon('star', 110)}</span><h3>Liga Line-up</h3><p>Fă-ți primul 11 de artiști și ghicește ce se întâmplă pe scenă. ${pts} puncte acum.</p></button>
+      <button class="tile" data-open="quiz"><span class="glyph">${icon('bell', 110)}</span><h3>Quiz</h3><p>Cât de bine îi știi?</p></button>
+      <button class="tile" data-open="fit"><span class="glyph">${icon('camera', 110)}</span><h3>Fit Check</h3><p>Votează ținute. Top 3 câștigă.</p></button>
+      <button class="tile" data-open="hunt"><span class="glyph">${icon('gift', 110)}</span><h3>Vânătoarea de comori</h3><p>Ghicitori pe hartă, merch real.</p></button>
+      <button class="tile" data-open="cards"><span class="glyph">${icon('layers', 110)}</span><h3>Cartonașe</h3><p>${state.cards.length}/${ARTISTS.length} colectate</p></button>
+      <button class="tile wide" data-open="movie"><span class="glyph">${icon('film', 110)}</span><h3>After-movie</h3><p>Adaugă poze și clipuri; la final primești montajul tău.</p></button>
     </div>`;
   bindCommon(el);
 }
@@ -585,7 +585,7 @@ function onboarding() {
     ['analytics', 'pulse', 'CrowdPulse anonim', 'Prezența ta la scene, agregată și fără nume, ajută festivalul să aleagă line-up-ul de anul viitor.'],
   ];
   const render = () => {
-    o.innerHTML = `<img class="logo" src="../assets/img/logo-dark.png" alt="FestOS">
+    o.innerHTML = `<img class="logo" src="../assets/img/logo-white.png" alt="FestOS">
       <h1 style="margin-top:26px;font-size:34px">Festivalul tău,<br>fără cozi și fără griji.</h1>
       <p class="mute" style="margin-top:10px">${FESTIVAL.name} ${FESTIVAL.edition} · ${FESTIVAL.dates}. Alege ce ne lași să folosim; poți schimba oricând.</p>
       <div style="margin-top:18px">${perms.map(([k, ic, t, d]) => `<div class="perm"><span class="pi">${icon(ic, 20)}</span><div class="grow"><h3>${t}</h3><p>${d}</p>

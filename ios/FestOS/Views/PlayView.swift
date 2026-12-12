@@ -63,7 +63,7 @@ struct LeagueView: View {
                     }
                 }
                 .padding(14).frame(maxWidth: .infinity)
-                .background(RadialGradient(colors: [Theme.violet.opacity(0.35), Theme.night], center: .top, startRadius: 0, endRadius: 300), in: RoundedRectangle(cornerRadius: 24))
+                .background(RadialGradient(colors: [.white.opacity(0.10), Theme.night], center: .top, startRadius: 0, endRadius: 300), in: RoundedRectangle(cornerRadius: 24))
                 HStack { VStack(alignment: .leading) { Text("Punctele tale").font(.system(size: 13)).foregroundStyle(Theme.mute); Text("\(store.leaguePoints)").font(Theme.display(34)).contentTransition(.numericText()) }; Spacer(); Pill(text: "\(store.saved.picks.count)/11 artiști") }.card()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Predicția serii").font(Theme.display(16))

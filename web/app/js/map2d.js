@@ -25,50 +25,50 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const svg = el('svg', { class: 'map2d', 'aria-label': 'Harta festivalului', role: 'application' }, host);
   svg.innerHTML = `
   <defs>
-    <radialGradient id="heat"><stop offset="0" stop-color="#FF3D7F" stop-opacity=".9"/><stop offset=".45" stop-color="#E22BD0" stop-opacity=".45"/><stop offset="1" stop-color="#5B21F5" stop-opacity="0"/></radialGradient>
-    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#123a7a"/><stop offset="1" stop-color="#071430"/></linearGradient>
-    <linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17113a"/><stop offset="1" stop-color="#120d2e"/></linearGradient>
+    <radialGradient id="heat"><stop offset="0" stop-color="#FF3D7F" stop-opacity=".9"/><stop offset=".45" stop-color="#FF6B3D" stop-opacity=".45"/><stop offset="1" stop-color="#FF9F0A" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0f2236"/><stop offset="1" stop-color="#08121d"/></linearGradient>
+    <linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c1c1e"/><stop offset="1" stop-color="#161618"/></linearGradient>
     <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <pattern id="grain" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".7" fill="#fff" opacity=".05"/><circle cx="4" cy="4" r=".6" fill="#fff" opacity=".04"/></pattern>
-    <pattern id="sandp" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#3a2a52"/><circle cx="2" cy="3" r=".8" fill="#6d5480" opacity=".6"/><circle cx="5" cy="6" r=".6" fill="#6d5480" opacity=".5"/></pattern>
+    <pattern id="sandp" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#2a2824"/><circle cx="2" cy="3" r=".8" fill="#4a463f" opacity=".6"/><circle cx="5" cy="6" r=".6" fill="#4a463f" opacity=".5"/></pattern>
     <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <filter id="soft"><feGaussianBlur stdDeviation="18"/></filter>
   </defs>`;
 
   const world = el('g', { class: 'world' }, svg);
   // ---- teren ----
-  el('rect', { x: -400, y: -400, width: MAP_W + 800, height: MAP_H + 800, fill: '#0d0926' }, world);
+  el('rect', { x: -400, y: -400, width: MAP_W + 800, height: MAP_H + 800, fill: '#111113' }, world);
   el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, fill: 'url(#sea)' }, world);
   const waves = el('g', { class: 'waves' }, world);
-  for (let i = 0; i < 4; i++) el('path', { d: COAST, transform: `translate(${28 + i * 26} 0)`, fill: 'none', stroke: '#5fb4ff', 'stroke-opacity': 0.22 - i * 0.04, 'stroke-width': 2, 'stroke-dasharray': '40 26', style: `animation-delay:${-i * 1.3}s` }, waves);
+  for (let i = 0; i < 4; i++) el('path', { d: COAST, transform: `translate(${28 + i * 26} 0)`, fill: 'none', stroke: '#9fc6ec', 'stroke-opacity': 0.22 - i * 0.04, 'stroke-width': 2, 'stroke-dasharray': '40 26', style: `animation-delay:${-i * 1.3}s` }, waves);
   el('path', { d: `${COAST} L 1400 1400 L 1400 0 Z`, transform: 'translate(-48 0)', fill: 'url(#sandp)' }, world);
   el('path', { d: `M -400 -400 L 865 -400 L 865 0 ${COAST.slice(9)} L 925 1800 L -400 1800 Z`, transform: 'translate(-48 0)', fill: 'url(#land)' }, world);
   el('rect', { x: -400, y: -400, width: MAP_W + 800, height: MAP_H + 800, fill: 'url(#grain)', 'pointer-events': 'none' }, world);
 
   // gard incintă
-  el('path', { d: 'M 30 140 Q 30 110 60 110 L 800 110 Q 830 110 828 140 L 800 1300 Q 798 1330 770 1330 L 60 1330 Q 30 1330 30 1300 Z', fill: 'none', stroke: '#8B5CF6', 'stroke-opacity': .35, 'stroke-width': 3, 'stroke-dasharray': '2 10', 'stroke-linecap': 'round' }, world);
+  el('path', { d: 'M 30 140 Q 30 110 60 110 L 800 110 Q 830 110 828 140 L 800 1300 Q 798 1330 770 1330 L 60 1330 Q 30 1330 30 1300 Z', fill: 'none', stroke: '#ffffff', 'stroke-opacity': .22, 'stroke-width': 3, 'stroke-dasharray': '2 10', 'stroke-linecap': 'round' }, world);
 
   // camping
   const camp = el('g', { class: 'camp' }, world);
-  el('rect', { x: 45, y: 125, width: 170, height: 230, rx: 26, fill: '#1c1648', stroke: '#2c2466' }, camp);
+  el('rect', { x: 45, y: 125, width: 170, height: 230, rx: 26, fill: '#232325', stroke: '#333336' }, camp);
   for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) {
     const x = 70 + c * 40 + (r % 2) * 12, y = 150 + r * 34;
-    el('path', { d: `M${x} ${y + 14} l10 -16 l10 16 z`, fill: ['#8B5CF6', '#E22BD0', '#22D3EE', '#FFB547'][(r + c) % 4], opacity: .55 }, camp);
+    el('path', { d: `M${x} ${y + 14} l10 -16 l10 16 z`, fill: ['#8e8e93', '#636366', '#aeaeb2', '#48484a'][(r + c) % 4], opacity: .55 }, camp);
   }
   el('text', { x: 130, y: 345, class: 'zone-label' }, camp).textContent = 'Camping';
 
   // copaci
   const trees = el('g', { class: 'trees' }, world);
   const tpos = [[70, 520], [95, 560], [60, 640], [90, 1000], [60, 1080], [110, 1120], [250, 1300], [300, 1290], [600, 150], [650, 160], [380, 170], [340, 140], [560, 1310], [700, 1300], [760, 200]];
-  tpos.forEach(([x, y], i) => { el('circle', { cx: x, cy: y, r: 16 + (i % 3) * 4, fill: '#173b3a', opacity: .9 }, trees); el('circle', { cx: x - 4, cy: y - 5, r: 7 + (i % 3) * 2, fill: '#1f5450' }, trees); });
+  tpos.forEach(([x, y], i) => { el('circle', { cx: x, cy: y, r: 16 + (i % 3) * 4, fill: '#1d2a22', opacity: .9 }, trees); el('circle', { cx: x - 4, cy: y - 5, r: 7 + (i % 3) * 2, fill: '#27382d' }, trees); });
   // iaz lângă Lagoon
-  el('path', { d: 'M 560 1010 q 30 -40 80 -20 q 40 20 10 60 q -40 30 -80 10 q -30 -20 -10 -50 z', fill: '#163a78', stroke: '#2b67c7', 'stroke-opacity': .5 }, world);
+  el('path', { d: 'M 560 1010 q 30 -40 80 -20 q 40 20 10 60 q -40 30 -80 10 q -30 -20 -10 -50 z', fill: '#12263b', stroke: '#3a5f86', 'stroke-opacity': .5 }, world);
 
   // ---- alei ----
   const paths = el('g', { class: 'paths' }, world);
   const pd = EDGES.map(([a, b]) => `M${NODES[a][0]} ${NODES[a][1]} L${NODES[b][0]} ${NODES[b][1]}`).join(' ');
-  el('path', { d: pd, stroke: '#1f1950', 'stroke-width': 24, 'stroke-linecap': 'round', fill: 'none' }, paths);
-  el('path', { d: pd, stroke: '#2a2365', 'stroke-width': 15, 'stroke-linecap': 'round', fill: 'none' }, paths);
+  el('path', { d: pd, stroke: '#2a2a2d', 'stroke-width': 24, 'stroke-linecap': 'round', fill: 'none' }, paths);
+  el('path', { d: pd, stroke: '#3a3a3d', 'stroke-width': 15, 'stroke-linecap': 'round', fill: 'none' }, paths);
   el('path', { d: pd, stroke: '#ffffff', 'stroke-opacity': .07, 'stroke-width': 1.5, 'stroke-dasharray': '6 10', fill: 'none' }, paths);
 
   // ---- CrowdPulse heat ----
@@ -96,7 +96,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     // zona publicului
     el('ellipse', { cx: 0, cy: 90, rx: 92, ry: 62, fill: s.color, opacity: .08, stroke: s.color, 'stroke-opacity': .35, 'stroke-dasharray': '3 6' }, rot);
     // platforma
-    el('rect', { x: -66, y: -40, width: 132, height: 44, rx: 10, fill: '#0b0820', stroke: s.color, 'stroke-width': 2.5 }, rot);
+    el('rect', { x: -66, y: -40, width: 132, height: 44, rx: 10, fill: '#0a0a0a', stroke: s.color, 'stroke-width': 2.5 }, rot);
     el('rect', { x: -54, y: -8, width: 108, height: 8, rx: 4, fill: s.color, filter: 'url(#glow)' }, rot);
     // puls
     el('circle', { cx: s.x, cy: s.y - 18, r: 40, class: 'pulse', fill: 'none', stroke: s.color, 'stroke-width': 3 }, g);
@@ -154,7 +154,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
         g?.remove();
         g = el('g', { class: 'friend', role: 'button', tabindex: 0, 'aria-label': f.name }, friendG);
         el('circle', { r: 22, fill: f.color, opacity: .18, class: 'f-halo' }, g);
-        el('circle', { r: 14, fill: '#0b0820', stroke: f.color, 'stroke-width': 3 }, g);
+        el('circle', { r: 14, fill: '#0a0a0a', stroke: f.color, 'stroke-width': 3 }, g);
         const tx = el('text', { y: 5, class: 'f-initial', fill: f.color }, g); tx.textContent = (f.name[0] || '?').toUpperCase();
         const lab = el('text', { y: 32, class: 'f-label' }, g); lab.textContent = f.name;
         g._name = f.name; g._color = f.color; g._tap = () => onFriend?.(f.id);

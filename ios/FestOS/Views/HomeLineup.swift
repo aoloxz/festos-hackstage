@@ -87,7 +87,7 @@ struct HomeView: View {
             }
         }
         .padding(16)
-        .background(LinearGradient(colors: [Theme.sky.opacity(0.16), Theme.violet.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(LinearGradient(colors: [.white.opacity(0.08), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.sky.opacity(0.35)))
     }
 
