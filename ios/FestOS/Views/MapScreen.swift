@@ -224,7 +224,7 @@ struct ArtistSheet: View {
                 HStack(spacing: 8) { stat(FestStore.fmt(slot.start), "început"); stat("\(Int(slot.end - slot.start)) min", "durată set"); stat(card?.rarity.label ?? "—", "cartonaș") }
                 Text("Artist fictiv pentru demo. Aici apar bio-ul, piesele de top și linkurile de streaming.").font(.system(size: 14)).foregroundStyle(Theme.mute)
                 HStack {
-                    Button { if fav { store.saved.favorites.removeAll { $0 == artist.id } } else { store.saved.favorites.append(artist.id) } } label: { Label(fav ? "În plan" : "Adaugă în plan", systemImage: fav ? "star.fill" : "star") }.buttonStyle(GradButtonStyle(ghost: true))
+                    Button { if fav { store.saved.favorites.removeAll { $0 == artist.id } } else { store.saved.favorites.append(artist.id) } } label: { Label { Text(fav ? "În plan" : "Adaugă în plan") } icon: { Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Color(hex: "#FFC83D") : .white).symbolEffect(.bounce, value: fav) } }.buttonStyle(GradButtonStyle(ghost: true))
                     Button { dismiss(); nav.go(to: st.point, color: st.color) } label: { Label("Spre \(st.name)", systemImage: "figure.walk") }.buttonStyle(GradButtonStyle())
                 }
             }.padding(18)

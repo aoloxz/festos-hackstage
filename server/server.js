@@ -15,6 +15,16 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || process.env.RAILWAY_VOLUME
 const MEDIA = path.join(DATA_DIR, 'media');
 const DB_FILE = path.join(DATA_DIR, 'festos-db.json');
 const STAFF_KEY = process.env.FESTOS_STAFF_KEY || '';
+// Perimetrul festivalului pentru Fit Check: „lat,lon,rază_în_metri”. „off” dezactivează verificarea (doar pentru teste).
+// Implicit: perimetrul demo al VYRA (plaja din Mamaia). Pentru festivalul real, setează FESTOS_GEOFENCE în Railway.
+const GEOFENCE = (() => {
+  const v = (process.env.FESTOS_GEOFENCE || '44.2465,28.6232,1200').trim();
+  if (v === 'off') return null;
+  const [lat, lon, r] = v.split(',').map(Number);
+  return [lat, lon, r].every(Number.isFinite) ? { lat, lon, r } : null;
+})();
+const FIT_CATS = ['solo', 'duo', 'grup'];
+const metersBetween = (a, b, c, d) => { const R = 6371000, k = Math.PI / 180, x = (d - b) * k * Math.cos((a + c) / 2 * k), y = (c - a) * k; return Math.hypot(x, y) * R; };
 const VERSION = '2.0.0';
 
 // ---------------------------------------------------------------- stocare
@@ -215,23 +225,47 @@ api('POST', '/api/cards/send', ({ user, body }) => {
 });
 
 // ---- Fit Check ----
-api('GET', '/api/fits', ({ user }) => ({
-  fits: Object.values(db.fits).sort((a, b) => b.voters.length - a.voters.length || b.at - a.at).slice(0, 60).map(f => ({
-    id: f.id, user: db.users[f.user]?.name || 'raver', mine: f.user === user.id, img: `/media/${f.file}`, caption: f.caption, votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
-  })),
-}));
+// 3 categorii (solo = 1 persoană, duo = 2, grup = 3+). Poza e eligibilă doar dacă e făcută cu camera din aplicație,
+// în perimetrul festivalului (GPS la momentul pozei) și postată la scurt timp după.
+api('GET', '/api/fits/rules', () => ({ categories: FIT_CATS, geofence: GEOFENCE, maxAccuracy: 150, maxAgeMin: 10 }));
+api('GET', '/api/fits', ({ user, url }) => {
+  const cat = url.searchParams.get('category');
+  const all = Object.values(db.fits).map(f => ({ ...f, category: f.category || 'solo' }));
+  const counts = Object.fromEntries(FIT_CATS.map(c => [c, all.filter(f => f.category === c).length]));
+  return {
+    counts,
+    fits: all.filter(f => !cat || f.category === cat).sort((a, b) => b.voters.length - a.voters.length || b.at - a.at).slice(0, 60).map(f => ({
+      id: f.id, user: db.users[f.user]?.name || 'raver', mine: f.user === user.id, img: `/media/${f.file}`, caption: f.caption, category: f.category,
+      votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
+    })),
+  };
+});
+function checkFitOrigin(body) {
+  if (body.source !== 'camera') throw new HttpError(422, 'Poza trebuie făcută acum, cu camera din aplicație (nu din galerie).');
+  const taken = Number(body.takenAt);
+  if (!Number.isFinite(taken) || Date.now() - taken > 10 * 60_000 || taken - Date.now() > 60_000) throw new HttpError(422, 'Poza e prea veche. Fă una nouă din aplicație.');
+  if (!GEOFENCE) return;
+  const lat = Number(body.lat), lon = Number(body.lon), acc = Number(body.accuracy);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new HttpError(422, 'Pornește localizarea: verificăm că poza e făcută în festival.');
+  if (!Number.isFinite(acc) || acc > 150) throw new HttpError(422, 'Semnalul GPS e prea slab. Ieși puțin în aer liber și încearcă din nou.');
+  if (metersBetween(lat, lon, GEOFENCE.lat, GEOFENCE.lon) > GEOFENCE.r + Math.min(acc, 50)) throw new HttpError(403, 'Poza nu e făcută în interiorul festivalului, așa că nu e eligibilă.');
+}
 api('POST', '/api/fits', async ({ user, body }) => {
+  const category = FIT_CATS.includes(body.category) ? body.category : null;
+  if (!category) throw new HttpError(400, 'Alege categoria: solo, duo sau grup.');
+  checkFitOrigin(body);
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.image || '');
   if (!m) throw new HttpError(400, 'Trimite o imagine JPEG, PNG sau WebP.');
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 900_000) throw new HttpError(413, 'Poza e prea mare (maxim ~900 KB).');
-  const mine = Object.values(db.fits).filter(f => f.user === user.id).sort((a, b) => a.at - b.at);
+  // maximum 3 fit-uri pe categorie de persoană: cel mai vechi e înlocuit
+  const mine = Object.values(db.fits).filter(f => f.user === user.id && (f.category || 'solo') === category).sort((a, b) => a.at - b.at);
   while (mine.length >= 3) { const old = mine.shift(); delete db.fits[old.id]; unlink(path.join(MEDIA, old.file)).catch(() => {}); }
   const fid = id(8); const file = `${fid}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
   await writeFile(path.join(MEDIA, file), buf);
-  db.fits[fid] = { id: fid, user: user.id, file, caption: clean(body.caption, 80), voters: [], at: Date.now() };
+  db.fits[fid] = { id: fid, user: user.id, file, category, caption: clean(body.caption, 80), voters: [], at: Date.now() };
   persist(); toAll('fits', null);
-  return { id: fid };
+  return { id: fid, category };
 });
 api('POST', '/api/fits/:fid/vote', ({ user, params }) => {
   const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Fit-ul nu mai există.');
@@ -343,9 +377,11 @@ const server = http.createServer(async (req, res) => {
       for (const r of routes) {
         if (r.method !== req.method) continue;
         const m = r.re.exec(p); if (!m) continue;
-        const open = p === '/api/health' || (p === '/api/users' && req.method === 'POST') || p.startsWith('/api/staff/') || p.endsWith('/preview');
+        const open = p === '/api/health' || p === '/api/fits/rules' || (p === '/api/users' && req.method === 'POST') || p.startsWith('/api/staff/') || p.endsWith('/preview');
         const ctx = { req, url, params: m.groups || {}, body: req.method === 'GET' ? {} : await readBody(req) };
-        if (!open) ctx.user = auth(req, url);
+        // lista de fit-uri se vede și fără cont (votul și postarea cer doar un nume, fără grup)
+        if (p === '/api/fits' && req.method === 'GET') { try { ctx.user = auth(req, url); } catch { ctx.user = { id: null }; } }
+        else if (!open) ctx.user = auth(req, url);
         return send(res, 200, await r.fn(ctx));
       }
       throw new HttpError(404, 'Ruta nu există.');

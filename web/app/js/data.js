@@ -7,6 +7,8 @@ export const FESTIVAL = {
   edition: '2027',
   dates: '8 – 11 iulie 2027',
   place: 'Litoral, plajă demo',
+  // perimetrul pentru Fit Check (în modul fără server); serverul are propriul FESTOS_GEOFENCE
+  geo: { lat: 44.2465, lon: 28.6232, r: 1200 },
 };
 
 // Sistem de coordonate al hărții: 1000 x 1400 (portret). Marea e la est.
@@ -173,13 +175,20 @@ export const QUIZ = [
   { q: 'Ce artist român deschide seara pe Pulse Stage?', a: ['Softwire', 'Polar Club', 'VELA', 'Liquid Moon'], c: 0 },
 ];
 
+// fit-uri demo pe categorii (poze reale de la Fit Check): solo = 1 persoană, duo = 2, grup = 3+
 export const FITS = [
-  { id: 'fit1', user: 'andreea.v', votes: 412, hue: 300, label: 'Chrome & lilac' },
-  { id: 'fit2', user: 'mihnea', votes: 389, hue: 190, label: 'Beach goth' },
-  { id: 'fit3', user: 'cami_rave', votes: 356, hue: 40, label: 'Desert cowboy' },
-  { id: 'fit4', user: 'tudor.fx', votes: 241, hue: 260, label: 'Y2K techwear' },
-  { id: 'fit5', user: 'ilinca', votes: 198, hue: 340, label: 'Neon fairy' },
-  { id: 'fit6', user: 'dragos.m', votes: 150, hue: 120, label: 'Festival dad' },
+  { id: 'fit-solo1', user: 'ana.mrc', votes: 418, img: '../assets/fits/solo-1.webp', category: 'solo' },
+  { id: 'fit-solo2', user: 'vlad.cargo', votes: 377, img: '../assets/fits/solo-2.webp', category: 'solo' },
+  { id: 'fit-solo3', user: 'denisa.blue', votes: 351, img: '../assets/fits/solo-3.webp', category: 'solo' },
+  { id: 'fit-solo4', user: 'tudor.92', votes: 264, img: '../assets/fits/solo-4.webp', category: 'solo' },
+  { id: 'fit-solo5', user: 'rares.linen', votes: 203, img: '../assets/fits/solo-5.webp', category: 'solo' },
+  { id: 'fit-solo6', user: 'ilinca.plaid', votes: 171, img: '../assets/fits/solo-6.webp', category: 'solo' },
+  { id: 'fit-duo1', user: 'maria&alex', votes: 395, img: '../assets/fits/duo-1.webp', category: 'duo' },
+  { id: 'fit-duo2', user: 'bia_si_ioana', votes: 338, img: '../assets/fits/duo-2.webp', category: 'duo' },
+  { id: 'fit-duo3', user: 'mihnea.duo', votes: 246, img: '../assets/fits/duo-3.webp', category: 'duo' },
+  { id: 'fit-grup1', user: 'gasca_sunset', votes: 402, img: '../assets/fits/grup-1.webp', category: 'grup' },
+  { id: 'fit-grup2', user: 'night_crew', votes: 311, img: '../assets/fits/grup-2.webp', category: 'grup' },
+  { id: 'fit-grup3', user: 'vyra_squad', votes: 229, img: '../assets/fits/grup-3.webp', category: 'grup' },
 ];
 
 export const GENRES = ['hip-hop', 'trap', 'drill', 'techno', 'house', 'drum & bass', 'garage', 'pop', 'indie', 'afro', 'chill'];

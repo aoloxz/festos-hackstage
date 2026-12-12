@@ -1082,3 +1082,41 @@ body.inframe { --safe-t: 50px; --safe-b: 22px; }
 .btn.block { height: 56px; font-size: 16px; font-weight: 700; }
 .ob-foot { position: sticky; bottom: calc(-1 * (var(--safe-b) + 30px)); z-index: 2; margin: 12px -22px calc(-1 * (var(--safe-b) + 30px)); padding: 26px 22px calc(var(--safe-b) + 18px); background: linear-gradient(180deg, transparent, var(--ink) 34%); }
 .perm .btn.small { height: 40px; padding: 0 18px; }
+/* =================== Fit Check v2: categorii, cameră în aplicație, like-uri ca pe Instagram =================== */
+.fit-cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.fit-cat { position: relative; aspect-ratio: 9 / 16; border-radius: 22px; overflow: hidden; text-align: left; color: #fff; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); transition: transform .3s var(--spring), opacity .3s, filter .3s, box-shadow .3s; }
+.fit-cat > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.fit-cat:active { transform: scale(.97); }
+.fit-cat[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--lime), 0 14px 34px -16px rgba(214, 255, 84, .6); }
+.fit-cat.dim { opacity: .55; filter: saturate(.6); }
+.fc-txt { position: absolute; left: 10px; right: 8px; bottom: 10px; display: grid; gap: 2px; }
+.fc-txt b { font: 800 19px/1 var(--display); letter-spacing: .04em; }
+.fc-txt small { font-size: 11.5px; font-weight: 650; opacity: .85; }
+.fc-txt em { font-style: normal; font-size: 10.5px; font-weight: 650; opacity: .6; margin-top: 2px; }
+.fit-rule { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 16px; background: rgba(214, 255, 84, .07); box-shadow: inset 0 0 0 .5px rgba(214, 255, 84, .3); font-size: 13px; line-height: 1.45; color: var(--text); }
+.fit-rule .ic { flex: none; color: var(--lime); margin-top: 1px; }
+.fit-rule b { font-weight: 750; }
+
+/* like: inimă roșie plină, numărul rămâne vizibil (fără fundal care îl acoperă) */
+.vote, .vote[aria-pressed="true"] { background: rgba(0, 0, 0, .35); color: #fff; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .2); }
+.vote[aria-pressed="true"] .ic { color: #ff3040; fill: #ff3040; stroke: #ff3040; animation: like-pop .45s var(--spring); }
+.fav-btn[aria-pressed="true"] { background: rgba(8, 5, 15, .45); color: #ff3040; }
+.fav-btn[aria-pressed="true"] .ic { fill: #ff3040; stroke: #ff3040; animation: like-pop .45s var(--spring); }
+@keyframes like-pop { 0% { transform: scale(.6); } 55% { transform: scale(1.25); } 100% { transform: scale(1); } }
+
+/* steaua de favorite din fișa artistului: complet aurie */
+.fav-star[aria-pressed="true"] .ic { fill: #ffc83d; stroke: #ffc83d; filter: drop-shadow(0 0 6px rgba(255, 200, 61, .45)); animation: like-pop .45s var(--spring); }
+
+/* camera Fit Check */
+.fitcam { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; align-items: center; justify-content: center; }
+.fitcam video, .fitcam img { width: 100%; height: 100%; object-fit: cover; }
+.fitcam video.mirror { transform: scaleX(-1); }
+.fc-top { position: absolute; top: calc(var(--safe-t, 0px) + 14px); left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; }
+.fc-gps { position: absolute; top: calc(var(--safe-t, 0px) + 76px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 99px; font: 650 12px var(--display); color: #fff; background: rgba(10, 6, 18, .55); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); max-width: calc(100% - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-gps.ok { color: var(--ok); }
+.fc-gps.bad { color: #ff6961; white-space: normal; text-align: center; border-radius: 14px; }
+.fc-bottom { position: absolute; left: 16px; right: 16px; bottom: calc(var(--safe-b, 0px) + 28px); display: flex; justify-content: center; gap: 10px; }
+.fc-bottom[hidden] { display: none; }
+.fc-bottom .btn { flex: 1; }
+.fc-shutter { width: 78px; height: 78px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 5px rgba(0, 0, 0, .35), 0 0 0 9px rgba(255, 255, 255, .85); transition: transform .15s; }
+.fc-shutter:active { transform: scale(.9); }
