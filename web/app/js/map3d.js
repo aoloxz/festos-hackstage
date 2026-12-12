@@ -543,7 +543,11 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   }
 
   const layerOn = { water: true, food: true, services: true, friends: true, hunt: true };
-  function setLayer(name, on) { layerOn[name] = on; pins.forEach(p => { p.visible = layerOn[p.userData.layer] !== false; }); if (name === 'hunt') updateHunt(); }
+  // filtru rapid: pinii din alte categorii se ascund (pe 3D estomparea nu se citește)
+  let filt = null;
+  const catOf = id => { const p = POIS.find(q => q.id === id); return p.type === 'meet' || p.type === 'gate' ? 'repere' : ['food', 'bar', 'water', 'wc', 'medic'].includes(p.type) ? p.type : 'other'; };
+  function setFilter(cat) { filt = cat || null; pins.forEach(p => { p.visible = layerOn[p.userData.layer] !== false && (!filt || catOf(p.userData.poi) === filt); }); }
+  function setLayer(name, on) { layerOn[name] = on; setFilter(filt); if (name === 'hunt') updateHunt(); }
   function updateHunt() {
     const tr = TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id));
     tz.visible = !!tr && layerOn.hunt;
@@ -579,7 +583,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   return {
     start() { if (!running) { running = true; resize(); raf = requestAnimationFrame(frame); } },
     stop() { running = false; cancelAnimationFrame(raf); },
-    update, focusStage, setDay, setLayer,
+    update, focusStage, setDay, setLayer, setFilter,
     // aceeași interfață ca harta 2D, folosită de modul de navigare
     flyTo, fitPoints, showRoute, clearRoute, setHeading, setRotation,
     setNav(on) { navOn = on; if (!on) { navFollow = false; follow = null; clearRoute(); } },

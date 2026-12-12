@@ -241,16 +241,19 @@ function ensureMap() {
     <div class="map-host" id="m2"></div>
     <div class="map-host hidden" id="m3"></div>
     <div class="map-top">
-      <div class="row">
-        <button class="search-pill grow" data-act="search">${icon('search', 18)}<span>Caută în ${FESTIVAL.name}</span></button>
-        <div class="seg" role="group" aria-label="Mod hartă"><button data-view="2d" aria-pressed="true">2D</button><button data-view="3d" aria-pressed="false">3D</button></div></div>
+      <button class="search-pill" data-act="search">${icon('search', 18)}<span>Caută în ${FESTIVAL.name}</span></button>
+      <div class="map-chips" role="toolbar" aria-label="Filtrează harta">${MAP_CATS.map(c => `<button class="mchip" data-cat="${c.id}" aria-pressed="false" style="--c:${c.color}"><span class="mc-pin">${c.glyph === 'wc' ? '<b>WC</b>' : icon(c.glyph, 12)}</span>${c.label}</button>`).join('')}</div>
     </div>
-    <div class="fabs">
-      <button class="fab" data-act="layers" aria-label="Straturi hartă">${icon('layers', 20)}</button>
-      <button class="fab" data-act="daynight" aria-label="Treci pe zi">${icon('sun', 20)}</button>
-      <button class="fab" data-act="locate" aria-label="Poziția mea">${icon('locate', 20)}</button>
+    <div class="fabs ctrl" role="group" aria-label="Controale hartă">
+      <button class="fab" data-act="view" aria-label="Treci pe harta 3D"><b>3D</b></button>
+      <button class="fab" data-act="layers" aria-label="Straturi și legendă">${icon('layers', 19)}</button>
+      <button class="fab" data-act="daynight" aria-label="Treci pe zi">${icon('sun', 19)}</button>
+      <button class="fab" data-act="locate" aria-label="Poziția mea">${icon('locate', 19)}</button>
     </div>
-    <div class="map-rail"></div>
+    <div class="map-sheet" data-open="false">
+      <button class="ms-handle" aria-expanded="false" aria-label="Acum pe scene"><i class="grab"></i><span class="ms-avs"></span><span class="ms-title"></span>${icon('chev', 16)}</button>
+      <div class="map-rail"></div>
+    </div>
     <div class="nav-ui"></div>`;
   map2d = createMap2D($('#m2'), {
     onStage: openStage, onPoi: openPoi, onFriend: openFriend,
@@ -268,7 +271,7 @@ function ensureMap() {
     insets: () => {
       const hr = $('#m2').getBoundingClientRect();
       const top = $('#map .map-top')?.getBoundingClientRect().bottom ?? hr.top;
-      const lows = [$('#map .map-rail'), $('.tabbar')].map(e => e?.getBoundingClientRect()).filter(r => r && r.height);
+      const lows = [$('#map .map-sheet'), $('.tabbar')].map(e => e?.getBoundingClientRect()).filter(r => r && r.height);
       const bottom = lows.length ? Math.min(...lows.map(r => r.top)) : hr.bottom;
       return { top: Math.max(0, top - hr.top + 4), bottom: Math.max(0, hr.bottom - bottom + 4) };
     },
@@ -282,16 +285,57 @@ function ensureMap() {
   for (const [k, v] of Object.entries(layers)) map2d.setLayer(k, v);
   $('[data-act="layers"]', el).onclick = openLayers;
   $('[data-act="search"]', el).onclick = () => openSearch();
-  $$('[data-view]', el).forEach(b => b.onclick = () => setView(b.dataset.view));
+  $('[data-act="view"]', el).onclick = () => setView(mapView === '2d' ? '3d' : '2d');
+  // filtre rapide (un singur tap, încă un tap pe același = toate)
+  $$('[data-cat]', el).forEach(b => b.onclick = () => setMapFilter(mapFilter === b.dataset.cat ? null : b.dataset.cat));
+  // cardurile cu artiști: bandă colapsabilă (tap sau swipe pe mâner)
+  const sheet = $('.map-sheet', el), hd = $('.ms-handle', el);
+  let y0 = null;
+  hd.addEventListener('pointerdown', e => { y0 = e.clientY; });
+  hd.addEventListener('pointerup', e => { const dy = y0 == null ? 0 : e.clientY - y0; y0 = null; setSheet(Math.abs(dy) < 12 ? sheet.dataset.open !== 'true' : dy < 0); });
   $('[data-act="locate"]', el).onclick = locate;
   // zi / noapte: aceeași temă pe 2D și 3D
   const dn = $('[data-act="daynight"]', el);
   dn.onclick = () => { day = !day; map2d?.setDay(day); map3d?.setDay(day); dn.innerHTML = icon(day ? 'moon' : 'sun', 20); dn.setAttribute('aria-label', day ? 'Treci pe noapte' : 'Treci pe zi'); haptic(6); };
   renderRail();
 }
+// Categoriile pentru filtrele rapide și legendă (aceleași iconițe ca pinii de pe hartă)
+const MAP_CATS = [
+  { id: 'scene', label: 'Scene', color: '#D6FF54', glyph: 'music' },
+  { id: 'food', label: 'Mâncare', color: POI_TYPES.food.color, glyph: 'food' },
+  { id: 'bar', label: 'Bar', color: POI_TYPES.bar.color, glyph: 'martini' },
+  { id: 'water', label: 'Apă', color: POI_TYPES.water.color, glyph: 'water' },
+  { id: 'wc', label: 'Toalete', color: POI_TYPES.wc.color, glyph: 'wc' },
+  { id: 'medic', label: 'Prim ajutor', color: POI_TYPES.medic.color, glyph: 'medic' },
+  { id: 'repere', label: 'Repere', color: POI_TYPES.meet.color, glyph: 'flag' },
+];
+export const poiCat = p => (p.type === 'meet' || p.type === 'gate' ? 'repere' : ['food', 'bar', 'water', 'wc', 'medic'].includes(p.type) ? p.type : 'other');
+const catCount = id => (id === 'scene' ? STAGES.length : POIS.filter(p => poiCat(p) === id).length);
+let mapFilter = null;
+function setMapFilter(cat) {
+  mapFilter = cat;
+  // categoria aleasă trebuie să fie vizibilă chiar dacă stratul ei era oprit
+  const need = { food: 'food', bar: 'food', water: 'water', wc: 'services', medic: 'services', repere: 'services' }[cat];
+  if (need && !layers[need]) setLayerOn(need, true);
+  map2d?.setFilter(cat); map3d?.setFilter?.(cat);
+  $$('#map [data-cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cat === cat));
+  haptic(6);
+}
+// banda cu artiști: închisă = un singur rând („Acum pe scene · 5 live”), ca harta să ocupe aproape tot ecranul
+function setSheet(open) {
+  const sh = $('#map .map-sheet'); if (!sh) return;
+  sh.dataset.open = open; $('.ms-handle', sh).setAttribute('aria-expanded', open);
+  setTimeout(() => map2d?.refreshInsets(), 320);
+}
 function renderRail() {
   const rail = $('#map .map-rail'); if (!rail) return;
   const t = now();
+  const live = STAGES.map(s => playing(s.id, t)).filter(Boolean);
+  const hd = $('#map .ms-title');
+  if (hd) {
+    hd.innerHTML = `Acum pe scene · <b>${live.length} live</b>`;
+    $('#map .ms-avs').innerHTML = live.slice(0, 3).map(sl => `<span>${portrait(artistById[sl.artist])}</span>`).join('');
+  }
   rail.innerHTML = STAGES.map(s => {
     const slot = playing(s.id, t), a = slot && artistById[slot.artist], nx = upNext(s.id, t);
     return `<button class="mini" data-stage="${s.id}"><span class="avatar">${a ? portrait(a) : stageLogo(s, 54)}</span>
@@ -307,16 +351,23 @@ function setLayerOn(k, on) {
 // Straturile hărții, într-un singur buton (ca în Apple Maps), în loc de rândul de chipuri
 function openLayers() {
   const desc = { queues: 'Minutele de așteptare la baruri, mâncare și toalete', heat: 'Unde e aglomerat acum', water: 'Puncte de apă gratuită', food: 'Baruri și mâncare', friends: 'Prietenii din grup (buddy mode)', services: 'Toalete, medical, încărcare, intrări', hunt: 'Zona comorii' };
-  const sh = openSheet(`<h2>Straturi</h2><p class="mute" style="font-size:13px;margin:4px 0 8px">Alege ce vezi pe hartă.</p>
+  const legend = `<div class="legend">${MAP_CATS.map(c => `<button class="lg-row" data-lg="${c.id}" aria-pressed="${mapFilter === c.id}"><span class="lg-pin" style="--c:${c.color}">${c.glyph === 'wc' ? '<b>WC</b>' : icon(c.glyph, 14)}</span><span class="grow">${c.label}</span><span class="lg-n">${catCount(c.id)}</span></button>`).join('')}</div>
+    <button class="btn ghost lg-all" data-lg-all ${mapFilter ? '' : 'disabled'}>Afișează tot</button>`;
+  const sh = openSheet(`<h2>Legendă</h2><p class="mute" style="font-size:13px;margin:4px 0 8px">Atinge o categorie ca să o evidențiezi pe hartă.</p>${legend}
+    <h2 style="margin-top:18px">Straturi</h2><p class="mute" style="font-size:13px;margin:4px 0 8px">Alege ce vezi pe hartă.</p>
     ${LAYER_UI.map(([k, l, c]) => `<div class="row layer-row"><span class="dot" style="background:${c}"></span><div class="grow"><h3>${l}</h3><p class="mute" style="font-size:12.5px">${desc[k]}</p></div><button class="switch" role="switch" aria-checked="${layers[k]}" data-ly="${k}" aria-label="${l}"></button></div>`).join('')}`);
   $$('[data-ly]', sh).forEach(b => b.onclick = () => { const k = b.dataset.ly; setLayerOn(k, !layers[k]); b.setAttribute('aria-checked', layers[k]); haptic(6); });
+  const syncLg = () => { $$('[data-lg]', sh).forEach(b => b.setAttribute('aria-pressed', b.dataset.lg === mapFilter)); $('[data-lg-all]', sh).disabled = !mapFilter; $$('[data-ly]', sh).forEach(b => b.setAttribute('aria-checked', layers[b.dataset.ly])); };
+  $$('[data-lg]', sh).forEach(b => b.onclick = () => { setMapFilter(mapFilter === b.dataset.lg ? null : b.dataset.lg); syncLg(); });
+  $('[data-lg-all]', sh).onclick = () => { setMapFilter(null); syncLg(); };
 }
 const openPoiOnMap = id => { go('map'); const p = POIS.find(x => x.id === id); setTimeout(() => { activeMap().flyTo(p.x, p.y, 380, 600, 0.2); openPoi(id); }, 80); };
 const openStageOnMap = id => { go('map'); setTimeout(() => openStage(id), 80); };
 
 async function setView(v) {
   mapView = v;
-  $$('#map [data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === v));
+  const vb = $('#map [data-act="view"]');
+  if (vb) { vb.innerHTML = `<b>${v === '2d' ? '3D' : '2D'}</b>`; vb.setAttribute('aria-label', v === '2d' ? 'Treci pe harta 3D' : 'Treci pe harta 2D'); }
   $('#m2').classList.toggle('hidden', v !== '2d');
   $('#m3').classList.toggle('hidden', v !== '3d');
   const prev = v === '3d' ? map2d : map3d;
@@ -327,8 +378,8 @@ async function setView(v) {
         const { createMap3D } = await import('./map3d.js');
         map3d = createMap3D($('#m3'), { onStage: openStage, onPoi: openPoi, onGesture: () => Nav.onGesture() });
         for (const [k, on] of Object.entries(layers)) map3d.setLayer(k, on);
-        if (day) map3d.setDay(true);
-      } catch (e) { $('#m3').innerHTML = `<div class="loading3d">3D nu e disponibil pe acest dispozitiv (${esc(e.message)}).</div>`; mapView = '2d'; return; }
+        if (day) map3d.setDay(true); if (mapFilter) map3d.setFilter(mapFilter);
+      } catch (e) { $('#m3').innerHTML = `<div class="loading3d">3D nu e disponibil pe acest dispozitiv (${esc(e.message)}).</div>`; mapView = '2d'; if (vb) vb.innerHTML = '<b>3D</b>'; return; }
     }
     map3d.start();
   } else map3d?.stop();

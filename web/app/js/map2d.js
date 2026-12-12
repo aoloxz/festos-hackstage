@@ -138,6 +138,7 @@ function treasureZone(parent, cx, cy, R) {
 const TIER2_TYPES = new Set(['gate', 'medic', 'meet']), TIER2_IDS = new Set(['f1', 't2']);
 const tierOf = p => (TIER2_TYPES.has(p.type) || TIER2_IDS.has(p.id) ? 2 : 3);
 // conturul festivalului (incintă + plajă) folosit la încadrare și la limitele de pan
+const catOf = p => (p.type === 'meet' || p.type === 'gate' ? 'repere' : ['food', 'bar', 'water', 'wc', 'medic'].includes(p.type) ? p.type : 'other');
 const BOUNDS = { x0: 30, y0: 100, x1: 905, y1: 1340 };
 
 export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground, onLongPress, onGesture, insets }) {
@@ -763,10 +764,11 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       boxes.push([cx + dx - cw / 2, cyc - chH / 2, cx + dx + cw / 2, cyc + chH / 2]);
     }
     // 2) etichetele POI, în ordinea importanței (cea selectată mereu vizibilă)
-    const refs = Object.values(poiRefs).sort((a, b) => (b.g.classList.contains('sel') - a.g.classList.contains('sel')) || a.tier - b.tier);
+    const refs = Object.values(poiRefs).sort((a, b) => (b.g.classList.contains('sel') - a.g.classList.contains('sel')) || (catOf(b.p) === filter) - (catOf(a.p) === filter) || a.tier - b.tier);
     for (const r of refs) {
       const sel = r.g.classList.contains('sel');
-      const want = sel || near || (zoomed && r.tier === 2);
+      const match = filter && catOf(r.p) === filter;
+      const want = sel || (filter ? match && !far : near || (zoomed && r.tier === 2));
       let show = false;
       if (want && !svg.classList.contains(`hide-${r.layer}`)) {
         const [px, py] = toScreen(r.p.x, r.p.y);
@@ -981,6 +983,15 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   // tema hărții: zi (luminoasă) / noapte (contrast mare); comună cu harta 3D
   function setDay(on) { svg.classList.toggle('day', !!on); host.classList.toggle('day', !!on); }
   function setLayer(name, on) { svg.classList.toggle(`hide-${name}`, !on); scheduleDeclutter(); }
+  // filtru rapid: categoria aleasă rămâne plină, restul se estompează (harta rămâne ușor de citit)
+  let filter = null;
+  function setFilter(cat) {
+    filter = cat || null;
+    svg.classList.toggle('filtering', !!filter);
+    for (const r of Object.values(poiRefs)) r.g.classList.toggle('match', catOf(r.p) === filter);
+    stageG.classList.toggle('match', filter === 'scene');
+    scheduleDeclutter();
+  }
   function setNav(on) { svg.classList.toggle('nav', on); if (!on) { navHeading = null; setRotation(0); host.classList.remove('tilt'); } }
   // Heading-up + perspectivă (ca în Waze): harta se rotește în jurul poziției tale, săgeata arată în sus
   function setPivot(p) { pivot = p; world.setAttribute('transform', rot ? `rotate(${(-rot).toFixed(2)} ${f1(p[0])} ${f1(p[1])})` : ''); }
@@ -1017,5 +1028,5 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   update();
   measureLabels();
   document.fonts?.ready.then(measureLabels);
-  return { update, flyTo, fitPoints, fitAll, setDay, showRoute, clearRoute, setLayer, setNav, setRotation, setHeading, select, refreshInsets: () => { readInsets(true); fitView(); apply(true); }, get view() { return view; }, get rotation() { return rot; } };
+  return { update, flyTo, fitPoints, fitAll, setDay, showRoute, clearRoute, setLayer, setFilter, setNav, setRotation, setHeading, select, refreshInsets: () => { readInsets(true); fitView(); if (!userZoomed) fitAll(260); else apply(true); }, get view() { return view; }, get rotation() { return rot; } };
 }
