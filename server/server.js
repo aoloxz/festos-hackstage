@@ -668,9 +668,10 @@ api('POST', '/api/cards/send', ({ user, body }) => {
 });
 
 // ---- Fit Check ----
-// 3 categorii (solo = 1 persoană, duo = 2, grup = 3+). Poza e eligibilă doar dacă e făcută cu camera din aplicație,
-// în perimetrul festivalului (GPS la momentul pozei) și postată la scurt timp după.
-api('GET', '/api/fits/rules', () => ({ categories: FIT_CATS, geofence: GEOFENCE, maxAccuracy: 150, maxAgeMin: 10 }));
+// 3 categorii (solo = 1 persoană, duo = 2, grup = 3+). Poza e eligibilă dacă e făcută cu camera din aplicație
+// sau aleasă din galerie (cu acordul utilizatorului), iar locația GPS din momentul postării e în perimetrul festivalului.
+// Camera: poza e postată în maximum 10 minute. Galerie: dacă telefonul trimite data pozei, trebuie să fie din ultimele 24 de ore.
+api('GET', '/api/fits/rules', () => ({ categories: FIT_CATS, geofence: GEOFENCE, maxAccuracy: 150, maxAgeMin: 10, gallery: true, galleryMaxAgeH: 24 }));
 api('GET', '/api/fits', ({ user, url }) => {
   const cat = url.searchParams.get('category');
   const all = Object.values(db.fits).map(f => ({ ...f, category: f.category || 'solo' }));
@@ -685,7 +686,7 @@ api('GET', '/api/fits', ({ user, url }) => {
 // un singur fit (linkul de vot /f/<id> trimis pe story sau pe chat); se vede și fără cont
 const fitView = (f, user) => ({
   id: f.id, user: db.users[f.user]?.name || 'raver', handle: db.users[f.user]?.handle || null, mine: f.user === user.id, img: `/media/${f.file}`,
-  caption: f.caption, category: f.category || 'solo', votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
+  caption: f.caption, category: f.category || 'solo', gallery: f.source === 'gallery', votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
 });
 api('GET', '/api/fits/:fid', ({ user, params }) => {
   const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Fit-ul nu mai există. Poate a fost șters de autor.');
@@ -693,9 +694,16 @@ api('GET', '/api/fits/:fid', ({ user, params }) => {
   return { fit: fitView(f, user), rank: all.findIndex(x => x.id === f.id) + 1, of: all.length };
 });
 function checkFitOrigin(body) {
-  if (body.source !== 'camera') throw new HttpError(422, 'Poza trebuie făcută acum, cu camera din aplicație (nu din galerie).');
-  const taken = Number(body.takenAt);
-  if (!Number.isFinite(taken) || Date.now() - taken > 10 * 60_000 || taken - Date.now() > 60_000) throw new HttpError(422, 'Poza e prea veche. Fă una nouă din aplicație.');
+  if (body.source === 'gallery') {
+    // data pozei vine din fișier (EXIF); unele telefoane n-o trimit, atunci contează doar locația de acum
+    if (body.takenAt != null) {
+      const taken = Number(body.takenAt);
+      if (!Number.isFinite(taken) || Date.now() - taken > 24 * 3600_000 || taken - Date.now() > 60_000) throw new HttpError(422, 'Poza din galerie trebuie să fie făcută în ultimele 24 de ore.');
+    }
+  } else if (body.source === 'camera') {
+    const taken = Number(body.takenAt);
+    if (!Number.isFinite(taken) || Date.now() - taken > 10 * 60_000 || taken - Date.now() > 60_000) throw new HttpError(422, 'Poza e prea veche. Fă una nouă din aplicație.');
+  } else throw new HttpError(422, 'Fă poza cu camera din aplicație sau alege una din galerie.');
   if (!GEOFENCE) return;
   const lat = Number(body.lat), lon = Number(body.lon), acc = Number(body.accuracy);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new HttpError(422, 'Pornește localizarea: verificăm că poza e făcută în festival.');
@@ -715,7 +723,7 @@ api('POST', '/api/fits', async ({ user, body }) => {
   while (mine.length >= 3) { const old = mine.shift(); delete db.fits[old.id]; unlink(path.join(MEDIA, old.file)).catch(() => {}); }
   const fid = id(8); const file = `${fid}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
   await writeFile(path.join(MEDIA, file), buf);
-  db.fits[fid] = { id: fid, user: user.id, file, category, caption: clean(body.caption, 80), voters: [], at: Date.now() };
+  db.fits[fid] = { id: fid, user: user.id, file, category, caption: clean(body.caption, 80), source: body.source, voters: [], at: Date.now() };
   persist(); toAll('fits', null);
   return { id: fid, category };
 });
