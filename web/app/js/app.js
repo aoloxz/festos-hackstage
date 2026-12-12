@@ -601,7 +601,7 @@ function renderPlay() {
 }
 
 // ======================= legături comune =======================
-const ctx = { goMap, openArtist, openStage, askName, rerender: () => go(current) };
+const ctx = { goMap, openArtist, openStage, askName, rerender: () => go(current), goHome: () => go('home') };
 function bindCommon(root) {
   bindBrand(root);
   $$('[data-stage]', root).forEach(b => b.onclick = () => openStage(b.dataset.stage));
