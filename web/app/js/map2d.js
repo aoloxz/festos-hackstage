@@ -223,7 +223,6 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const g = el('g', { transform: `translate(${s.x} ${s.y}) rotate(${FACING[s.id] - 90})` }, crowdG);
     el('ellipse', { cx: 0, cy: 92, rx: 94, ry: 64, fill: s.color, opacity: .07 }, g);
     el('ellipse', { cx: 0, cy: 92, rx: 94, ry: 64, fill: 'none', stroke: s.color, 'stroke-opacity': .3, 'stroke-dasharray': '2 7', 'stroke-linecap': 'round', 'stroke-width': 1.6 }, g);
-    el('path', { d: 'M-78 16 L78 16', stroke: '#9a9aa0', 'stroke-opacity': .45, 'stroke-width': 1.8, 'stroke-dasharray': '3 2' }, g); // barieră
   }
   const heat = layer('heat', { 'data-layer': 'heat', filter: 'url(#soft)' });
   const heatBlobs = STAGES.map(s => {
@@ -433,41 +432,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   }
   for (const p of POIS) POI_BUILD[p.type]?.(p);
 
-  // ---- scene: platformă, acoperiș cu truss, ecran LED, turnuri de sunet, backstage, FOH ----
-  const stageBeams = [];
-  for (const s of STAGES) {
-    const fx = Math.cos(FACING[s.id] * Math.PI / 180), fy = Math.sin(FACING[s.id] * Math.PI / 180); // direcția publicului
-    const deckPts = [L(s, -68, -46), L(s, 68, -46), L(s, 68, 2), L(s, -68, 2)];
-    const ys = deckPts.map(p => p[1]);
-    // backstage
-    [[-42, -74], [0, -76], [42, -74]].forEach(([lx, ly]) => {
-      const c = L(s, lx, ly);
-      add(c[1] + 6, g => { const b = extrude(g, box(c[0], c[1], 30, 12, FACING[s.id] - 90), 10, { roof: '#47474c', cls: 'bld' }); tapFor.set(b.g, `stage:${s.id}`); });
-    });
-    // FOH (masa de mixaj) în mijlocul publicului
-    const foh = L(s, 0, 128);
-    add(foh[1] + 6, g => extrude(g, box(foh[0], foh[1], 20, 14, FACING[s.id] - 90), 8, { roof: '#3a3a3f', cls: 'bld lod-near' }));
-    add(Math.max(...ys), g => {
-      const ht = 30;
-      const b = extrude(g, deckPts, ht, {
-        roof: '#2c2c31', wall: '#25252a',
-        faceFill: (nx, ny) => (nx * fx + ny * fy > 0.7 ? s.color : null), // fața spre public = ecranul LED
-      });
-      // truss pe acoperiș
-      const tg = el('g', { class: 'lod-near' }, b.roofG);
-      for (let i = -3; i <= 3; i++) { const a = L(s, i * 19, -46), c = L(s, i * 19, 2); el('line', { x1: a[0], y1: a[1], x2: c[0], y2: c[1], stroke: '#3c3c42', 'stroke-width': 1 }, tg); }
-      // marginea din față luminează (vizibilă oricum ar fi orientată scena)
-      const e1 = L(s, -60, 2), e2 = L(s, 60, 2);
-      el('path', { d: `M${e1[0]} ${e1[1]} L${e2[0]} ${e2[1]}`, stroke: s.color, 'stroke-width': 3.5, 'stroke-linecap': 'round', filter: 'url(#glow)' }, b.roofG);
-      tapFor.set(b.g, `stage:${s.id}`);
-      // turnuri de sunet
-      [-82, 82].forEach(lx => { const c = L(s, lx, -6); const t = extrude(g, box(c[0], c[1], 12, 12, FACING[s.id] - 90), 40, { roof: '#1f1f23', wall: '#2a2a2f' }); tapFor.set(t.g, `stage:${s.id}`); });
-      // fascicule de lumină spre public
-      const beams = el('g', { class: 'beams', transform: `translate(${f1(up([s.x, s.y], ht)[0])} ${f1(up([s.x, s.y], ht)[1])}) rotate(${FACING[s.id] - 90})` }, g);
-      [-40, -14, 14, 40].forEach((bx, i) => el('path', { d: `M${bx - 1.5} 4 L${bx - 16} 170 L${bx + 16} 170 L${bx + 1.5} 4 Z`, class: 'beam', style: `fill:${s.color};animation-delay:${-i * 0.7}s` }, beams));
-      stageBeams.push(beams);
-    });
-  }
+  // scenele nu mai au construcție desenată: în locul ei stă logo-ul mare al scenei (vezi pinii scenelor)
 
   // ---- camping: corturi mici ----
   const TENT = ['#4a4a4f', '#56565b', '#3d4a43', '#4a3f47', '#5a5249', '#3f4656'];
@@ -559,13 +524,14 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const stageG = el('g', { class: 'stages', 'data-layer': 'stages' }, pinsG);
   const stageRefs = {};
   for (const s of STAGES) {
-    const pos = up(L(s, 0, -22), 30);
+    const pos = L(s, 0, -22); // unde stătea scena
     const { outer: g, inner } = pinWrap(stageG, f1(pos[0]), f1(pos[1]), { class: 'stage', tabindex: 0, role: 'button', 'aria-label': `Scena ${s.name}`, 'data-stage': s.id });
-    // logo-ul VYRA al scenei (lat), cu numele dedesubt: textul din logo e prea mic pe hartă
-    const [lw, lh] = LOGO_SIZE[s.logo] || [640, 320], W = 78, Hh = Math.round(W * lh / lw);
-    el('circle', { r: 30, class: 'pulse', fill: 'none', stroke: s.color, 'stroke-width': 2.5 }, inner);
-    el('ellipse', { rx: W / 2 + 2, ry: Hh / 2 + 2, cy: 2, fill: '#000', opacity: .38, filter: 'url(#glow)' }, inner);
-    const logo = el('g', {}, inner); logo.innerHTML = stageLogo(s, W);
+    // logo-ul VYRA al scenei, mare, în locul construcției; mărimea se ajustează la zoom (applyStageLogos)
+    const [lw, lh] = LOGO_SIZE[s.logo] || [640, 320], W = 100, Hh = W * lh / lw;
+    const pulse = el('circle', { r: 30, class: 'pulse', fill: 'none', stroke: s.color, 'stroke-width': 2.5 }, inner);
+    const logoG = el('g', {}, inner);
+    el('ellipse', { rx: W / 2, ry: Hh / 2, cy: 3, fill: '#000', opacity: .45, filter: 'url(#glow)' }, logoG);
+    const logo = el('g', {}, logoG); logo.innerHTML = stageLogo(s, W);
     const lsvg = logo.querySelector('svg'); lsvg.setAttribute('x', -W / 2); lsvg.setAttribute('y', -Hh / 2);
     const name = el('text', { y: Hh / 2 + 13, class: 'stage-name' }, inner); name.textContent = s.name;
     const chip = el('g', { class: 'live-chip', transform: `translate(0 ${-Hh / 2 - 20})` }, inner);
@@ -574,7 +540,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const dot = el('circle', { cx: 0, cy: 0, r: 3.2, class: 'live-dot' }, chip);
     const t1 = el('text', { x: 0, y: -1.5, class: 'chip-name' }, chip);
     const t2 = el('text', { x: 0, y: 9.5, class: 'chip-sub' }, chip);
-    stageRefs[s.id] = { g, chip, bg, av, dot, t1, t2, last: null };
+    stageRefs[s.id] = { g, chip, bg, av, dot, t1, t2, last: null, logoG, pulse, name, W, Hh };
     const open = () => onStage?.(s.id);
     g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     g._tap = open;
@@ -670,6 +636,19 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const tr = `${rot ? `rotate(${rot.toFixed(2)}) ` : ''}scale(${kNow.toFixed(4)})`;
     for (const g of scaled) g.setAttribute('transform', tr);
     huntLabel?.setAttribute('transform', tr);
+    applyStageLogos();
+  }
+  // logo-ul scenei ocupă cât ocupa scena (~170 unități de hartă), dar între 110 și 230 px pe ecran
+  function applyStageLogos() {
+    const px = Math.max(110, Math.min(230, 170 * hostW / view.w));
+    for (const r of Object.values(stageRefs)) {
+      const f = px / r.W, h = r.Hh * f;
+      r.logoG.setAttribute('transform', `scale(${f.toFixed(3)})`);
+      r.pulse.setAttribute('r', (px * .42).toFixed(1));
+      r.chip.setAttribute('transform', `translate(0 ${(-h / 2 - 20).toFixed(1)})`);
+      r.name.setAttribute('y', (h / 2 + 13).toFixed(1));
+      r.name.style.display = 'none'; // logo-ul are deja numele scenei; textul rămâne doar pentru cititoarele de ecran
+    }
   }
   function showScale() {
     const mPerPx = view.w * 0.9 / hostW;
