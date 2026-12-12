@@ -269,3 +269,9 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { });
+
+// când apare o versiune nouă a aplicației, pagina se reîncarcă o singură dată
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}

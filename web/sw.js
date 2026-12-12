@@ -1,5 +1,5 @@
 // FestOS service worker: tot ce e necesar pentru hartă și aplicație e păstrat local, ca să meargă fără semnal.
-const VERSION = 'festos-v3';
+const VERSION = 'festos-v4';
 const CORE = [
   './', './index.html', './site.css', './site.js', './manifest.webmanifest',
   './app/', './app/index.html', './app/app.css',
@@ -15,15 +15,22 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
-// stale-while-revalidate: răspunde instant din cache, actualizează în fundal când e semnal
+// Pagini și cod (html/js/css): întâi rețeaua, ca orice update să apară imediat; cache-ul e rezerva fără semnal.
+// Imagini, fonturi, modele: din cache instant, actualizate în fundal.
+const FRESH = /\.(html|js|mjs|css|webmanifest)$/;
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/j/') || u.pathname.startsWith('/staff')) return; // date live: mereu din rețea
+  const fresh = e.request.mode === 'navigate' || u.pathname.endsWith('/') || FRESH.test(u.pathname);
   e.respondWith(caches.open(VERSION).then(async cache => {
     const hit = await cache.match(e.request, { ignoreSearch: true });
-    const net = fetch(e.request).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; }).catch(() => hit);
-    return hit || net;
+    const net = fetch(e.request, fresh ? { cache: 'no-cache' } : undefined).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; });
+    if (fresh) {
+      const timeout = new Promise(res => setTimeout(() => res(hit), 3500));
+      return Promise.race([net.catch(() => hit), hit ? timeout : net]).then(r => r || net);
+    }
+    return hit || net.catch(() => hit);
   }));
 });
 self.addEventListener('notificationclick', e => {

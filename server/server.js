@@ -356,8 +356,8 @@ const server = http.createServer(async (req, res) => {
     if (j) { res.writeHead(302, { location: `/app/?join=${j[1].toUpperCase()}` }); return res.end(); }
     if (p.startsWith('/media/')) { if (await serveFile(res, MEDIA, p.slice(7), 'public, max-age=86400')) return; throw new HttpError(404, 'Nu există.'); }
     if (p === '/staff' ) { res.writeHead(301, { location: '/staff/' }); return res.end(); }
-    const noCache = p.endsWith('sw.js') || p.endsWith('.html') || p.endsWith('/') || p.endsWith('.webmanifest');
-    if (await serveFile(res, WEB, p, noCache ? 'no-cache' : 'public, max-age=3600')) return;
+    const noCache = p.endsWith('/') || /\.(html|js|mjs|css|webmanifest)$/.test(p);
+    if (await serveFile(res, WEB, p, noCache ? 'no-cache' : 'public, max-age=86400')) return;
     res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><meta charset="utf-8"><title>FestOS</title><body style="font-family:system-ui;background:#07051A;color:#fff;display:grid;place-items:center;height:100vh"><p>Pagina nu există. <a style="color:#E22BD0" href="/">Înapoi la FestOS</a></p>');
   } catch (e) {
