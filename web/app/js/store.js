@@ -13,6 +13,9 @@ export const state = Object.assign({
   me: { x: 470, y: 1290, mode: 'demo' },
   gpsAnchor: null,
   buddy: false,
+  shareUntil: null,   // partajare temporară a locației (ms), null = până o oprești
+  shareFor: null,     // ce s-a ales: '15m', '1h', 'set'
+  socialTab: 'groups',
   lastWaterAt: null,
   queueReports: {},
   league: { picks: [], captain: null, predictions: {} },
@@ -34,8 +37,8 @@ export const state = Object.assign({
 
 // păstrăm doar ce e serializabil
 export function save() {
-  const { onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest } = state;
-  localStorage.setItem(LS, JSON.stringify({ onboarded, consent, clock, favorites, me, buddy, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest }));
+  const { onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest } = state;
+  localStorage.setItem(LS, JSON.stringify({ onboarded, consent, clock, favorites, me, buddy, shareUntil, shareFor, socialTab, lastWaterAt, queueReports, league, quiz, fitVotes, cards, hunt, attended, memories, allergies, orders, account, tickets, festAccounts, activeFest }));
 }
 
 export function resetAll() { localStorage.removeItem(LS); location.reload(); }

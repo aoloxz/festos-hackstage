@@ -7,6 +7,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { randomBytes, randomInt, timingSafeEqual, scryptSync } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ARTISTS } from '../web/app/js/data.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(ROOT, 'web');
@@ -29,10 +30,13 @@ const VERSION = '2.0.0';
 
 // ---------------------------------------------------------------- stocare
 // JSON pe disc (pe Railway: atașează un volum și setează DATA_DIR=/data). Locațiile NU se scriu pe disc, stau doar în memorie.
-let db = { users: {}, squads: {}, fits: {}, scores: {}, queues: [], sos: [] };
+let db = { users: {}, squads: {}, fits: {}, scores: {}, queues: [], sos: [], chats: {}, reports: [] };
 async function load() {
   await mkdir(MEDIA, { recursive: true });
   try { db = { ...db, ...JSON.parse(await readFile(DB_FILE, 'utf8')) }; } catch { /* prima pornire */ }
+  // grupuri multiple: utilizatorii vechi aveau un singur grup în `squad`
+  for (const u of Object.values(db.users)) if (!Array.isArray(u.squads)) u.squads = u.squad && db.squads[u.squad] ? [u.squad] : [];
+  for (const q of Object.values(db.squads)) if (!q.color) q.color = GROUP_COLORS[0];
 }
 let saveTimer = null;
 function persist() {
@@ -42,7 +46,9 @@ function persist() {
     try { await writeFile(tmp, JSON.stringify(db)); await rename(tmp, DB_FILE); } catch (e) { console.error('save failed', e.message); }
   }, 400);
 }
-const live = new Map(); // userId -> { x, y, at, battery, mode }
+const live = new Map(); // userId -> { x, y, at, battery, mode, until }
+// locația e valabilă 30 de minute de la ultima actualizare și, la partajarea temporară, până la `until`
+const liveOf = id => { const l = live.get(id); if (!l) return null; if ((l.until && l.until < Date.now()) || Date.now() - l.at > 30 * 60000) { live.delete(id); return null; } return l; };
 
 // ---------------------------------------------------------------- utilitare
 const COLORS = ['#22D3EE', '#F472B6', '#FDE047', '#4ADE80', '#FB923C', '#A78BFA', '#F87171', '#34D399', '#60A5FA', '#E879F9'];
@@ -51,7 +57,8 @@ const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => { let c; do { c = Array.from({ length: 6 }, () => CODE_ABC[randomInt(CODE_ABC.length)]).join(''); } while (db.squads[c]); return c; };
 const clean = (s, max = 40) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
 const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : null; };
-const publicUser = u => u && ({ id: u.id, name: u.name, color: u.color, handle: u.handle || null });
+const publicUser = u => u && ({ id: u.id, name: u.name, color: u.color, handle: u.handle || null, photo: u.photo || null });
+const GROUP_COLORS = ['#D6FF54', '#22D3EE', '#F472B6', '#FB923C', '#A78BFA'];
 // handle: @nume unic, 3–20 caractere: litere mici, cifre, punct, underscore
 const HANDLE_RE = /^[a-z0-9](?:[a-z0-9._]{1,18})[a-z0-9]$/;
 const normHandle = h => String(h ?? '').trim().replace(/^@/, '').toLowerCase();
@@ -68,11 +75,12 @@ function claimHandle(u, raw) {
 // profilul văzut de alții: prietenii îți văd și locația, dar doar cât ai buddy mode pornit
 function profileView(u, me) {
   const friend = !!me?.friends?.includes(u.id);
-  const l = friend ? live.get(u.id) : null;
+  const l = friend ? liveOf(u.id) : null;
   return {
     ...publicUser(u), bio: u.bio || '', fests: u.fests || [], going: u.going || null,
     friends: (u.friends || []).length, friend, requested: !!u.reqIn?.includes(me?.id), wantsMe: !!me?.reqIn?.includes(u.id),
-    online: streams.has(u.id) || !!u.seed, loc: l && Date.now() - l.at < 30 * 60000 ? l : null,
+    online: streams.has(u.id) || !!u.seed, loc: l,
+    fest: festView(u, me),
   };
 }
 
@@ -130,22 +138,31 @@ function openStream(req, res, onClose) {
 
 function squadView(squad, me) {
   if (!squad) return null;
+  const meet = squad.meet ? { ...squad.meet, yes: squad.meet.yes || [], no: squad.meet.no || [] } : null;
   return {
-    code: squad.code, name: squad.name, owner: squad.owner,
+    code: squad.code, name: squad.name, owner: squad.owner, color: squad.color || GROUP_COLORS[0],
     members: squad.members.map(m => db.users[m]).filter(Boolean).map(u => {
-      const l = live.get(u.id);
-      return { ...publicUser(u), me: u.id === me?.id, online: streams.has(u.id), loc: l || null };
+      const l = liveOf(u.id);
+      return { ...publicUser(u), me: u.id === me?.id, online: streams.has(u.id) || !!u.seed, loc: l || null };
     }),
-    meet: squad.meet || null,
+    meet,
   };
 }
-function leaveSquad(u) {
-  const s = db.squads[u.squad]; if (!s) { u.squad = null; return; }
+// toate grupurile cuiva; „cercul” = toți membrii din grupurile lui (fără el)
+const squadsOf = u => (u.squads || []).map(c => db.squads[c]).filter(Boolean);
+const circleOf = u => { const s = new Set(); for (const q of squadsOf(u)) for (const m of q.members) if (m !== u.id) s.add(m); return s; };
+const toCircle = (u, event, data) => { for (const m of circleOf(u)) push(m, event, data); };
+const squadsView = u => squadsOf(u).map(q => squadView(q, u));
+function leaveSquad(u, code = u.squad) {
+  u.squads = (u.squads || []).filter(c => c !== code);
+  if (u.squad === code || !db.squads[u.squad]) u.squad = u.squads[0] || null;
+  const s = db.squads[code]; if (!s) return;
   s.members = s.members.filter(m => m !== u.id);
-  u.squad = null; live.delete(u.id);
-  if (!s.members.length) delete db.squads[s.code];
+  if (!u.squads.length) live.delete(u.id);
+  if (!s.members.length) { delete db.squads[code]; delete db.chats['g.' + code]; }
   else { if (s.owner === u.id) s.owner = s.members[0]; toSquad(s, 'squad', null); }
 }
+const leaveAll = u => { for (const c of [...(u.squads || [])]) leaveSquad(u, c); u.squad = null; };
 
 // ---------------------------------------------------------------- rute API
 const routes = [];
@@ -155,7 +172,7 @@ api('GET', '/api/health', () => ({ ok: true, name: 'FestOS', version: VERSION, u
 
 api('POST', '/api/users', async ({ body }) => {
   const name = clean(body.name, 24) || 'Raver';
-  const u = { id: id(6), token: id(24), name, color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, friends: [], reqIn: [] };
+  const u = { id: id(6), token: id(24), name, color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, squads: [], friends: [], reqIn: [] };
   if (body.handle) claimHandle(u, body.handle);
   if (body.fests) u.fests = cleanFests(body.fests);
   if (body.going) u.going = cleanFests([body.going])[0] || null;
@@ -163,25 +180,27 @@ api('POST', '/api/users', async ({ body }) => {
   db.users[u.id] = u; persist();
   return { user: { ...publicUser(u), token: u.token } };
 });
-api('GET', '/api/me', ({ user }) => ({ user: { ...meView(user), token: undefined }, squad: squadView(db.squads[user.squad], user) }));
+api('GET', '/api/me', ({ user }) => ({ user: { ...meView(user), token: undefined }, squad: squadView(db.squads[user.squad], user), squads: squadsView(user) }));
 api('PATCH', '/api/me', ({ user, body }) => {
   if (body.name) user.name = clean(body.name, 24) || user.name;
   if (body.handle !== undefined) claimHandle(user, body.handle);
   if (body.bio !== undefined) user.bio = clean(body.bio, 120);
   if (body.fests !== undefined) user.fests = cleanFests(body.fests);
   if (body.going !== undefined) user.going = cleanFests([body.going])[0] || null;
-  persist(); toSquad(db.squads[user.squad], 'squad', null);
+  persist(); toCircle(user, 'squad', null);
   return { user: { ...meView(user), token: undefined } };
 });
 // dreptul de a fi uitat: șterge tot ce ține de utilizator
 api('DELETE', '/api/me', async ({ user }) => {
   if (user.id === 'test-andrei') throw new HttpError(403, 'Contul de test nu poate fi șters.');
-  leaveSquad(user);
+  leaveAll(user);
+  if (user.photo) unlink(path.join(MEDIA, path.basename(user.photo))).catch(() => {});
+  for (const [k, c] of Object.entries(db.chats)) { if (k.startsWith('d.') && k.split('.').includes(user.id)) delete db.chats[k]; else c.msgs = c.msgs.filter(m => m.from !== user.id); }
   for (const f of Object.values(db.fits)) {
     if (f.user === user.id) { delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); }
     else if (f.voters?.includes(user.id)) f.voters = f.voters.filter(v => v !== user.id);
   }
-  for (const o of Object.values(db.users)) { if (o.friends) o.friends = o.friends.filter(f => f !== user.id); if (o.reqIn) o.reqIn = o.reqIn.filter(f => f !== user.id); }
+  for (const o of Object.values(db.users)) { if (o.friends) o.friends = o.friends.filter(f => f !== user.id); if (o.reqIn) o.reqIn = o.reqIn.filter(f => f !== user.id); if (o.blocked) o.blocked = o.blocked.filter(f => f !== user.id); }
   delete db.scores[user.id]; delete db.users[user.id]; live.delete(user.id);
   persist(); return { ok: true };
 });
@@ -191,14 +210,14 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const hashPw = (pw, salt = randomBytes(16).toString('hex')) => `${salt}:${scryptSync(String(pw), salt, 32).toString('hex')}`;
 const checkPw = (pw, stored) => { if (!stored) return false; const [salt, h] = stored.split(':'); const a = Buffer.from(h, 'hex'), b = scryptSync(String(pw), salt, 32); return a.length === b.length && timingSafeEqual(a, b); };
 const byEmail = e => Object.values(db.users).find(u => u.email === e);
-const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, bio: u.bio || '', fests: u.fests || [], going: u.going || null });
+const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, bio: u.bio || '', fests: u.fests || [], going: u.going || null, fest: festView(u, u, true) });
 api('POST', '/api/auth/signup', ({ body }) => {
   const email = clean(body.email, 80).toLowerCase(), name = clean(body.name, 40);
   if (name.length < 2) throw new HttpError(400, 'Scrie-ți numele.');
   if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Emailul nu pare corect.');
   if (String(body.password || '').length < 6) throw new HttpError(400, 'Parola are nevoie de minim 6 caractere.');
   if (byEmail(email)) throw new HttpError(409, 'Există deja un cont cu emailul ăsta. Intră în cont.');
-  const u = { id: id(6), token: id(24), name, email, pw: hashPw(body.password), color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, friends: [], reqIn: [] };
+  const u = { id: id(6), token: id(24), name, email, pw: hashPw(body.password), color: COLORS[randomInt(COLORS.length)], created: Date.now(), squad: null, squads: [], friends: [], reqIn: [] };
   claimHandle(u, body.handle);
   u.fests = cleanFests(body.fests); u.going = cleanFests([body.going])[0] || null;
   db.users[u.id] = u; persist();
@@ -246,6 +265,7 @@ api('GET', '/api/friends', ({ user }) => ({
 api('POST', '/api/friends/:handle', ({ user, params }) => {
   const o = friendTarget(user, params);
   if (user.friends?.includes(o.id)) return { status: 'friends' };
+  if (o.blocked?.includes(user.id) || user.blocked?.includes(o.id)) throw new HttpError(403, 'Nu poți trimite cerere acestei persoane.');
   if (user.reqIn?.includes(o.id) || o.seed) { befriend(user, o); persist(); push(o.id, 'friends', null); return { status: 'friends' }; }
   o.reqIn = [...new Set([...(o.reqIn || []), user.id])]; persist();
   push(o.id, 'friend-request', { from: publicUser(user) });
@@ -258,73 +278,304 @@ api('DELETE', '/api/friends/:handle', ({ user, params }) => {
   persist(); push(o.id, 'friends', null); return { ok: true };
 });
 
-// ---- grupuri ----
+// ---- grupuri (mai multe per persoană: Gașca, Cortul, Familia…) ----
+const MAX_GROUPS = 6;
+function pickColor(u) { const used = new Set(squadsOf(u).map(q => q.color)); return GROUP_COLORS.find(c => !used.has(c)) || GROUP_COLORS[randomInt(GROUP_COLORS.length)]; }
+function addToSquad(u, s) {
+  if (!u.squads.includes(s.code)) {
+    if (u.squads.length >= MAX_GROUPS) throw new HttpError(409, `Poți fi în maxim ${MAX_GROUPS} grupuri.`);
+    u.squads.push(s.code);
+  }
+  if (!s.members.includes(u.id)) s.members.push(u.id);
+  u.squad = s.code;
+}
+const reply = u => ({ squad: squadView(db.squads[u.squad], u), squads: squadsView(u) });
 api('POST', '/api/squads', ({ user, body }) => {
-  leaveSquad(user);
   const code = newCode();
-  db.squads[code] = { code, name: clean(body.name, 30) || `Gașca lui ${user.name}`, owner: user.id, members: [user.id], created: Date.now() };
-  user.squad = code; persist();
-  return { squad: squadView(db.squads[code], user) };
+  const s = db.squads[code] = { code, name: clean(body.name, 30) || `Gașca lui ${user.name.split(' ')[0]}`, owner: user.id, members: [], created: Date.now(), color: pickColor(user) };
+  try { addToSquad(user, s); } catch (e) { delete db.squads[code]; throw e; }
+  persist();
+  return reply(user);
 });
 api('POST', '/api/squads/join', ({ user, body }) => {
   const code = clean(body.code, 12).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const s = db.squads[code];
   if (!s) throw new HttpError(404, 'Nu există un grup cu acest cod.');
   if (s.members.length >= 12 && !s.members.includes(user.id)) throw new HttpError(409, 'Grupul e plin (maxim 12).');
-  if (user.squad !== code) { leaveSquad(user); s.members.push(user.id); user.squad = code; }
+  const fresh = !s.members.includes(user.id);
+  addToSquad(user, s);
   persist();
-  toSquad(s, 'joined', { user: publicUser(user) }, user.id);
-  toSquad(s, 'squad', null, user.id);
-  return { squad: squadView(s, user) };
+  if (fresh) { toSquad(s, 'joined', { user: publicUser(user), code: s.code, name: s.name }, user.id); toSquad(s, 'squad', null, user.id); }
+  return reply(user);
 });
 api('GET', '/api/squads/:code/preview', ({ params }) => {
   const s = db.squads[clean(params.code, 12).toUpperCase()];
   if (!s) throw new HttpError(404, 'Nu există un grup cu acest cod.');
-  return { name: s.name, members: s.members.length, owner: db.users[s.owner]?.name || null };
+  return { name: s.name, members: s.members.length, owner: db.users[s.owner]?.name || null, color: s.color };
 });
-api('POST', '/api/squads/leave', ({ user }) => { leaveSquad(user); persist(); return { ok: true }; });
-api('GET', '/api/squad', ({ user }) => ({ squad: squadView(db.squads[user.squad], user) }));
+api('POST', '/api/squads/leave', ({ user, body }) => { leaveSquad(user, body?.code ? clean(body.code, 12).toUpperCase() : user.squad); persist(); return { ok: true, ...reply(user) }; });
+api('POST', '/api/squads/active', ({ user, body }) => {
+  const code = clean(body.code, 12).toUpperCase();
+  if (!user.squads.includes(code)) throw new HttpError(404, 'Nu ești în acest grup.');
+  user.squad = code; persist(); return reply(user);
+});
+api('PATCH', '/api/squads/:code', ({ user, params, body }) => {
+  const s = db.squads[clean(params.code, 12).toUpperCase()];
+  if (!s?.members.includes(user.id)) throw new HttpError(404, 'Nu ești în acest grup.');
+  if (body.name) s.name = clean(body.name, 30) || s.name;
+  if (GROUP_COLORS.includes(body.color)) s.color = body.color;
+  persist(); toSquad(s, 'squad', null, user.id); return reply(user);
+});
+api('GET', '/api/squad', ({ user }) => reply(user));
+api('GET', '/api/squads', ({ user }) => reply(user));
 
-// locația: doar în memorie, doar pentru membrii grupului, doar cât e pornit buddy mode
+// locația: doar în memorie, doar pentru grupurile tale și prietenii acceptați, doar cât e pornit buddy mode
+// `until` (opțional): partajare temporară; după ora asta locația dispare singură
 api('POST', '/api/location', ({ user, body }) => {
-  const s = db.squads[user.squad];
-  if (body.sharing === false) { live.delete(user.id); toSquad(s, 'loc', { id: user.id, loc: null }, user.id); for (const f of user.friends || []) push(f, 'friend-loc', { id: user.id, loc: null }); return { ok: true }; }
+  const circle = circleOf(user);
+  if (body.sharing === false) { live.delete(user.id); for (const m of circle) push(m, 'loc', { id: user.id, loc: null }); for (const f of user.friends || []) if (!circle.has(f)) push(f, 'friend-loc', { id: user.id, loc: null }); return { ok: true }; }
   const x = num(body.x, 0, 1000), y = num(body.y, 0, 1400);
   if (x == null || y == null) throw new HttpError(400, 'Poziție invalidă.');
-  const loc = { x: Math.round(x), y: Math.round(y), at: Date.now(), battery: num(body.battery, 0, 100), mode: body.mode === 'gps' ? 'gps' : 'demo' };
+  const until = num(body.until, Date.now(), Date.now() + 24 * 3600000);
+  const loc = { x: Math.round(x), y: Math.round(y), at: Date.now(), battery: num(body.battery, 0, 100), mode: body.mode === 'gps' ? 'gps' : 'demo', until: until || null };
   live.set(user.id, loc);
-  toSquad(s, 'loc', { id: user.id, loc }, user.id);
-  for (const f of user.friends || []) if (!s?.members.includes(f)) push(f, 'friend-loc', { id: user.id, loc });
+  for (const m of circle) push(m, 'loc', { id: user.id, loc });
+  for (const f of user.friends || []) if (!circle.has(f)) push(f, 'friend-loc', { id: user.id, loc });
   return { ok: true };
 });
 api('POST', '/api/sos', ({ user, body }) => {
-  const s = db.squads[user.squad];
   const active = body.active !== false;
   const sx = num(body.x, 0, 1000), sy = num(body.y, 0, 1400);
-  const alert = { id: id(6), user: publicUser(user), x: sx == null ? null : Math.round(sx), y: sy == null ? null : Math.round(sy), active, at: Date.now(), squad: s?.code || null };
+  const alert = { id: id(6), user: publicUser(user), x: sx == null ? null : Math.round(sx), y: sy == null ? null : Math.round(sy), active, at: Date.now(), squad: user.squad || null };
   db.sos.unshift(alert); db.sos = db.sos.slice(0, 200); persist();
-  toSquad(s, 'sos', alert, user.id);
+  const circle = circleOf(user);
+  for (const m of circle) push(m, 'sos', alert);
   toStaff('sos', alert);
-  return { ok: true, notified: Math.max(0, (s?.members.length || 1) - 1) };
+  return { ok: true, notified: circle.size };
 });
+// punct de întâlnire pe grup: reper + oră, cu confirmări „Vin” / „Nu pot”
+const squadFor = (user, code) => {
+  const s = db.squads[code ? clean(code, 12).toUpperCase() : user.squad];
+  if (!s || !s.members.includes(user.id)) throw new HttpError(409, 'Nu ești într-un grup.');
+  return s;
+};
 api('POST', '/api/meet', ({ user, body }) => {
-  const s = db.squads[user.squad]; if (!s) throw new HttpError(409, 'Nu ești într-un grup.');
-  s.meet = { name: clean(body.name, 40), x: num(body.x, 0, 1000), y: num(body.y, 0, 1400), by: publicUser(user), at: Date.now() };
-  persist(); toSquad(s, 'meet', s.meet, user.id);
-  return { ok: true };
+  const s = squadFor(user, body.code);
+  if (body.clear) { s.meet = null; persist(); toSquad(s, 'meet', null, user.id); toSquad(s, 'squad', null, user.id); return { ok: true }; }
+  const time = typeof body.time === 'string' && /^\d{2}:\d{2}$/.test(body.time) ? body.time : null;
+  s.meet = { name: clean(body.name, 40), poi: clean(body.poi, 12) || null, x: num(body.x, 0, 1000), y: num(body.y, 0, 1400), time, by: publicUser(user), at: Date.now(), yes: [user.id], no: [] };
+  persist(); toSquad(s, 'meet', { ...s.meet, code: s.code, squad: s.name }, user.id); toSquad(s, 'squad', null, user.id);
+  return { ok: true, squad: squadView(s, user) };
+});
+api('POST', '/api/meet/rsvp', ({ user, body }) => {
+  const s = squadFor(user, body.code); if (!s.meet) throw new HttpError(404, 'Grupul nu are punct de întâlnire.');
+  const yes = body.answer !== 'no';
+  s.meet.yes = (s.meet.yes || []).filter(x => x !== user.id); s.meet.no = (s.meet.no || []).filter(x => x !== user.id);
+  (yes ? s.meet.yes : s.meet.no).push(user.id);
+  persist(); toSquad(s, 'squad', null, user.id);
+  return { ok: true, squad: squadView(s, user) };
 });
 const PINGS = { where: 'Unde ești?', coming: 'Vin spre tine', ok: 'Sunt OK', water: 'Mergem la apă?', stage: 'Ne vedem la scenă' };
 api('POST', '/api/ping', ({ user, body }) => {
-  const s = db.squads[user.squad]; if (!s) throw new HttpError(409, 'Nu ești într-un grup.');
   const text = PINGS[body.kind]; if (!text) throw new HttpError(400, 'Mesaj necunoscut.');
-  const to = body.to && s.members.includes(body.to) ? [body.to] : s.members.filter(m => m !== user.id);
+  const circle = circleOf(user);
+  let to;
+  if (body.to) { if (!circle.has(body.to) && !user.friends?.includes(body.to)) throw new HttpError(409, 'Poți trimite ping doar prietenilor și grupului.'); to = [body.to]; }
+  else { const s = squadFor(user); to = s.members.filter(m => m !== user.id); }
   for (const m of to) push(m, 'ping', { from: publicUser(user), kind: body.kind, text, at: Date.now() });
   return { ok: true };
 });
 
+// ---- profil de festival (separat de contul FestOS): poză, artiști preferați, ediții, vizibilitate, Descoperă ----
+const ARTIST_IDS = new Set(ARTISTS.map(a => a.id));
+const fpOf = u => u.fp || { artists: [], vis: 'friends', discover: false, adult: false, age: null, editions: 1, status: '' };
+function festView(u, me, own = false) {
+  const fp = fpOf(u);
+  const seeAll = own || fp.vis === 'all' || (fp.vis === 'friends' && me?.friends?.includes(u.id));
+  if (!seeAll) return null;
+  const mine = new Set(fpOf(me || {}).artists);
+  return { artists: fp.artists, common: own ? [] : fp.artists.filter(a => mine.has(a)), editions: fp.editions, age: fp.age, status: fp.status, vis: own ? fp.vis : undefined, discover: own ? fp.discover : undefined, adult: own ? fp.adult : undefined };
+}
+async function savePhoto(u, data) {
+  const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(data || ''));
+  if (!m) throw new HttpError(400, 'Poza trebuie să fie JPG, PNG sau WebP.');
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 600_000) throw new HttpError(413, 'Poza e prea mare.');
+  const file = `p-${u.id}-${id(4)}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+  await writeFile(path.join(MEDIA, file), buf);
+  if (u.photo) unlink(path.join(MEDIA, path.basename(u.photo))).catch(() => {});
+  u.photo = `/media/${file}`;
+}
+api('PATCH', '/api/me/fest', async ({ user, body }) => {
+  const fp = user.fp = fpOf(user);
+  if (Array.isArray(body.artists)) fp.artists = [...new Set(body.artists.filter(a => ARTIST_IDS.has(a)))].slice(0, 30);
+  if (['all', 'friends', 'hidden'].includes(body.vis)) fp.vis = body.vis;
+  if (body.editions !== undefined) fp.editions = num(body.editions, 1, 20) || 1;
+  if (body.age !== undefined) fp.age = body.age === null || body.age === '' ? null : num(body.age, 18, 99);
+  if (body.status !== undefined) fp.status = clean(body.status, 60);
+  if (body.adult === true) fp.adult = true;
+  if (body.discover !== undefined) {
+    if (body.discover && !fp.adult) throw new HttpError(400, 'Descoperă e doar pentru persoane de peste 18 ani. Confirmă vârsta.');
+    fp.discover = !!body.discover;
+    if (fp.discover && fp.vis === 'hidden') fp.vis = 'all';
+  }
+  if (body.photo !== undefined) { if (body.photo) await savePhoto(user, body.photo); else if (user.photo) { unlink(path.join(MEDIA, path.basename(user.photo))).catch(() => {}); user.photo = null; } }
+  persist(); toCircle(user, 'squad', null);
+  return { user: { ...meView(user), token: undefined } };
+});
+
+// ---- Descoperă: oameni noi cu gusturi muzicale apropiate (opt-in, fără locație, niciodată) ----
+const blockedEither = (a, b) => a.blocked?.includes(b.id) || b.blocked?.includes(a.id);
+const discoverable = (u, me) => u.id !== me.id && fpOf(u).discover && fpOf(u).vis === 'all' && !blockedEither(u, me);
+const discoverCard = (u, me) => {
+  const fp = fpOf(u), mine = new Set(fpOf(me).artists);
+  return { ...publicUser(u), bio: u.bio || '', age: fp.age, editions: fp.editions, status: fp.status, artists: fp.artists, common: fp.artists.filter(a => mine.has(a)), requested: !!u.reqIn?.includes(me.id), wantsMe: !!me.reqIn?.includes(u.id) };
+};
+api('GET', '/api/discover', ({ user, url }) => {
+  const any = (url.searchParams.get('any') || '').split(',').filter(a => ARTIST_IDS.has(a));
+  const eds = num(url.searchParams.get('eds'), 1, 20);
+  const skip = new Set(user.skip || []);
+  const people = Object.values(db.users)
+    .filter(u => discoverable(u, user) && !user.friends?.includes(u.id) && !skip.has(u.id))
+    .filter(u => !any.length || fpOf(u).artists.some(a => any.includes(a)))
+    .filter(u => !eds || fpOf(u).editions >= eds)
+    .map(u => discoverCard(u, user))
+    .sort((a, b) => b.common.length - a.common.length || b.editions - a.editions)
+    .slice(0, 40);
+  return { people, me: { discover: fpOf(user).discover, adult: fpOf(user).adult } };
+});
+api('POST', '/api/discover/:handle/skip', ({ user, params }) => {
+  const o = friendTarget(user, params);
+  user.skip = [...new Set([...(user.skip || []), o.id])].slice(-300); persist();
+  return { ok: true };
+});
+api('POST', '/api/discover/reset', ({ user }) => { user.skip = []; persist(); return { ok: true }; });
+api('POST', '/api/block/:handle', ({ user, params }) => {
+  const o = friendTarget(user, params);
+  user.blocked = [...new Set([...(user.blocked || []), o.id])];
+  user.friends = (user.friends || []).filter(x => x !== o.id); o.friends = (o.friends || []).filter(x => x !== user.id);
+  user.reqIn = (user.reqIn || []).filter(x => x !== o.id); o.reqIn = (o.reqIn || []).filter(x => x !== user.id);
+  persist(); push(o.id, 'friends', null);
+  return { ok: true };
+});
+api('POST', '/api/report/:handle', ({ user, params, body }) => {
+  const o = friendTarget(user, params);
+  const r = { id: id(6), kind: 'user', target: o.id, handle: o.handle, by: user.id, reason: clean(body.reason, 120), at: Date.now() };
+  db.reports.unshift(r); db.reports = db.reports.slice(0, 500); persist(); toStaff('report', r);
+  return { ok: true };
+});
+// pe pagina artistului: câți merg la set (doar cei cu Descoperă pornit) și câți au gusturi apropiate de ale tale
+api('GET', '/api/going/:artist', ({ user, params }) => {
+  const a = clean(params.artist, 30); if (!ARTIST_IDS.has(a)) throw new HttpError(404, 'Artist necunoscut.');
+  const mine = new Set(fpOf(user).artists);
+  const going = Object.values(db.users).filter(u => discoverable(u, user) && fpOf(u).artists.includes(a));
+  return { count: going.length, similar: going.filter(u => fpOf(u).artists.filter(x => mine.has(x)).length >= 2).length };
+});
+
+// ---- Festival Chat: chat de grup, 1:1 între prieteni, canale publice pe scene ----
+const CHANNELS = [
+  { id: 'general', name: 'General', desc: 'Tot festivalul' },
+  { id: 'main', name: 'Main Stage', desc: 'Lângă scena principală' },
+  { id: 'pulse', name: 'Pulse', desc: 'Techno & house' },
+  { id: 'camping', name: 'Camping', desc: 'Corturi, dușuri, dimineți' },
+];
+const SLOW_MS = 8000;
+const dmId = (a, b) => 'd.' + [a, b].sort().join('.');
+function chatInfo(user, cid) {
+  const [kind, ...rest] = cid.split('.');
+  if (kind === 'g') { const s = db.squads[rest[0]]; if (!s?.members.includes(user.id)) throw new HttpError(403, 'Nu ești în acest grup.'); return { kind: 'squad', title: s.name, color: s.color, members: s.members, code: s.code }; }
+  if (kind === 'd') {
+    if (rest.length !== 2 || !rest.includes(user.id)) throw new HttpError(403, 'Conversație indisponibilă.');
+    const o = db.users[rest.find(x => x !== user.id)]; if (!o) throw new HttpError(404, 'Persoana nu mai există.');
+    const ok = user.friends?.includes(o.id) && !blockedEither(user, o);
+    return { kind: 'dm', title: o.name, other: o, members: [user.id, o.id], locked: !ok };
+  }
+  if (kind === 'c') { const c = CHANNELS.find(x => x.id === rest[0]); if (!c) throw new HttpError(404, 'Canal necunoscut.'); return { kind: 'channel', title: c.name, desc: c.desc, members: null, slow: SLOW_MS / 1000 }; }
+  throw new HttpError(404, 'Conversație necunoscută.');
+}
+const chatOf = cid => (db.chats[cid] ||= { msgs: [] });
+function sanitizeCard(c) {
+  if (!c || typeof c !== 'object') return null;
+  if (c.type === 'meet') return { type: 'meet', name: clean(c.name, 40), poi: clean(c.poi, 12) || null, x: num(c.x, 0, 1000), y: num(c.y, 0, 1400), time: /^\d{2}:\d{2}$/.test(c.time || '') ? c.time : null };
+  if (c.type === 'here') return { type: 'here', x: num(c.x, 0, 1000), y: num(c.y, 0, 1400), until: num(c.until, Date.now(), Date.now() + 3 * 3600000) || Date.now() + 15 * 60000 };
+  if (c.type === 'coming') return { type: 'coming', eta: num(c.eta, 1, 120) || 5, to: clean(c.to, 40) || null, x: num(c.x, 0, 1000), y: num(c.y, 0, 1400) };
+  if (c.type === 'set') { const a = clean(c.artist, 30); if (!ARTIST_IDS.has(a)) return null; return { type: 'set', artist: a, stage: clean(c.stage, 20), start: num(c.start, 0, 48 * 60) }; }
+  return null;
+}
+const msgView = (m, me) => ({ id: m.id, text: m.text, card: m.card || null, at: m.at, from: publicUser(db.users[m.from]) || { id: m.from, name: 'Cineva', color: '#888' }, mine: m.from === me.id });
+function visibleMsgs(chat, me) { return chat.msgs.filter(m => !m.hidden && !me.blocked?.includes(m.from)); }
+function chatSummary(user, cid, info) {
+  const msgs = visibleMsgs(chatOf(cid), user), last = msgs[msgs.length - 1];
+  const read = user.read?.[cid] || 0;
+  return {
+    id: cid, kind: info.kind, title: info.title, color: info.color || info.other?.color || null, photo: info.other?.photo || null,
+    handle: info.other?.handle || null, desc: info.desc || null, members: info.members?.length || null, locked: !!info.locked,
+    last: last ? { text: last.card ? cardPreview(last.card) : last.text, at: last.at, from: db.users[last.from]?.name?.split(' ')[0] || '', mine: last.from === user.id } : null,
+    unread: msgs.filter(m => m.at > read && m.from !== user.id).length,
+  };
+}
+const cardPreview = c => ({ meet: `📍 Ne vedem la ${c.name}${c.time ? ` · ${c.time}` : ''}`, here: '📍 Sunt aici', coming: `🏃 Vin acum · ~${c.eta} min`, set: `🎵 Hai la ${ARTISTS.find(a => a.id === c.artist)?.name || c.artist}` }[c.type] || 'Card');
+api('GET', '/api/chats', ({ user }) => {
+  const list = [];
+  for (const s of squadsOf(user)) list.push(chatSummary(user, 'g.' + s.code, chatInfo(user, 'g.' + s.code)));
+  for (const f of user.friends || []) { const cid = dmId(user.id, f); if (db.chats[cid]?.msgs.length || db.users[f]) { const info = chatInfo(user, cid); list.push(chatSummary(user, cid, info)); } }
+  for (const c of CHANNELS) list.push(chatSummary(user, 'c.' + c.id, chatInfo(user, 'c.' + c.id)));
+  const unread = list.filter(c => c.kind !== 'channel').reduce((n, c) => n + c.unread, 0);
+  return { chats: list, unread };
+});
+api('GET', '/api/chats/:cid', ({ user, params }) => {
+  const cid = clean(params.cid, 80), info = chatInfo(user, cid);
+  const msgs = visibleMsgs(chatOf(cid), user).slice(-120).map(m => msgView(m, user));
+  user.read = { ...(user.read || {}), [cid]: Date.now() }; persist();
+  return { chat: { ...chatSummary(user, cid, info), slow: info.slow || 0, other: info.other ? publicUser(info.other) : null }, msgs };
+});
+api('POST', '/api/chats/:cid/read', ({ user, params }) => { const cid = clean(params.cid, 80); chatInfo(user, cid); user.read = { ...(user.read || {}), [cid]: Date.now() }; persist(); return { ok: true }; });
+api('POST', '/api/chats/:cid', ({ user, params, body }) => {
+  const cid = clean(params.cid, 80), info = chatInfo(user, cid);
+  if (info.locked) throw new HttpError(403, 'Mesajele 1:1 merg doar între prieteni.');
+  const text = String(body.text ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, info.kind === 'channel' ? 280 : 1000);
+  const card = sanitizeCard(body.card);
+  if (!text && !card) throw new HttpError(400, 'Mesaj gol.');
+  if (info.kind === 'channel') {
+    const lp = user.lastPost?.[cid] || 0, wait = SLOW_MS - (Date.now() - lp);
+    if (wait > 0) throw new HttpError(429, `Slow mode: mai așteaptă ${Math.ceil(wait / 1000)} s.`);
+    user.lastPost = { ...(user.lastPost || {}), [cid]: Date.now() };
+  }
+  const chat = chatOf(cid);
+  const m = { id: id(6), from: user.id, text, card, at: Date.now() };
+  chat.msgs.push(m); chat.msgs = chat.msgs.slice(info.kind === 'channel' ? -150 : -400);
+  user.read = { ...(user.read || {}), [cid]: m.at };
+  persist();
+  const out = { chat: cid, msg: msgView(m, { id: null }) };
+  if (info.members) for (const uid of info.members) { if (uid !== user.id && !db.users[uid]?.blocked?.includes(user.id)) push(uid, 'msg', out); }
+  else toAll('msg', out);
+  if (info.kind === 'dm' && info.other.seed) seedReply(info.other, user, cid, m);
+  return { msg: msgView(m, user) };
+});
+api('POST', '/api/chats/:cid/:mid/report', ({ user, params, body }) => {
+  const cid = clean(params.cid, 80); chatInfo(user, cid);
+  const m = chatOf(cid).msgs.find(x => x.id === params.mid); if (!m) throw new HttpError(404, 'Mesajul nu mai există.');
+  m.reports = [...new Set([...(m.reports || []), user.id])];
+  if (m.reports.length >= 3) m.hidden = true;
+  const r = { id: id(6), kind: 'msg', chat: cid, msg: m.id, text: m.text, target: m.from, by: user.id, reason: clean(body.reason, 120), at: Date.now() };
+  db.reports.unshift(r); db.reports = db.reports.slice(0, 500); persist(); toStaff('report', r);
+  return { ok: true, hidden: !!m.hidden };
+});
+// participanții demo răspund scurt în conversațiile 1:1, ca fluxul să poată fi încercat
+const SEED_REPLIES = { meet: 'Perfect, ajung acolo 👌', here: 'Te văd pe hartă, vin!', coming: 'Te aștept aici', set: 'Da!! Ne vedem acolo 🔥', text: ['Hei! Unde ești acum?', 'Sună bine 😄', 'Sunt la Food Court, vii?', 'Ne vedem la următorul set'] };
+function seedReply(seed, to, cid, m) {
+  setTimeout(() => {
+    if (!db.users[seed.id] || !db.users[to.id]) return;
+    const r = m.card ? SEED_REPLIES[m.card.type] : SEED_REPLIES.text[randomInt(SEED_REPLIES.text.length)];
+    const msg = { id: id(6), from: seed.id, text: r, card: null, at: Date.now() };
+    const chat = chatOf(cid); chat.msgs.push(msg); chat.msgs = chat.msgs.slice(-400); persist();
+    push(to.id, 'msg', { chat: cid, msg: msgView(msg, { id: null }) });
+  }, 2200 + randomInt(1500)).unref?.();
+}
+
 // ---- cartonașe: trimite unui membru al grupului ----
 api('POST', '/api/cards/send', ({ user, body }) => {
-  const s = db.squads[user.squad]; if (!s || !s.members.includes(body.to) || body.to === user.id) throw new HttpError(409, 'Poți trimite doar cuiva din grupul tău.');
+  if (!circleOf(user).has(body.to)) throw new HttpError(409, 'Poți trimite doar cuiva din grupurile tale.');
   const card = { artist: clean(body.artist, 30), rarity: ['common', 'rare', 'legend'].includes(body.rarity) ? body.rarity : 'common' };
   push(body.to, 'card', { from: publicUser(user), card, at: Date.now() });
   return { ok: true };
@@ -470,12 +721,12 @@ const server = http.createServer(async (req, res) => {
 
       if (p === '/api/stream') {
         const user = auth(req, url);
-        openStream(req, res, () => { const s = streams.get(user.id); s?.delete(res); if (!s?.size) { streams.delete(user.id); toSquad(db.squads[user.squad], 'squad', null); } });
+        openStream(req, res, () => { const s = streams.get(user.id); s?.delete(res); if (!s?.size) { streams.delete(user.id); toCircle(user, 'squad', null); } });
         const first = !streams.has(user.id);
         if (first) streams.set(user.id, new Set());
         streams.get(user.id).add(res);
-        res.write(`event: hello\ndata: ${JSON.stringify({ user: publicUser(user), squad: squadView(db.squads[user.squad], user), queues: queueSummary() })}\n\n`);
-        if (first) toSquad(db.squads[user.squad], 'squad', null, user.id);
+        res.write(`event: hello\ndata: ${JSON.stringify({ user: publicUser(user), squad: squadView(db.squads[user.squad], user), squads: squadsView(user), queues: queueSummary() })}\n\n`);
+        if (first) toCircle(user, 'squad', null);
         return;
       }
       if (p === '/api/staff/stream') { staffOk(req, url); openStream(req, res, () => staffStreams.delete(res)); staffStreams.add(res); return; }
@@ -522,20 +773,76 @@ const SEED = [
   { handle: 'radu.s', name: 'Radu Stan', color: '#22D3EE', fests: ['vyra', 'zunya', 'solrift', 'naeva'], going: 'vyra', bio: 'Techno, cafea, repeat.', at: [610, 760] },
   { handle: 'mara.dnb', name: 'Mara Dobre', color: '#A78BFA', fests: ['lunex', 'orvia'], going: 'lunex', bio: '', at: null },
   { handle: 'tudor.fx', name: 'Tudor Fx', color: '#FB923C', fests: ['vyra', 'moko', 'fluxa'], going: 'moko', bio: 'Fac poze la festivaluri.', at: null },
+  // oameni noi pentru Descoperă (nu sunt prieteni cu contul de test)
+  { handle: 'bianca.v', name: 'Bianca Vlad', color: '#F472B6', fests: ['vyra', 'playa-rush'], going: 'vyra', bio: 'Caut oameni pentru primul rând la Amaraa.', at: [340, 930] },
+  { handle: 'matei.k', name: 'Matei Kovacs', color: '#22D3EE', fests: ['vyra', 'bassyard', 'lunex'], going: 'vyra', bio: 'D&B până dimineața.', at: [760, 1040] },
+  { handle: 'irina.l', name: 'Irina Lungu', color: '#FDE047', fests: ['vyra'], going: 'vyra', bio: 'Prima dată la VYRA!', at: [460, 300] },
+  { handle: 'dan.costea', name: 'Dan Costea', color: '#4ADE80', fests: ['vyra', 'zunya', 'solrift'], going: 'vyra', bio: 'Techno + răsărit = religie.', at: [230, 620] },
+  { handle: 'sofia.r', name: 'Sofia Radu', color: '#A78BFA', fests: ['vyra', 'moko', 'marelo'], going: 'vyra', bio: 'Indie, chill, Solar Stage la apus.', at: [320, 980] },
+  { handle: 'alex.t', name: 'Alex Toma', color: '#FB923C', fests: ['vyra', 'wild-hour'], going: 'vyra', bio: 'Rap românesc și pizza.', at: [650, 700] },
 ];
+// profilul de festival al participanților demo (artiști preferați, ediții, Descoperă pornit)
+const SEED_FP = {
+  'ioana.m': { artists: ['tidewalker', 'pulsar', 'liquidmoon', 'kairo', 'amaraa'], editions: 3, age: 24, status: 'La Wave Stage până la 01:00' },
+  'vlad.rave': { artists: ['kairo', 'miravolt', 'vela', 'neonsaints', 'sava'], editions: 4, age: 27, status: 'Rândul doi la Main Stage' },
+  'ana.popa': { artists: ['miravolt', 'vela', 'paloma', 'amaraa'], editions: 2, age: 22, status: 'Fit Check, apoi Solar Stage' },
+  'radu.s': { artists: ['halcyon', 'polarclub', 'aether', 'junonyx'], editions: 5, age: 29, status: 'Pulse Stage toată noaptea' },
+  'mara.dnb': { artists: ['tidewalker', 'raveon', 'pulsar'], editions: 1, age: 23, status: '' },
+  'tudor.fx': { artists: ['kenji', 'iris', 'mellow'], editions: 2, age: 31, status: '' },
+  'bianca.v': { artists: ['amaraa', 'kairo', 'miravolt', 'kenji'], editions: 2, age: 23, status: 'Merg la Main Stage la 22:00' },
+  'matei.k': { artists: ['pulsar', 'tidewalker', 'raveon', 'kairo'], editions: 3, age: 26, status: 'Wave Stage, rândul unu' },
+  'irina.l': { artists: ['miravolt', 'vela', 'lunarkids', 'kairo'], editions: 1, age: 20, status: 'Caut gașcă pentru KAIRO' },
+  'dan.costea': { artists: ['halcyon', 'aether', 'polarclub', 'staticbloom'], editions: 4, age: 28, status: 'Pulse Stage după miezul nopții' },
+  'sofia.r': { artists: ['paloma', 'coastal', 'iris', 'amaraa', 'mellow'], editions: 3, age: 25, status: 'Solar Stage la apus' },
+  'alex.t': { artists: ['kairo', 'sava', 'yungdelta', 'ghostline'], editions: 2, age: 24, status: 'Eclipse Stage, vino și tu' },
+};
 for (const p of SEED) {
   let u = byHandle(p.handle);
-  if (!u) { u = { id: 'seed-' + p.handle.replace(/\W/g, ''), token: null, created: Date.now(), squad: null, friends: [], reqIn: [] }; db.users[u.id] = u; }
+  if (!u) { u = { id: 'seed-' + p.handle.replace(/\W/g, ''), token: null, created: Date.now(), squad: null, squads: [], friends: [], reqIn: [] }; db.users[u.id] = u; }
   Object.assign(u, { seed: true, handle: p.handle, name: p.name, color: p.color, fests: p.fests, going: p.going, bio: p.bio, home: p.at });
+  u.fp = { vis: 'all', discover: true, adult: true, status: '', ...SEED_FP[p.handle] };
+  if (!Array.isArray(u.squads)) u.squads = [];
 }
 // contul de test: test@festos.app / Vyra2027, prieten cu participanții de mai sus, cu o cerere de prietenie în așteptare
 {
   let t = byEmail('test@festos.app');
-  if (!t) { t = { id: 'test-andrei', token: id(24), created: Date.now(), squad: null, friends: [], reqIn: [], color: '#D6FF54' }; db.users[t.id] = t; }
+  if (!t) { t = { id: 'test-andrei', token: id(24), created: Date.now(), squad: null, squads: [], friends: [], reqIn: [], color: '#D6FF54' }; db.users[t.id] = t; }
   Object.assign(t, { email: 'test@festos.app', name: 'Andrei Popescu', handle: 'andrei.popescu', bio: 'Primul la poartă, ultimul la after.', fests: ['vyra', 'moko', 'playa-rush', 'lunex', 'bassyard'], going: 'vyra' });
   if (!checkPw('Vyra2027', t.pw)) t.pw = hashPw('Vyra2027');
   for (const h of ['ioana.m', 'vlad.rave', 'ana.popa', 'radu.s', 'tudor.fx']) { const f = byHandle(h); if (f && !t.friends.includes(f.id)) befriend(t, f); }
   const mara = byHandle('mara.dnb'); if (mara && !t.friends.includes(mara.id) && !t.reqIn.includes(mara.id)) t.reqIn.push(mara.id);
+}
+// contul de test are două grupuri demo (Gașca și Cortul), cu un punct de întâlnire; plus mesaje în chat ca inbox-ul să nu fie gol
+{
+  const t = db.users['test-andrei'], H = h => byHandle(h)?.id;
+  t.fp ||= { artists: ['kairo', 'amaraa', 'pulsar', 'miravolt'], vis: 'all', discover: false, adult: false, age: null, editions: 2, status: '' };
+  const mk = (code, name, color, members, meet) => {
+    let q = db.squads[code];
+    if (!q) q = db.squads[code] = { code, name, owner: t.id, members: [], created: Date.now(), color, meet };
+    for (const m of [t.id, ...members.map(H)].filter(Boolean)) { if (!q.members.includes(m)) q.members.push(m); const u = db.users[m]; if (!u.squads.includes(code)) u.squads.push(code); if (!u.squad) u.squad = code; }
+    return q;
+  };
+  if (!t.squads.length) {
+    mk('GASCA7', 'Gașca', '#D6FF54', ['ioana.m', 'vlad.rave', 'ana.popa', 'radu.s'], { name: 'Turnul cu ceas', poi: 'mp1', x: 450, y: 780, time: '23:30', by: publicUser(byHandle('ioana.m')), at: Date.now(), yes: [H('ioana.m'), H('vlad.rave'), H('ana.popa')].filter(Boolean), no: [] });
+    mk('CORT42', 'Cortul', '#22D3EE', ['radu.s', 'tudor.fx'], null);
+    t.squad = 'GASCA7';
+  }
+  const say = (cid, h, text, ago, card = null) => chatOf(cid).msgs.push({ id: id(6), from: H(h) || h, text, card, at: Date.now() - ago * 60000 });
+  if (db.squads.GASCA7 && !db.chats['g.GASCA7']?.msgs.length) {
+    say('g.GASCA7', 'vlad.rave', 'Cine vine la KAIRO? 🔥', 42);
+    say('g.GASCA7', 'ioana.m', '', 30, { type: 'meet', name: 'Turnul cu ceas', poi: 'mp1', x: 450, y: 780, time: '23:30' });
+    say('g.GASCA7', 'ana.popa', 'Vin! Iau apă și ajung', 12);
+  }
+  const dm = dmId(t.id, H('ioana.m') || 'x');
+  if (H('ioana.m') && !db.chats[dm]?.msgs.length) { say(dm, 'ioana.m', 'Ai prins finalul la Pulsar Twins?', 18); say(dm, 'ioana.m', 'Sunt la Wave Stage, vino', 6); }
+  if (!db.chats['c.general']?.msgs.length) {
+    say('c.general', 'matei.k', 'Coada la Poarta B e aproape zero acum', 35);
+    say('c.general', 'irina.l', 'Prima dată la VYRA, ce nu trebuie să ratez?', 22);
+    say('c.general', 'sofia.r', 'Apusul de la Solar Stage, sigur', 20);
+    say('c.main', 'bianca.v', 'Rândul trei la Main Stage, e loc 🙌', 15);
+    say('c.pulse', 'dan.costea', 'Halcyon a început mai devreme', 9);
+    say('c.camping', 'alex.t', 'Dușurile de lângă poarta C sunt libere', 28);
+  }
 }
 // participanții de pornire se mișcă puțin prin festival (doar cei care sunt la VYRA)
 const seedTick = () => { const t = Date.now() / 1000; let i = 0; for (const u of Object.values(db.users)) if (u.seed && u.home) { i++; const loc = { x: Math.round(u.home[0] + Math.sin(t / 40 + i * 2) * 26), y: Math.round(u.home[1] + Math.cos(t / 50 + i) * 22), at: Date.now(), battery: 90 - i * 13, mode: 'gps' }; live.set(u.id, loc); for (const f of u.friends || []) push(f, 'friend-loc', { id: u.id, loc }); } };
