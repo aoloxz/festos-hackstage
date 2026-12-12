@@ -15,6 +15,14 @@
   <link rel="apple-touch-icon" href="../assets/img/icon-180.png">
   <link rel="preload" href="../assets/fonts/montserrat-var.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="app.css">
+  <script>
+    // pe desktop aplicația se deschide într-un telefon (iframe); pe telefon rulează direct
+    (function () {
+      var q = new URLSearchParams(location.search);
+      window.__framed = window.top === window && !q.has('embed') && !q.has('noframe') && !q.has('inframe') && matchMedia('(min-width: 900px) and (hover: hover)').matches;
+      if (window.__framed) document.documentElement.classList.add('framed');
+    })();
+  </script>
 </head>
 <body>
   <div class="offline-tag">Offline · harta și datele merg local</div>
@@ -32,6 +40,20 @@
   <div class="sheet" role="dialog" aria-modal="true"></div>
   <div class="page" role="dialog" aria-modal="true"></div>
   <div class="toasts" aria-live="polite"></div>
-  <script type="module" src="js/app.js"></script>
+  <script>
+    if (!window.__framed) { var s = document.createElement('script'); s.type = 'module'; s.src = 'js/app.js'; document.body.appendChild(s); }
+    else {
+      var q = new URLSearchParams(location.search); q.set('inframe', '1');
+      document.body.innerHTML = '<div class="phone-stage">'
+        + '<div class="ps-side"><img src="../assets/img/logo-white.png" alt="FestOS"><h1>Festivalul tău, într-o singură aplicație.</h1><p>Biletul, harta offline, prietenii, SOS și portofelul cashless pentru fiecare festival partener FestOS.</p></div>'
+        + '<div class="ps-phone"><div class="ps-status"><b data-ps-time></b><span><svg viewBox="0 0 18 12" width="18" height="12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" width="16" height="12"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4Zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.8 6.8 0 0 0 8 4a6.8 6.8 0 0 0-4.6 1.8l1.2 1.3c.9-.8 2.1-1.3 3.4-1.3Zm0 3.5c-.4 0-.8.2-1.1.5L8 11l1.1-1.2c-.3-.3-.7-.5-1.1-.5Z"/></svg><i class="ps-bat"><i></i></i></span></div>'
+        + '<iframe title="Aplicația FestOS" allow="geolocation; camera; microphone; clipboard-write; web-share; fullscreen" src="' + location.pathname + '?' + q.toString() + location.hash + '"></iframe><i class="ps-home"></i></div>'
+        + '<div class="ps-side r"><div class="ps-tip"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg><span><b>Cont de test</b>test@festos.app<br>parola Vyra2027, deja înscris la VYRA cu bilet VIP.</span></div>'
+        + '<div class="ps-tip"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg><span><b>Pe telefon</b>Deschide linkul în Safari și alege Adaugă pe ecranul principal. Merge și offline.</span></div></div>'
+        + '</div>';
+      var t = function () { var d = new Date(); document.querySelector('[data-ps-time]').textContent = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+      t(); setInterval(t, 10000);
+    }
+  </script>
 </body>
 </html>

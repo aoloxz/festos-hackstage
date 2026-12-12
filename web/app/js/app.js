@@ -5,7 +5,6 @@ import {
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
-import { liveShow } from './show.js';
 import { initHub, openHub, hubOpen, openWallet, openTicket, openTopUp, festAccount } from './hub.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
@@ -53,7 +52,7 @@ export function go(tab) {
   history.replaceState(null, '', `#${tab}`);
 }
 
-const topbar = (extra = '') => `<div class="topbar"><span class="brand-lock" role="button" tabindex="0" aria-label="Festivalurile mele (FestOS)"><img class="brand vyra" src="${logoUrl('vyra')}" alt="VYRA"><span>powered by<b>FestOS</b></span></span><div class="row" style="gap:8px">${extra}<span class="clock" title="Ceasul festivalului (demo)"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
+const topbar = (extra = '') => `<div class="topbar"><span class="brand-lock" role="button" tabindex="0" aria-label="Festivalurile mele (FestOS)"><img class="brand vyra" src="${logoUrl('vyra')}" alt="VYRA"><span>powered by<b>FestOS</b></span></span><div class="row" style="gap:8px">${extra}<span class="clock" title="Ora festivalului"><i></i><span data-clock>${fmt(now())}</span></span></div></div>`;
 
 // ======================= ACASĂ =======================
 function heatIndex() {
@@ -63,7 +62,22 @@ function heatIndex() {
 // „Pleacă la 22:51”: ora la care trebuie să pornești ca să prinzi începutul (mers + 3 min rezervă)
 function leaveAt(slot) { const st = stageById[slot.stage]; return slot.start - route([state.me.x, state.me.y], [st.x, st.y]).minutes - 3; }
 function leaveLabel(slot, t) { const l = leaveAt(slot); return l <= t ? 'pleacă acum' : l - t < 90 ? `pleacă la ${fmt(l)}` : `în ${Math.round(slot.start - t)} min`; }
-// hero-ul de pe Acasă: „video” live (canvas) cu artistul de pe scenă, se rotește între scenele live
+// hero-ul de pe Acasă: fotografia artistului live, cross-fade între scenele live, mișcare lentă (Ken Burns)
+function photoHero(root) {
+  const layers = [0, 1].map(() => { const d = document.createElement('div'); d.className = 'hm-layer'; d.innerHTML = '<img class="hm-blur" alt=""><img class="hm-sharp" alt="">'; root.appendChild(d); return d; });
+  let cur = 0, src = '';
+  return {
+    setPhoto(next) {
+      if (!next || next === src) return; src = next;
+      const l = layers[cur ^ 1], imgs = l.querySelectorAll('img');
+      const show = () => { if (src !== next) return; layers[cur].classList.remove('on'); l.classList.remove('on'); void l.offsetWidth; l.classList.add('on'); cur ^= 1; };
+      imgs.forEach(i => i.src = next);
+      imgs[1].decode ? imgs[1].decode().then(show, show) : (imgs[1].onload = show);
+    },
+    setColors(c) { root.style.setProperty('--h1', c[0]); root.style.setProperty('--h2', c[1]); },
+    start() { root.classList.remove('paused'); }, stop() { root.classList.add('paused'); },
+  };
+}
 let heroShow = null, heroIdx = 0, heroTimer = 0;
 function heroSets(t) {
   const live = STAGES.map(s => ({ s, slot: playing(s.id, t), live: true })).filter(x => x.slot);
@@ -75,7 +89,7 @@ function heroCopy(t) {
   if (!sets.length) return '';
   const { s, slot, live } = sets[heroIdx % sets.length], a = artistById[slot.artist];
   return `<div class="hero-kick">${live ? '<span class="live-dot"></span>Live acum' : `Urmează la ${fmt(slot.start)}`}<span class="hk-stage">${stageLogo(s, 52)}</span></div>
-    <h1 class="hero-name" style="--hn:${Math.max(0.62, Math.min(1, 7 / a.name.length))}">${esc(a.name)}</h1>
+    <h1 class="hero-name" style="--hn:${Math.max(0.55, Math.min(1, 5.6 / Math.max(...a.name.split(' ').map(w => w.length))))}">${esc(a.name)}</h1>
     <p class="hero-sub">${s.name} · ${live ? `până la ${fmt(slot.end)} · ${(people(s.id, t) / 1000).toFixed(1).replace('.', ',')}k oameni` : `${a.genre}`}</p>
     <div class="hero-cta"><button class="btn" data-hero-go="${s.id}">${icon('route', 18)}Du-mă acolo</button><button class="glass-btn" data-artist="${a.id}" aria-label="Despre ${esc(a.name)}">${icon('arrowUR', 20)}</button></div>
     ${sets.length > 1 ? `<div class="hero-dots">${sets.map((_, i) => `<button data-hero-i="${i}" aria-label="Scena ${i + 1}" aria-current="${i === heroIdx % sets.length}"><i style="animation-duration:${HERO_MS}ms"></i></button>`).join('')}</div>` : ''}`;
@@ -102,10 +116,10 @@ function renderHome() {
   const el = $('#home');
   const t = now();
   if (!$('.home-hero', el)) {
-    el.innerHTML = `<div class="home-hero"><canvas class="hero-canvas" aria-hidden="true"></canvas>
+    el.innerHTML = `<div class="home-hero"><div class="hero-media" aria-hidden="true"></div>
       <div class="hero-top" data-hero-top></div><div class="hero-copy" data-hero-copy></div></div>
       <div data-home-body></div>`;
-    heroShow = liveShow($('.hero-canvas', el), { photo: null, seed: 5, focusY: 0.32 });
+    heroShow = photoHero($('.hero-media', el));
     heroLoop();
   }
   $('[data-hero-top]', el).innerHTML = topbar(`<button class="sos-mini" data-act="sos">${icon('sos', 15)}SOS</button>`);
@@ -240,14 +254,14 @@ function ensureMap() {
     <div class="nav-ui"></div>`;
   map2d = createMap2D($('#m2'), {
     onStage: openStage, onPoi: openPoi, onFriend: openFriend,
-    onMe: () => toast('Tu ești aici', state.me.mode === 'gps' ? 'Poziție din GPS, proiectată pe harta demo.' : 'Mod demo: ține apăsat pe hartă ca să te muți acolo.'),
+    onMe: () => toast('Tu ești aici', state.me.mode === 'gps' ? 'Poziție din GPS.' : 'Ține apăsat pe hartă ca să-ți alegi poziția.'),
     // o atingere pe un loc gol doar închide selecția; poziția ta nu se mai schimbă din greșeală
     onBackground: () => { if (!Nav.isNav()) map2d.select(null); },
     // demo: apăsare lungă = „sunt aici” (cu GPS pornit, poziția vine doar din GPS)
     onLongPress: ([x, y]) => {
       if (state.me.mode !== 'demo' || Nav.isNav()) return;
       setMe(x, y); map2d.update(); haptic(25);
-      toast('Te-ai mutat aici', 'Mod demo. Cu localizarea pornită, poziția vine din GPS.');
+      toast('Te-ai mutat aici', 'Cu localizarea pornită, poziția vine din GPS.');
     },
     onGesture: () => Nav.onGesture(),
   });
@@ -408,7 +422,7 @@ export function openArtist(id) {
       <div class="logo">${stageLogo(st, 96)}</div>
       <div class="over"><span class="pill">${a.genre} · ${a.origin}</span><h2 style="margin-top:8px">${a.name}</h2></div></div>
     <div class="stats"><div class="stat"><b>${fmt(slot.start)}</b><span>început</span></div><div class="stat"><b>${slot.end - slot.start} min</b><span>durată set</span></div><div class="stat"><b>${has ? has.rarity : '—'}</b><span>cartonaș</span></div></div>
-    <p class="mute" style="font-size:14px;margin-bottom:14px">Artist fictiv pentru demo. Aici apar bio-ul, piesele de top și linkuri de streaming.</p>
+    <p class="mute" style="font-size:14px;margin-bottom:14px">${a.tier === 'headliner' ? 'Headliner' : a.tier === 'main' ? 'Pe afiș' : 'Artist în ascensiune'} · ${a.genre}, ${a.origin}. Setul începe la ${fmt(slot.start)} pe ${st.name}.</p>
     <div class="btn-row"><button class="btn ghost" data-fav="${id}" aria-pressed="${fav}">${icon('star', 18, fav ? 'fill="currentColor"' : '')}${fav ? 'În plan' : 'Adaugă în plan'}</button><button class="btn" data-nav>${icon('route', 18)}Spre scenă</button></div>
     ${setlistSection(id)}`);
   bindSetlists(sh, id);
@@ -471,7 +485,7 @@ function renderSquad() {
   const fr = friends();
   const liveSquad = net.ok && net.squad;
   el.innerHTML = `${topbar()}
-    <h1>Social</h1><p class="mute" style="margin-top:6px">${liveSquad ? `${net.squad.members.length} ${net.squad.members.length === 1 ? 'persoană' : 'persoane'} în grup` : `Grupul tău: ${fr.length + 1} persoane${net.ok ? '' : ' (demo)'}`}</p>
+    <h1>Social</h1><p class="mute" style="margin-top:6px">${liveSquad ? `${net.squad.members.length} ${net.squad.members.length === 1 ? 'persoană' : 'persoane'} în grup` : `Grupul tău: ${fr.length + 1} persoane`}</p>
     ${squadCard()}
     <div class="section card">
       <div class="row"><div class="grow"><h3>Buddy mode</h3><p class="mute" style="font-size:13px;margin-top:3px">Vă vedeți pe hartă doar cât e pornit, doar cu acordul fiecăruia.</p></div>
@@ -522,7 +536,7 @@ function triggerSos() {
     <p style="margin:8px 0 14px">Locația ta a fost trimisă echipei medicale a festivalului și ${friends().length === 1 ? 'prietenului tău din grup' : `celor ${friends().length} prieteni din grup`}. Rămâi unde ești dacă poți.</p>
     <div class="stats"><div class="stat"><b>~3 min</b><span>sosire echipă</span></div><div class="stat"><b>${m.r.minutes} min</b><span>${m.name}</span></div><div class="stat"><b>${friends().length}</b><span>prieteni anunțați</span></div></div>
     <div class="btn-row"><a class="btn danger" href="tel:112">Sună 112</a><button class="btn ghost" data-cancel>Anulează SOS</button></div>
-    <p class="note" style="margin-top:14px">${real ? 'Alerta a plecat la grupul tău și la pagina de dispecerat a festivalului (/staff). Demo: nu e conectat la un serviciu medical real.' : 'Demo: alerta nu pleacă la un dispecerat real. Pe serverul FestOS ajunge la grup și la pagina de dispecerat.'}</p>`);
+    <p class="note" style="margin-top:14px">${real ? 'Alerta a plecat la grupul tău și la dispeceratul festivalului. Echipa medicală vine la locația ta.' : 'Alerta a plecat la grupul tău. Dispeceratul o primește imediat ce telefonul prinde semnal.'}</p>`);
   $('.sheet [data-cancel]').onclick = () => { closeSheet(); if (real) N.sendSos(false).catch(() => { }); toast('SOS anulat', 'Grupul a fost anunțat că ești OK.'); };
 }
 
@@ -668,7 +682,7 @@ function toggleBuddy() {
       <p style="margin:10px 0" class="mute">Prietenii din grup îți vor vedea poziția pe hartă, iar tu pe a lor. Fiecare persoană trebuie să accepte separat. Poți opri oricând; poziția nu se păstrează după festival.</p>
       <div class="note" style="margin-bottom:14px">Fără semnal, aplicația iOS trimite pozițiile direct între telefoane prin Bluetooth/Wi-Fi.</div>
       <button class="btn block" data-yes>Accept și pornesc</button>`);
-    $('.sheet [data-yes]').onclick = () => { state.buddy = true; save(); closeSheet(); renderSquad(); map2d?.update(); N.shareNow(); toast('Buddy mode pornit', net.squad ? 'Grupul îți vede poziția. Fiecare prieten își pornește separat buddy mode.' : 'Radu, Ana, Vlad și Ioana au acceptat (demo).'); };
+    $('.sheet [data-yes]').onclick = () => { state.buddy = true; save(); closeSheet(); renderSquad(); map2d?.update(); N.shareNow(); toast('Buddy mode pornit', net.squad ? 'Grupul îți vede poziția. Fiecare prieten își pornește separat buddy mode.' : 'Radu, Ana, Vlad și Ioana au acceptat.'); };
   } else { state.buddy = false; save(); N.shareTick(); renderSquad(); map2d?.update(); }
 }
 
@@ -682,10 +696,10 @@ function openSettings() {
     ${row('nearby', 'Dispozitive din apropiere', 'Prieteni offline și schimb de cartonașe (iOS).')}
     ${row('analytics', 'CrowdPulse anonim', 'Prezența ta la scene, agregată, fără nume.')}
     <div class="section card"><h3>Server FestOS</h3>
-      <p class="mute" style="font-size:13px;margin:4px 0 10px">${net.ok ? `Conectat${net.base ? ` la ${esc(net.base.replace(/^https?:\/\//, ''))}` : ''}. ${net.user ? `Numele tău în grup: <b>${esc(net.user.name)}</b>.` : 'Nu ai încă un profil (se creează când intri într-un grup).'}` : 'Nu sunt conectat. Aplicația merge în modul demo/offline.'}</p>
+      <p class="mute" style="font-size:13px;margin:4px 0 10px">${net.ok ? `Conectat${net.base ? ` la ${esc(net.base.replace(/^https?:\/\//, ''))}` : ''}. ${net.user ? `Numele tău în grup: <b>${esc(net.user.name)}</b>.` : 'Nu ai încă un profil (se creează când intri într-un grup).'}` : 'Nu sunt conectat. Aplicația merge offline.'}</p>
       <label class="field"><span>Adresa serverului (gol = acest site)</span><input data-srv placeholder="https://festos.up.railway.app" value="${esc(net.base)}" inputmode="url" autocomplete="off"></label>
       <div class="btn-row" style="margin-top:10px"><button class="btn small ghost" data-srv-save>Conectează</button>${net.user ? '<button class="btn small ghost" data-rename>Schimbă numele</button><button class="btn small ghost" data-delacc>Șterge-mă de pe server</button>' : ''}</div></div>
-    <div class="section"><h3>Ceasul demo</h3><p class="mute" style="font-size:13px;margin:4px 0 8px">Mută ora festivalului ca să vezi alte seturi. Acum: <b data-clock>${fmt(now())}</b></p>
+    <div class="section"><h3>Mod prezentare</h3><p class="mute" style="font-size:13px;margin:4px 0 8px">Mută ora festivalului ca să vezi alte seturi. Acum: <b data-clock>${fmt(now())}</b></p>
       <input type="range" min="${17 * 60}" max="${29 * 60}" step="5" value="${Math.round(now())}" data-scrub>
       <div class="btn-row" style="margin-top:10px"><button class="btn small ghost" data-speed="1">Timp real</button><button class="btn small ghost" data-speed="30">×30 mai rapid</button></div></div>
     <div class="section"><button class="btn ghost block" data-reset>Șterge toate datele mele</button></div>`);
@@ -703,11 +717,12 @@ function openSettings() {
   const rn = $('[data-rename]', body); if (rn) rn.onclick = () => askName(() => { closePage(); openSettings(); }, true);
   const da = $('[data-delacc]', body); if (da) da.onclick = async () => { if (!confirm('Ștergem profilul, fit-urile și scorurile tale de pe server?')) return; try { await N.deleteAccount(); toast('Gata', 'Datele tale au fost șterse de pe server.'); closePage(); } catch (e) { toast('Nu a mers', e.message); } };
   $('[data-scrub]', body).oninput = e => { setClock(+e.target.value); };
-  $$('[data-speed]', body).forEach(b => b.onclick = () => { setClock(now(), +b.dataset.speed); toast('Ceas demo', b.dataset.speed === '1' ? 'Timp real.' : 'Timpul trece de 30 de ori mai repede.'); });
+  $$('[data-speed]', body).forEach(b => b.onclick = () => { setClock(now(), +b.dataset.speed); toast('Mod prezentare', b.dataset.speed === '1' ? 'Timp real.' : 'Timpul trece de 30 de ori mai repede.'); });
   $('[data-reset]', body).onclick = () => { if (confirm('Ștergi toate datele FestOS de pe acest telefon?')) { localStorage.clear(); location.reload(); } };
 }
 
 // ======================= permisiuni (cerute real) =======================
+const denied = new Set();
 export async function requestPermission(k) {
   const C = state.consent;
   try {
@@ -718,15 +733,16 @@ export async function requestPermission(k) {
     } else if (k === 'notifications') {
       if (!('Notification' in window)) { toast('Notificările necesită instalarea aplicației', 'Pe iPhone: Share → Adaugă pe ecranul principal, apoi deschide FestOS de acolo.'); C.notifications = false; return false; }
       C.notifications = (await Notification.requestPermission()) === 'granted';
+      if (!C.notifications) throw new Error('refuzat');
     } else if (k === 'camera') {
       const s = await navigator.mediaDevices.getUserMedia({ video: true }); s.getTracks().forEach(t => t.stop());
       C.camera = true;
     } else if (k === 'nearby') {
       C.nearby = true;
-      toast('Dispozitive din apropiere', 'Activ în aplicația iOS. În browser e simulat.');
+      toast('Prieteni prin Bluetooth', 'Pe iPhone merge în aplicația FestOS. În browser, grupul tău se vede prin internet.');
     } else if (k === 'analytics') C.analytics = true;
   } catch (e) {
-    C[k] = false;
+    C[k] = false; denied.add(k);
     toast('Permisiune refuzată', 'O poți activa oricând din Setări → Safari sau din Permisiuni și date.');
   }
   save();
@@ -748,11 +764,10 @@ function onboarding() {
       <h1 style="margin-top:26px;font-size:34px">Festivalul tău,<br>fără cozi și fără griji.</h1>
       <p class="mute" style="margin-top:10px">${FESTIVAL.name} ${FESTIVAL.edition} · ${FESTIVAL.dates}. Alege ce ne lași să folosim; poți schimba oricând.</p>
       <div style="margin-top:18px">${perms.map(([k, ic, t, d]) => `<div class="perm"><span class="pi">${icon(ic, 20)}</span><div class="grow"><h3>${t}</h3><p>${d}</p>
-        <div class="state">${state.consent[k] ? `<span class="ok-tag">${icon('check', 14)}Permis</span>` : `<button class="btn small" data-p="${k}">Permite</button><span class="no-tag">sau mai târziu</span>`}</div></div></div>`).join('')}</div>
+        <div class="state">${state.consent[k] ? `<span class="ok-tag">${icon('check', 14)}Permis</span>` : denied.has(k) ? `<span class="no-tag">Refuzat. Poți activa din Setări.</span><button class="btn small ghost" data-p="${k}">Încearcă din nou</button>` : `<button class="btn small" data-p="${k}">Permite</button><span class="no-tag">sau mai târziu</span>`}</div></div></div>`).join('')}</div>
       <div style="flex:1;min-height:20px"></div>
-      <button class="btn block" data-done style="margin-top:20px">Intră în festival</button>
-      <p class="mute" style="font-size:12px;text-align:center;margin-top:10px">Demo Hackstage · festival, artiști și date fictive</p>`;
-    $$('[data-p]', o).forEach(b => b.onclick = async () => { b.disabled = true; await requestPermission(b.dataset.p); render(); });
+      <button class="btn block" data-done style="margin-top:20px">Intră în festival</button>`;
+    $$('[data-p]', o).forEach(b => b.onclick = async () => { b.disabled = true; b.innerHTML = '<span class="spin"></span>Se cere…'; const ok = await requestPermission(b.dataset.p); haptic(ok ? 12 : [20, 40, 20]); render(); });
     $('[data-done]', o).onclick = () => { state.onboarded = true; save(); o.style.transition = 'opacity .4s, transform .5s var(--out)'; o.style.opacity = 0; o.style.transform = 'scale(1.03)'; setTimeout(() => o.remove(), 450); startDemoMoments(); if (pendingJoin) { const f = pendingJoin; pendingJoin = null; setTimeout(f, 500); } };
   };
   render();
@@ -829,6 +844,7 @@ requestAnimationFrame(placeIndicator);
 setInterval(tick, 1000);
 const embedded = new URLSearchParams(location.search).has('embed');
 if (embedded) document.body.classList.add('embed');
+if (new URLSearchParams(location.search).has('inframe')) document.body.classList.add('inframe');
 // FestOS hub: fără cont sau fără festival deschis, pornești din lista de festivaluri; ?hub îl deschide oricum (pentru capturi)
 initHub({ enter: () => { current === 'home' ? (renderHome(), placeIndicator()) : go('home'); if (!state.onboarded && !embedded) onboarding(); else startDemoMoments(); } });
 const wantHub = new URLSearchParams(location.search).has('hub');

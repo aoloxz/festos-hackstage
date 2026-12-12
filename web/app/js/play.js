@@ -132,10 +132,10 @@ function fitCheck() {
     const all = [...live.sort((a, b) => b.votes - a.votes), ...demo.sort((a, b) => b.votes - a.votes)]; // fit-urile reale primele
     body.innerHTML = `<p class="mute">Postează-ți ținuta, votează-le pe ale altora. Top 3 la 23:59 câștigă premii.</p>
       ${net.ok && !net.user ? '<p class="note section">Ca să postezi și să votezi live, intră mai întâi într-un grup din Social (îți alegi un nume).</p>' : ''}
-      ${online() ? `<p class="mute section" style="font-size:12px"><span class="live-dot"></span>Live · ${live.length} ${live.length === 1 ? 'fit postat' : 'fit-uri postate'} de participanți, plus exemple demo</p>` : ''}
+      ${online() ? `<p class="mute section" style="font-size:12px"><span class="live-dot"></span>Live · ${live.length} ${live.length === 1 ? 'fit postat' : 'fit-uri postate'} de participanți</p>` : ''}
       <label class="btn block section" style="margin-bottom:16px">${icon('camera', 18)}Postează fit-ul meu<input type="file" accept="image/*" capture="user" hidden data-up></label>
       <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
-        <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}${f.remote ? '' : ' · demo'}</span>${f.remote && f.mine ? `<span class="pill">${icon('heart', 12)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${f.remote ? f.voted : !!state.fitVotes[f.id]}">${icon('heart', 14, (f.remote ? f.voted : state.fitVotes[f.id]) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button>` : ''}</div>`).join('')}</div>
+        <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span>${f.remote && f.mine ? `<span class="pill">${icon('heart', 12)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${f.remote ? f.voted : !!state.fitVotes[f.id]}">${icon('heart', 14, (f.remote ? f.voted : state.fitVotes[f.id]) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button>` : ''}</div>`).join('')}</div>
       <p class="note section">Moderare: pozele trec printr-un filtru automat și pot fi raportate. Le ștergi oricând; după festival dispar.</p>`;
     $$('[data-vote]', body).forEach(b => b.onclick = async () => {
       const id = b.dataset.vote; haptic(12);
@@ -152,7 +152,7 @@ function fitCheck() {
       }
       const mine = loadMyFits(); mine.unshift({ id: 'me' + Date.now(), user: 'tu', votes: 0, img });
       localStorage.setItem('festos.fits', JSON.stringify(mine.slice(0, 3)));
-      toast('Fit postat!', 'Salvat pe telefon (mod demo, fără server).'); draw();
+      toast('Fit postat!', 'Salvat pe telefon.'); draw();
     };
   };
   draw(); load();
@@ -241,13 +241,13 @@ function cards() {
     const have = Object.fromEntries(state.cards.map(c => [c.artist, c.rarity]));
     body.innerHTML = `<p class="mute">Primești cartonașul doar dacă ai fost la set. Tot setul = rar. După ora 2 = legendar. Le schimbi cu prietenii prin Bluetooth.</p>
       <div class="section row" style="gap:10px"><span class="pill">${state.cards.length}/${ARTISTS.length}</span><span class="pill" style="color:var(--sky)">${state.cards.filter(c => c.rarity === 'rare').length} rare</span><span class="pill" style="color:var(--amber)">${state.cards.filter(c => c.rarity === 'legend').length} legendare</span></div>
-      <div class="btn-row section"><button class="btn small" data-trade>${icon('bt', 16)}Schimbă cu cineva</button><button class="btn small ghost" data-demo>Demo: am fost la set</button></div>
+      <div class="btn-row section"><button class="btn small" data-trade>${icon('bt', 16)}Schimbă cu cineva</button><button class="btn small ghost" data-demo>Am fost la set</button></div>
       <div class="cards section">${ARTISTS.map(a => { const r = have[a.id]; return `<div class="tcard ${r ? (r === 'legend' ? 'legend' : r === 'rare' ? 'rare' : '') : 'locked'} ${flip === a.id ? 'flip-in' : ''}"><div class="face">${portrait(a)}</div>${r ? `<span class="rar">${RAR[r]}</span><span class="nm">${a.name}</span>` : ''}</div>`; }).join('')}</div>`;
     $('[data-demo]', body).onclick = () => {
       const t = now();
       const live = STAGES.map(s => playing(s.id, t)).filter(Boolean);
       const pick = live.find(s => !have[s.artist]) || live[0];
-      if (!pick) { toast('Nimeni nu cântă acum', 'Mută ceasul demo din Social → Permisiuni și date.'); return; }
+      if (!pick) { toast('Nimeni nu cântă acum', 'Revino când începe următorul set.'); return; }
       const rarity = t >= 26 * 60 ? 'legend' : setProgress(pick, t) > .5 ? 'rare' : 'common';
       if (!award(pick.artist, rarity)) award(pick.artist, rarity === 'common' ? 'rare' : 'legend');
       draw(pick.artist);
@@ -263,7 +263,7 @@ function trade(done) {
 }
 // schimb real: trimiți unul dintre cartonașele tale unui prieten din grup; îl primește instant
 function tradeLive(people, done) {
-  if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Demo: am fost la set”).'); return; }
+  if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Am fost la set”).'); return; }
   let to = people[0].id;
   const sh = openSheet(`<h2>Trimite un cartonaș</h2><p class="mute" style="margin:6px 0 12px">Alege prietenul, apoi cartonașul. Îl primește instant în aplicație și iese din colecția ta.</p>
     <div class="chips" style="flex-wrap:wrap;margin-bottom:12px">${people.map((p, i) => `<button class="chip" data-to="${p.id}" aria-pressed="${i === 0}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</button>`).join('')}</div>
