@@ -5,7 +5,7 @@
 // - traseu de navigare în stilul GTA 6 (panglică roz cu margine luminoasă)
 import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
 import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById } from './store.js';
-import { portrait, stageLogo, ICONS, LOGO_SIZE } from './art.js';
+import { portrait, stageLogo, ICONS, LOGO_SIZE, artistPhoto } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 // geometria comună cu harta 3D (aceleași forme, ca cele două hărți să arate la fel)
@@ -579,7 +579,17 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     const dot = el('circle', { cx: 0, cy: 0, r: 3.2, class: 'live-dot' }, chip);
     const t1 = el('text', { x: 0, y: -1.5, class: 'chip-name' }, chip);
     const t2 = el('text', { x: 0, y: 9.5, class: 'chip-sub' }, chip);
-    stageRefs[s.id] = { g, chip, bg, av, dot, t1, t2, last: null, logoG, pulse, name, W, Hh, mini, miniBg, miniDot, miniTx, s, pos, cw: 120, mw: 80, px: 120, chipDx: 0, chipBelow: false };
+    // cerculețul cu poza artistului LIVE, ca un badge în colțul din dreapta sus al logo-ului (vizibil la orice zoom)
+    const ava = el('g', { class: 'live-ava hidden' }, inner);
+    const avaIn = el('g', {}, ava);
+    const clipId = `lava-${s.id}`;
+    el('circle', { r: 16.5, class: 'la-ring', fill: s.color }, avaIn);
+    const cp = el('clipPath', { id: clipId }, avaIn); el('circle', { r: 14.5 }, cp);
+    el('circle', { r: 14.5, fill: s.color2 || s.color }, avaIn);
+    const avaTx = el('text', { y: 4.5, class: 'la-tx' }, avaIn);
+    const avaImg = el('image', { x: -14.5, y: -14.5, width: 29, height: 29, preserveAspectRatio: 'xMidYMid slice', 'clip-path': `url(#${clipId})` }, avaIn);
+    el('circle', { cx: 11, cy: 11, r: 4.4, class: 'la-dot' }, avaIn);
+    stageRefs[s.id] = { g, chip, bg, av, dot, t1, t2, last: null, logoG, pulse, name, W, Hh, mini, miniBg, miniDot, miniTx, s, pos, cw: 120, mw: 80, px: 120, chipDx: 0, chipBelow: false, ava, avaIn, avaImg, avaTx };
     const open = () => onStage?.(s.id);
     g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     g._tap = open;
@@ -765,6 +775,10 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       r.name.setAttribute('y', (h / 2 + 13).toFixed(1));
       r.name.style.display = 'none'; // logo-ul are deja numele scenei; textul rămâne doar pentru cititoarele de ecran
       r.px = px; r.mini.setAttribute('transform', `translate(0 ${(h / 2 + 4).toFixed(1)})`);
+      // badge-ul: puțin peste marginea logo-ului, în dreapta sus; mai mic de departe
+      const k = view.w > 760 ? .76 : 1;
+      r.ava.setAttribute('transform', `translate(${(px / 2 - 8).toFixed(1)} ${(-h / 2 + 4).toFixed(1)})`);
+      r.avaIn.setAttribute('transform', `scale(${k})`);
       placeChip(r);
     }
   }
@@ -794,7 +808,10 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       const [cx, cy] = toScreen(r.pos[0], r.pos[1]);
       const lw = r.px * kpx, lh = r.Hh * r.px / r.W * kpx;
       boxes.push([cx - lw / 2, cy - lh / 2, cx + lw / 2, cy + lh / 2]);
-      if (far) { boxes.push([cx - r.mw * kpx / 2, cy + lh / 2, cx + r.mw * kpx / 2, cy + lh / 2 + 22 * kpx]); continue; }
+      // numele artistului stă curat sub logo („● KAIRO”) la orice zoom; poza e în cerculețul din colț
+      boxes.push([cx - r.mw * kpx / 2, cy + lh / 2, cx + r.mw * kpx / 2, cy + lh / 2 + 22 * kpx]);
+      boxes.push([cx + lw / 2 - 26 * kpx, cy - lh / 2 - 14 * kpx, cx + lw / 2 + 10 * kpx, cy - lh / 2 + 22 * kpx]);
+      continue;
       const cw = r.cw * kpx, chH = 30 * kpx;
       let dx = 0, below = false;
       let top = cy - lh / 2 - 20 * kpx - chH / 2;
@@ -952,7 +969,12 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
         ref.last = key;
         const a = slot ? artistById[slot.artist] : null;
         ref.t1.textContent = a ? a.name : 'Pauză de scenă';
-        ref.miniTx.textContent = a ? `LIVE · ${a.name}` : 'Pauză';
+        ref.miniTx.textContent = a ? a.name : 'Pauză';
+        // poza artistului care cântă acum; fără artist, cerculețul dispare; fără poză, inițialele lui
+        ref.ava.classList.toggle('hidden', !a);
+        const ph = a && artistPhoto(a.id);
+        if (ph) ref.avaImg.setAttribute('href', ph); else ref.avaImg.removeAttribute('href');
+        ref.avaTx.textContent = a && !ph ? a.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() : '';
         ref.mini.classList.toggle('idle', !a);
         layoutMini(ref);
         ref.t2.textContent = a ? 'LIVE acum' : 'urmează în curând';
