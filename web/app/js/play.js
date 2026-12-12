@@ -287,7 +287,7 @@ function hunt(ctx) {
       <h2 style="margin:8px 0 12px;font-size:20px;line-height:1.3">„${tr.riddle}”</h2>
       <div class="row"><span class="pill" style="color:#FDE047">${warmth}</span></div>
       <p class="mute" style="font-size:13px;margin-top:10px">Premiu: ${tr.prize}</p>
-      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-sim>Simulează: mergi acolo</button></div></div>`
+      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-sim>Mergi acolo</button></div></div>`
       : `<div class="card">Ai găsit toate comorile de azi. Revino mâine pentru ghicitori noi.</div>`}
     <div class="section"><h3 style="margin-bottom:8px">Comori găsite</h3>${found.length ? found.map(t => `<div class="card row" style="margin-bottom:10px">${qr(t.id)}<div class="grow"><b>${t.prize}</b><p class="mute" style="font-size:13px;margin-top:6px">Arată codul la Merch Store ca să-ți ridici premiul.</p></div></div>`).join('') : '<p class="mute">Încă nimic. Ghicitorile vin ca notificări în timpul festivalului.</p>'}</div>
     <p class="note">Locul exact nu apare pe hartă: vezi doar o zonă aproximativă. Comoara se deblochează când ajungi fizic acolo (GPS).</p>`);
@@ -336,13 +336,13 @@ function cards() {
     const have = Object.fromEntries(state.cards.map(c => [c.artist, c.rarity]));
     body.innerHTML = `<p class="mute">Primești cartonașul doar dacă ai fost la set. Tot setul = rar. După ora 2 = legendar. Le schimbi cu prietenii prin Bluetooth.</p>
       <div class="section row" style="gap:10px"><span class="pill">${state.cards.length}/${ARTISTS.length}</span><span class="pill" style="color:var(--sky)">${state.cards.filter(c => c.rarity === 'rare').length} rare</span><span class="pill" style="color:var(--amber)">${state.cards.filter(c => c.rarity === 'legend').length} legendare</span></div>
-      <div class="btn-row section"><button class="btn small" data-trade>${icon('bt', 16)}Schimbă cu cineva</button><button class="btn small ghost" data-demo>Demo: am fost la set</button></div>
+      <div class="btn-row section"><button class="btn small" data-trade>${icon('bt', 16)}Schimbă cu cineva</button><button class="btn small ghost" data-demo>Am fost la set</button></div>
       <div class="cards section">${ARTISTS.map(a => { const r = have[a.id]; return `<div class="tcard ${r ? (r === 'legend' ? 'legend' : r === 'rare' ? 'rare' : '') : 'locked'} ${flip === a.id ? 'flip-in' : ''}"><div class="face">${portrait(a)}</div>${r ? `<span class="rar">${RAR[r]}</span><span class="nm">${a.name}</span>` : ''}</div>`; }).join('')}</div>`;
     $('[data-demo]', body).onclick = () => {
       const t = now();
       const live = STAGES.map(s => playing(s.id, t)).filter(Boolean);
       const pick = live.find(s => !have[s.artist]) || live[0];
-      if (!pick) { toast('Nimeni nu cântă acum', 'Mută ceasul demo din Social → Permisiuni și date.'); return; }
+      if (!pick) { toast('Nimeni nu cântă acum', 'Revino când începe următorul set.'); return; }
       const rarity = t >= 26 * 60 ? 'legend' : setProgress(pick, t) > .5 ? 'rare' : 'common';
       if (!award(pick.artist, rarity)) award(pick.artist, rarity === 'common' ? 'rare' : 'legend');
       draw(pick.artist);
@@ -358,7 +358,7 @@ function trade(done) {
 }
 // schimb real: trimiți unul dintre cartonașele tale unui prieten din grup; îl primește instant
 function tradeLive(people, done) {
-  if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Demo: am fost la set”).'); return; }
+  if (!state.cards.length) { toast('Nu ai cartonașe încă', 'Mergi la un set (sau apasă „Am fost la set”).'); return; }
   let to = people[0].id;
   const sh = openSheet(`<h2>Trimite un cartonaș</h2><p class="mute" style="margin:6px 0 12px">Alege prietenul, apoi cartonașul. Îl primește instant în aplicație și iese din colecția ta.</p>
     <div class="chips" style="flex-wrap:wrap;margin-bottom:12px">${people.map((p, i) => `<button class="chip" data-to="${p.id}" aria-pressed="${i === 0}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</button>`).join('')}</div>
@@ -391,7 +391,7 @@ function tradeDemo(done) {
     const give = missing[Math.floor(Math.random() * missing.length)];
     const f = $('[data-found]', sh); if (!f || !give) return;
     f.innerHTML = `<div class="card row enter-pop"><span class="avatar round" style="display:grid;place-items:center;background:#22D3EE33;color:#22D3EE;font:800 18px var(--display)">R</span><div class="grow"><b>Radu</b> îți oferă<br><span class="mute">${give.name} · Comun</span></div><button class="btn small" data-acc>Acceptă</button></div>
-      <p class="note" style="margin-top:12px">În aplicația iOS schimbul merge real prin Bluetooth/Wi-Fi direct (MultipeerConnectivity). În browser e simulat.</p>`;
+      <p class="note" style="margin-top:12px">În aplicația iOS schimbul merge real prin Bluetooth/Wi-Fi direct (MultipeerConnectivity). </p>`;
     $('[data-acc]', f).onclick = () => { state.cards.push({ artist: give.id, rarity: 'common', at: Date.now(), traded: true }); save(); closeSheet(); toast('Schimb reușit', `${give.name} e acum în colecția ta.`); done(); };
   }, 1800);
 }
@@ -502,7 +502,7 @@ function crowdPulse() {
     <div class="section card" style="border-color:rgba(255,255,255,.3)"><h3>Recomandare pentru 2028</h3>
       <p style="margin-top:8px">Publicul stă cel mai mult la <b>${top}</b>. Un headliner ${top} anunțat primul ar aduce, estimat, <b>+${(18 + genres.length).toFixed(0)}%</b> bilete early-bird în prima săptămână.</p>
       <p class="mute" style="font-size:13px;margin-top:8px">Fanii de drum & bass vin din ${['UK', 'Belgia', 'Ungaria'].join(', ')}: anunță Tidewalker pe piețele externe ca să atragi turiști.</p></div>
-    <div class="section card"><h3 style="margin-bottom:10px">Simulează un anunț</h3>
+    <div class="section card"><h3 style="margin-bottom:10px">Testează un anunț</h3>
       <div class="chips" style="flex-wrap:wrap">${GENRES.slice(0, 8).map(g => `<button class="chip" data-g="${g}">${g}</button>`).join('')}</div><p data-sim class="mute" style="margin-top:12px;font-size:14px">Alege un gen ca să vezi impactul estimat.</p></div>
     <p class="note section">Date agregate și anonime, doar de la cei care au acceptat CrowdPulse. Nicio poziție individuală nu ajunge la organizator.</p>`);
   $$('[data-g]', body).forEach(b => b.onclick = () => {

@@ -241,7 +241,7 @@ export function openMenu(poi) {
         </section>`;
       }).join('')}
       ${cartBar(poi)}
-      <p class="note" style="margin-top:18px">Meniu demo generat pentru ${esc(poi.name)}. Valorile nutriționale sunt orientative, per porție. ${M.traces.length ? `În bucătărie se folosesc și: ${M.traces.map(a => ALLERGENS[a].toLowerCase()).join(', ')}. ` : ''}Dacă ai o alergie severă, întreabă personalul înainte să comanzi.</p>`);
+      <p class="note" style="margin-top:18px">Valorile nutriționale sunt orientative, per porție. ${M.traces.length ? `În bucătărie se folosesc și: ${M.traces.map(a => ALLERGENS[a].toLowerCase()).join(', ')}. ` : ''}Dacă ai o alergie severă, întreabă personalul înainte să comanzi.</p>`);
     pageEl.scrollTop = st;
     $$('[data-mf]', body).forEach(b => b.onclick = () => { const k = b.dataset.mf; filters.has(k) ? filters.delete(k) : filters.add(k); haptic(6); render(true); });
     $$('[data-cat]', body).forEach(b => b.onclick = () => { const s = $(`#mcat-${b.dataset.cat}`, body); pageEl.scrollTo({ top: s.offsetTop - 70, behavior: 'smooth' }); });
@@ -280,7 +280,7 @@ function openItem(poi, it, M, rerender) {
         ${it.abv > 0.5 ? row('Alcool', `${it.alcG} g · ${it.abv}% vol.`) : ''}
       </div>
     </div>
-    <p class="note" style="margin-top:16px">Valori orientative pentru demo.</p>
+    <p class="note" style="margin-top:16px">Valori orientative, per porție.</p>
     <button class="btn block" style="margin-top:16px" data-add-one>${icon('menu', 18)}Adaugă în comandă · ${lei(it.price)}</button>`);
   $('.sheet [data-add-one]').onclick = () => { addToCart(poi, it.id); haptic(12); closeSheet(); toast('Adăugat în comandă', `${it.name} · ${lei(it.price)}`); rerender?.(); };
   haptic(8);
@@ -330,7 +330,7 @@ function openCart(poi, rerender) {
       <div class="chips" style="margin-top:8px"><button class="chip" data-pay="band" aria-pressed="${pay === 'band'}">Brățara · ${lei(balance())}</button><button class="chip" data-pay="card" aria-pressed="${pay === 'card'}">Card / Apple Pay</button></div>
       ${alc ? `<label class="age"><input type="checkbox" data-adult ${adult ? 'checked' : ''}> Confirm că am peste 18 ani. La ridicare se verifică brățara de vârstă.</label>` : ''}
       <button class="btn block" style="margin-top:16px" data-place ${alc && !adult ? 'disabled' : ''}>Plătește ${lei(tot)}</button>
-      ${pay === 'band' && balance() < tot ? `<p class="note" style="margin-top:12px">Soldul brățării nu ajunge. Când apeși Plătește, îl încarci întâi.</p>` : ''}<p class="note" style="margin-top:12px">Demo: plata e simulată, nu se trage niciun ban.</p>`, { onClose: () => rerender?.() });
+      ${pay === 'band' && balance() < tot ? `<p class="note" style="margin-top:12px">Soldul brățării nu ajunge. Când apeși Plătește, îl încarci întâi.</p>` : ''}`, { onClose: () => rerender?.() });
     $$('[data-inc]', sh).forEach(b => b.onclick = () => { addToCart(poi, b.dataset.inc, 1); draw(); });
     $$('[data-dec]', sh).forEach(b => b.onclick = () => { addToCart(poi, b.dataset.dec, -1); draw(); });
     $$('[data-pay]', sh).forEach(b => b.onclick = () => { pay = b.dataset.pay; draw(); });
