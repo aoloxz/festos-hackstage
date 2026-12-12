@@ -1,6 +1,7 @@
 // Joacă: Liga Line-up, Quiz, Fit Check, Vânătoarea de comori, Cartonașe, After-movie, CrowdPulse.
 import { ARTISTS, STAGES, SCHEDULE, QUIZ, FITS, TREASURES, GENRES, FESTIVAL } from './data.js';
-import { state, save, now, fmt, crowd, playing, setProgress, artistById, stageById, route, notify } from './store.js';
+import { state, save, now, fmt, crowd, playing, setProgress, artistById, stageById, route, notify, emit, activeTreasure, nextTreasure, huntJoined, huntZone } from './store.js';
+import { chestSvg, replayChest } from './chest.js';
 import { portrait, stageLogo, icon, artistPhoto } from './art.js';
 import { $, $$, esc, openPage, closePage, openSheet, closeSheet, toast, haptic } from './ui.js';
 import { on } from './store.js';
@@ -168,7 +169,6 @@ function downscale(file, max) {
 }
 
 // ============== VÂNĂTOAREA DE COMORI ==============
-function activeTreasure() { return TREASURES.find(t => t.id === state.hunt.active && !state.hunt.found.includes(t.id)) || null; }
 function qr(seed) {
   let h = 0; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   let cells = ''; for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
@@ -179,32 +179,83 @@ function qr(seed) {
   return `<svg viewBox="-2 -2 25 25" width="150" height="150" style="background:#fff;border-radius:12px"><g fill="#07051A">${cells}</g></svg>`;
 }
 function hunt(ctx) {
+  if (!huntJoined()) return huntJoin(ctx);
   const tr = activeTreasure();
-  const found = TREASURES.filter(t => state.hunt.found.includes(t.id));
+  const H = state.hunt;
+  const found = TREASURES.filter(t => H.found.includes(t.id));
   let warmth = '';
   if (tr) {
     const dd = Math.hypot(tr.x - state.me.x, tr.y - state.me.y) * 0.9;
     warmth = dd < 90 ? 'Fierbinte! E chiar lângă tine.' : dd < 220 ? 'Cald. Ești aproape.' : dd < 450 ? 'Călduț.' : 'Rece. E departe.';
   }
+  const left = TREASURES.filter(t => !H.found.includes(t.id) && !(H.skipped || []).includes(t.id)).length;
   const body = openPage('Vânătoarea de comori', `
-    ${tr ? `<div class="card enter-pop" style="border-color:rgba(253,224,71,.5);background:radial-gradient(120% 100% at 100% 0%, rgba(253,224,71,.15), transparent 60%), var(--night)">
+    <div class="th-hero" data-chest title="Atinge ca să deschizi din nou">${chestSvg('open')}</div>
+    ${tr ? `<div class="card th-riddle enter-pop">
       <p class="mute" style="font-size:13px">Ghicitoarea ${TREASURES.indexOf(tr) + 1} din ${TREASURES.length}</p>
       <h2 style="margin:8px 0 12px;font-size:20px;line-height:1.3">„${tr.riddle}”</h2>
-      <div class="row"><span class="pill" style="color:#FDE047">${warmth}</span></div>
+      <div class="row"><span class="pill" style="color:#ffd36b">${warmth}</span></div>
       <p class="mute" style="font-size:13px;margin-top:10px">Premiu: ${tr.prize}</p>
-      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-sim>Simulează: mergi acolo</button></div></div>`
-      : `<div class="card">Ai găsit toate comorile de azi. Revino mâine pentru ghicitori noi.</div>`}
+      <div class="btn-row" style="margin-top:14px"><button class="btn small" data-zone>${icon('map', 16)}Arată zona</button><button class="btn small ghost" data-go>${icon('route', 16)}Mergi acolo</button></div>
+      <button class="th-skip" data-skip ${H.skipUsed || left < 2 ? 'disabled' : ''}>${H.skipUsed ? 'Ai folosit deja săritura peste o ghicitoare' : left < 2 ? 'E ultima ghicitoare: nu mai poți sări' : 'Sari peste ghicitoare · o singură dată'}</button></div>`
+      : `<div class="card th-riddle">${found.length ? 'Ai terminat ghicitorile de azi. Revino mâine pentru altele noi.' : 'Nu mai ai ghicitori azi. Revino mâine.'}</div>`}
     <div class="section"><h3 style="margin-bottom:8px">Comori găsite</h3>${found.length ? found.map(t => `<div class="card row" style="margin-bottom:10px">${qr(t.id)}<div class="grow"><b>${t.prize}</b><p class="mute" style="font-size:13px;margin-top:6px">Arată codul la Merch Store ca să-ți ridici premiul.</p></div></div>`).join('') : '<p class="mute">Încă nimic. Ghicitorile vin ca notificări în timpul festivalului.</p>'}</div>
-    <p class="note">Locul exact nu apare pe hartă: vezi doar o zonă aproximativă. Comoara se deblochează când ajungi fizic acolo (GPS).</p>`);
-  $('[data-zone]', body)?.addEventListener('click', () => { closePage(); ctx.goMap({ focus: [tr.x, tr.y], layer: 'hunt' }); });
-  $('[data-sim]', body)?.addEventListener('click', () => { closePage(); ctx.goMap({ routeTo: [tr.x, tr.y], color: '#FDE047', layer: 'hunt', dest: { name: 'Zona comorii', sub: 'vânătoarea de comori' }, simulate: true }); });
+    <p class="note">Locul exact nu apare pe hartă: vezi doar o zonă aproximativă. Comoara se deblochează când ajungi fizic acolo (GPS).</p>
+    <button class="th-leave" data-leave>Renunț la joc</button>`);
+  const hero = $('[data-chest]', body);
+  hero.onclick = () => replayChest(hero.querySelector('svg'));
+  const z = tr && huntZone(tr);
+  $('[data-zone]', body)?.addEventListener('click', () => { closePage(); ctx.goMap({ focus: z, layer: 'hunt' }); });
+  // navigare reală spre zona aproximativă (nu spre punctul exact, care rămâne secret)
+  $('[data-go]', body)?.addEventListener('click', () => { closePage(); ctx.goMap({ routeTo: z, color: '#FFD36B', layer: 'hunt', dest: { name: 'Zona comorii', sub: 'vânătoarea de comori' } }); });
+  $('[data-skip]', body)?.addEventListener('click', () => {
+    const sh = openSheet(`<h2>Sari peste ghicitoare?</h2>
+      <p class="mute" style="margin:8px 0 16px">Poți face asta o singură dată pe tot festivalul. Premiul acestei ghicitori (${tr.prize}) nu mai poate fi câștigat; treci direct la următoarea.</p>
+      <div class="btn-row"><button class="btn" data-yes>Da, sari peste</button><button class="btn ghost" data-no>Rămân la ea</button></div>`);
+    sh.querySelector('[data-no]').onclick = closeSheet;
+    sh.querySelector('[data-yes]').onclick = () => {
+      H.skipped = [...(H.skipped || []), tr.id]; H.skipUsed = true;
+      const nx = nextTreasure(); H.active = nx?.id || null; save(); emit('hunt');
+      closeSheet(); haptic(15);
+      if (nx) notify('Ghicitoare nouă 🗝️', nx.riddle, { tag: 'hunt' });
+      hunt(ctx);
+    };
+  });
+  $('[data-leave]', body).addEventListener('click', () => {
+    const sh = openSheet(`<h2>Renunți la vânătoare?</h2><p class="mute" style="margin:8px 0 16px">Zona comorii dispare de pe hartă și nu mai primești ghicitori. Comorile deja găsite și codurile lor rămân. Poți reveni oricând.</p>
+      <div class="btn-row"><button class="btn danger" data-yes>Renunț</button><button class="btn ghost" data-no>Continui</button></div>`);
+    sh.querySelector('[data-no]').onclick = closeSheet;
+    sh.querySelector('[data-yes]').onclick = () => { H.joined = false; save(); emit('hunt'); closeSheet(); closePage(); toast('Ai ieșit din joc', 'Zona comorii nu mai apare pe hartă.'); };
+  });
+}
+// Prima intrare: întrebăm dacă vrei să participi și ce poți câștiga
+function huntJoin(ctx) {
+  const body = openPage('Vânătoarea de comori', `
+    <div class="th-join">
+      <div class="th-hero">${chestSvg('teaser')}</div>
+      <h2>Vrei să participi?</h2>
+      <p class="lead">Primești ghicitori care te poartă prin tot festivalul. Fiecare comoară găsită îți aduce un <b>premiu sau un cadou</b>.</p>
+      <div class="th-prizes">${TREASURES.map((t, i) => `<div class="th-prize"><span class="gi">${icon('gift', 18)}</span><div class="grow"><b>${t.prize}</b><p class="mute" style="font-size:12px">Comoara ${i + 1}</p></div></div>`).join('')}</div>
+      <p class="mute" style="font-size:12.5px;text-align:center;margin-bottom:14px">Pe hartă vezi doar o zonă aproximativă; comoara se deblochează când ajungi acolo. Poți renunța oricând.</p>
+      <button class="btn block" data-join>${icon('sparkles', 18)}Particip</button>
+      <button class="btn ghost block" style="margin-top:10px" data-no>Nu acum</button>
+    </div>`);
+  $('[data-no]', body).onclick = closePage;
+  $('[data-join]', body).onclick = () => {
+    const H = state.hunt; H.joined = true;
+    if (!activeTreasure()) H.active = nextTreasure()?.id || null;
+    save(); emit('hunt'); haptic([20, 30, 40]);
+    const tr = activeTreasure();
+    if (tr) setTimeout(() => notify('Prima ghicitoare 🗝️', tr.riddle, { tag: 'hunt' }), 900);
+    hunt(ctx);
+  };
 }
 export function onMove() {
-  const tr = activeTreasure(); if (!tr) return;
+  const tr = activeTreasure(); if (!tr) return; // nimic dacă nu participi
   if (Math.hypot(tr.x - state.me.x, tr.y - state.me.y) < 60) {
     state.hunt.found.push(tr.id);
-    const nx = TREASURES.find(t => !state.hunt.found.includes(t.id));
-    state.hunt.active = nx?.id || null; save();
+    const nx = nextTreasure();
+    state.hunt.active = nx?.id || null; save(); emit('hunt');
     haptic([40, 30, 80]);
     notify('Ai găsit comoara! 🎁', `${tr.prize}. Codul e în Joacă → Vânătoarea de comori.`);
     if (nx) setTimeout(() => notify('Ghicitoare nouă 🗝️', nx.riddle, { tag: 'hunt' }), 8000);

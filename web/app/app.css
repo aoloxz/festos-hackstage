@@ -702,3 +702,57 @@ input[type=range], .age input { accent-color: var(--lime); }
 .sr-ic.img .stage-logo { width: 40px; height: auto; }
 .label3d { flex-direction: column; }
 .l3-logo { width: 62px; height: auto; margin-bottom: 2px; }
+
+/* ---------- vânătoarea de comori: cufărul animat ---------- */
+.th-hero { position: relative; height: 250px; margin: -6px -18px 0; display: grid; place-items: center; background: radial-gradient(60% 70% at 50% 48%, rgba(255, 200, 61, .16), transparent 70%); overflow: hidden; cursor: pointer; }
+.th-hero .chest { width: min(330px, 92%); height: 100%; overflow: visible; }
+.chest .ch-wrap { transform-box: view-box; transform-origin: 160px 216px; }
+.chest .ch-shadow { transform-box: view-box; transform-origin: 160px 226px; }
+.chest .ch-lid, .chest .ch-lid-open { transform-box: view-box; transform-origin: 160px 132px; }
+.chest .ch-lid-open { transform: scaleY(0); }
+.chest .ch-loot, .chest .ch-hang, .chest .ch-spark { opacity: 0; }
+.chest .ch-rays { transform-box: view-box; transform-origin: 160px 118px; }
+.chest .ch-spark { transform-box: fill-box; transform-origin: center; }
+/* 1. sare, se dezechilibrează, cade înapoi drept */
+.chest.open .ch-wrap { animation: ch-hop 1.6s cubic-bezier(.3, .7, .4, 1) .25s both; }
+.chest.open .ch-shadow { animation: ch-shadow 1.6s cubic-bezier(.3, .7, .4, 1) .25s both; }
+@keyframes ch-hop {
+  0% { transform: none; } 13% { transform: translateY(-36px) rotate(-7deg); } 27% { transform: translateY(0) rotate(7deg); }
+  39% { transform: translateY(-14px) rotate(-5deg); } 52% { transform: translateY(0) rotate(3.5deg); } 66% { transform: rotate(-1.6deg); } 80% { transform: rotate(.6deg); } 100% { transform: none; }
+}
+@keyframes ch-shadow { 0%, 27%, 52%, 100% { transform: none; opacity: .45; } 13% { transform: scale(.72); opacity: .25; } 39% { transform: scale(.88); opacity: .35; } }
+/* 2. capacul se deschide încet */
+.chest.open .ch-lid { animation: ch-lid-close 1s cubic-bezier(.5, 0, .7, .4) 2.05s both; }
+.chest.open .ch-lid-open { animation: ch-lid-open 1.4s cubic-bezier(.2, .9, .3, 1.08) 2.85s both; }
+@keyframes ch-lid-close { from { transform: scaleY(1); } to { transform: scaleY(0); } }
+@keyframes ch-lid-open { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+/* 3. strălucirea aurie și comoara */
+.chest.open .ch-loot { animation: ch-rise .9s ease-out 2.55s both; }
+.chest.open .ch-hang { animation: ch-rise .9s ease-out 3.2s both; }
+.chest.open .ch-glow { animation: ch-glow-in 1.6s ease-out 2.5s both, ch-pulse 2.8s ease-in-out 4.1s infinite; }
+.chest.open .ch-rays { animation: ch-rays-in 1.8s ease-out 2.7s both, ch-spin 40s linear 2.7s infinite; }
+.chest.open .ch-spark { animation: ch-twinkle 2.4s ease-in-out infinite; }
+@keyframes ch-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ch-glow-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ch-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .7; } }
+@keyframes ch-rays-in { from { opacity: 0; } to { opacity: .32; } }
+@keyframes ch-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@keyframes ch-twinkle { 0%, 100% { opacity: 0; transform: scale(.3); } 50% { opacity: 1; transform: scale(1); } }
+/* teaser (ecranul de înscriere): se mișcă din când în când, rămâne închis */
+.chest.teaser .ch-wrap { animation: ch-tease 3.4s cubic-bezier(.3, .7, .4, 1) .4s infinite; }
+.chest.teaser .ch-shadow { animation: ch-tease-sh 3.4s cubic-bezier(.3, .7, .4, 1) .4s infinite; }
+.chest.teaser .ch-glow { opacity: .35 !important; animation: ch-pulse 2.6s ease-in-out infinite; }
+.chest.teaser .ch-spark { animation: ch-twinkle 2.6s ease-in-out infinite; }
+@keyframes ch-tease { 0% { transform: none; } 6% { transform: translateY(-20px) rotate(-5deg); } 13% { transform: translateY(0) rotate(5deg); } 20% { transform: rotate(-2.5deg); } 27% { transform: rotate(1deg); } 33%, 100% { transform: none; } }
+@keyframes ch-tease-sh { 0%, 13%, 100% { transform: none; } 6% { transform: scale(.8); } }
+
+.th-join h2 { font-size: 26px; text-align: center; margin-top: 6px; }
+.th-join .lead { text-align: center; color: #d1c9e0; margin: 8px 0 16px; }
+.th-prizes { display: grid; gap: 8px; margin: 14px 0 18px; }
+.th-prize { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: linear-gradient(135deg, rgba(255, 200, 61, .12), rgba(255, 200, 61, .03)); box-shadow: inset 0 0 0 .5px rgba(255, 211, 107, .35); }
+.th-prize .gi { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 200, 61, .18); color: #ffd36b; flex: none; }
+.th-prize b { font: 650 14.5px var(--display); }
+.th-riddle { position: relative; margin-top: -26px; background: radial-gradient(120% 100% at 100% 0%, rgba(255, 211, 107, .16), transparent 60%), var(--night); box-shadow: inset 0 0 0 .5px rgba(255, 211, 107, .45); }
+.th-skip { width: 100%; margin-top: 12px; padding: 10px; border-radius: 12px; font: 600 13px var(--display); color: #ffd36b; background: rgba(255, 200, 61, .08); }
+.th-skip[disabled] { color: var(--mute); background: rgba(255, 255, 255, .04); }
+.th-leave { display: block; margin: 18px auto 0; color: var(--mute); font-size: 13px; text-decoration: underline; }
