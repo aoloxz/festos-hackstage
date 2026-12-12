@@ -19,7 +19,10 @@ Demo-ul folosește un festival fictiv, **VYRA Music & Arts Festival 2027** (powe
 4. **Fit Check, perimetrul festivalului**: variabila `FESTOS_GEOFENCE` = `lat,lon,rază_în_metri` (ex. `44.2465,28.6232,1200`, perimetrul demo VYRA, folosit implicit). Doar pozele făcute cu camera din aplicație, cu GPS-ul în acest cerc, sunt eligibile. Pentru teste de acasă pune `FESTOS_GEOFENCE=off`.
 5. **Add Volume** montat la `/data` (serverul îl găsește singur prin `RAILWAY_VOLUME_MOUNT_PATH`). Fără volum, conturile, grupurile și fit-urile se resetează la fiecare deploy.
 
-6. **Email de verificare și parolă uitată**: `RESEND_API_KEY` = cheia din [resend.com](https://resend.com) (API Keys). Opțional `MAIL_FROM` = `FestOS <noreply@domeniul-tau.ro>` după ce verifici domeniul în Resend; fără domeniu, expeditorul `onboarding@resend.dev` trimite doar pe emailul contului Resend. Fără cheie, conturile se creează fără verificare.
+6. **Email de verificare și parolă uitată**, două variante:
+   - **Gmail (recomandat pentru demo)**: `SMTP_USER` = adresa Gmail, `SMTP_PASS` = o *parolă de aplicație* Google (contul are nevoie de verificare în 2 pași; o generezi la myaccount.google.com/apppasswords). Codurile pleacă de pe adresa ta către orice email. Merge pe Railway Pro (SMTP e blocat pe planurile Free/Hobby). Opțional `SMTP_HOST`/`SMTP_PORT` pentru alt furnizor (implicit smtp.gmail.com:465).
+   - **Resend**: `RESEND_API_KEY`; fără domeniu verificat, expeditorul `onboarding@resend.dev` trimite doar pe emailul contului Resend. Opțional `MAIL_FROM` = `FestOS <noreply@domeniul-tau.ro>` după ce verifici domeniul.
+   - Dacă sunt setate amândouă, se folosește SMTP. Fără niciuna, conturile se creează fără verificare.
 
 Pentru demo:
 - **Contul de test** `test@festos.app` / `Vyra2027` are bilet VIP la VYRA, 240 lei și prietenii demo (Ioana, Vlad, Ana, Radu) care se mișcă pe hartă.
