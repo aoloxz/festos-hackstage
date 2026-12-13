@@ -200,6 +200,24 @@ try {
   assert.ok(!(await call('/api/discover', { token: stranger.token })).people.some(p => p.handle === disc[1].handle)); ok('blocare');
   const going = await call('/api/going/kairo', { token: stranger.token }); assert.ok(going.count >= 3); ok(`${going.count} persoane merg la KAIRO`);
   const tg = await call('/api/squads', { token: t.token }); assert.ok(tg.squads.length >= 2 && tg.squads[0].meet); ok('contul de test are grupuri demo și punct de întâlnire');
+  // portofel: sold pe server, transfer între prieteni, idempotență, validări, notificare live
+  const w0 = await call('/api/wallet/sync', { token: u1.token, method: 'POST', body: { balance: 80, tx: [] } });
+  assert.equal(w0.balance, 80); assert.equal((await call('/api/wallet/sync', { token: u1.token, method: 'POST', body: { balance: 9999 } })).balance, 80); ok('soldul din telefon se preia o singură dată');
+  const tk = 'top-' + Date.now();
+  await call('/api/wallet/topup', { token: u1.token, method: 'POST', body: { amount: 100, method: 'apple', idempotencyKey: tk } });
+  assert.equal((await call('/api/wallet/topup', { token: u1.token, method: 'POST', body: { amount: 100, method: 'apple', idempotencyKey: tk } })).balance, 180); ok('încărcare idempotentă');
+  for (const [amount, code] of [[0, 400], [-5, 400], [1.234, 400], [5000, 400], [181, 409]]) await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount, idempotencyKey: 'x' + amount } }), e => e.status === code);
+  await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u1.id, amount: 5, idempotencyKey: 'self' } }), e => e.status === 400);
+  await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: stranger.id, amount: 5, idempotencyKey: 'str' } }), e => e.status === 403); ok('sume invalide, peste sold, către tine sau către un străin: refuzate');
+  const xk = 'xf-' + Date.now();
+  const [ra, rb] = await Promise.all([1, 2].map(() => call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount: 25, note: 'Split <burger>', idempotencyKey: xk } })));
+  assert.equal(ra.balance, 155); assert.equal(rb.balance, 155); ok('dublu-click: un singur transfer');
+  const live = await s2.wait('wallet'); assert.equal(live.received.amount, 25); assert.equal(live.received.note, 'Split burger'); assert.equal(live.balance, 25); ok('destinatarul primește live soldul și notificarea');
+  assert.equal((await call('/api/wallet', { token: u2.token })).tx[0].kind, 'received'); assert.equal((await call('/api/wallet', { token: u1.token })).tx[0].kind, 'sent'); ok('istoric la ambii');
+  for (let i = 0; i < 9; i++) await call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount: 1, idempotencyKey: 'rl' + i } });
+  await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount: 1, idempotencyKey: 'rl-x' } }), e => e.status === 429); ok('maxim 10 transferuri pe minut');
+  await assert.rejects(call('/api/wallet/charge', { token: u2.token, method: 'POST', body: { amount: 999, what: 'Bar', idempotencyKey: 'c1' } }), e => e.status === 409);
+  assert.equal((await call('/api/wallet/charge', { token: u2.token, method: 'POST', body: { amount: 12, what: 'Bar', idempotencyKey: 'c2' } })).balance, 22); ok('plată din sold cu verificare pe server');
   s1.close(); s2.close();
   sa.close(); sb.close();
   console.log('\nToate testele au trecut.');

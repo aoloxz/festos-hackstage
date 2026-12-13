@@ -5,7 +5,7 @@ import {
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
 } from './store.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
-import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, festAccount, sessionExpired, needsVerify } from './hub.js';
+import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, openSend, festAccount, sessionExpired, needsVerify } from './hub.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 import { createMap2D } from './map2d.js';
 import { openMenu, hasMenu, openOrder, activeOrders, orderStatus, tickOrders, initOrders } from './menu.js';
@@ -509,9 +509,11 @@ function openFriend(id) {
     <div class="grow"><h2>${esc(f.name)}</h2><p class="mute" style="font-size:13px">Văzut ${f.seen}${f.battery !== '–' ? ` · baterie ${f.battery}%` : ''}</p></div></div>
     <div class="stats"><div class="stat"><b>${r.minutes} min</b><span>${r.meters} m</span></div><div class="stat"><b>${f.battery}${f.battery !== '–' ? '%' : ''}</b><span>baterie</span></div><div class="stat"><b>${f.live ? 'Live' : 'OK'}</b><span>${f.live ? 'prin server' : 'status'}</span></div></div>
     ${f.live ? `<div class="chips" style="margin-bottom:12px">${[['where', 'Unde ești?'], ['coming', 'Vin spre tine'], ['stage', 'Ne vedem la scenă']].map(([k, l]) => `<button class="chip" data-fping="${k}">${l}</button>`).join('')}</div>` : ''}
-    <div class="btn-row"><button class="btn" data-nav>${icon('route', 18)}Mergi la ${esc(f.name)}</button>${f.live && net.ok ? `<button class="btn ghost" data-fmsg>${icon('chat', 18)}Mesaj</button>` : ''}</div>`);
+    <div class="btn-row"><button class="btn" data-nav>${icon('route', 18)}Mergi la ${esc(f.name)}</button>${f.live && net.ok ? `<button class="btn ghost" data-fmsg>${icon('chat', 18)}Mesaj</button>` : ''}</div>
+    ${f.live && net.ok ? `<button class="btn ghost block" style="margin-top:8px" data-fsend>${icon('send', 17)}Trimite bani</button>` : ''}`);
   $$('[data-fping]', sh).forEach(b => b.onclick = async () => { try { await N.sendPing(b.dataset.fping, f.id); toast('Trimis', `${f.name} a primit „${b.textContent}”.`); } catch (e) { toast('Nu a mers', e.message); } });
   sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [f.x, f.y], color: f.color, dest: { name: f.name, sub: 'prieten' } }); };
+  sh.querySelector('[data-fsend]')?.addEventListener('click', () => { closeSheet(); setTimeout(() => openSend({ to: f.id }), 250); });
   sh.querySelector('[data-fmsg]')?.addEventListener('click', () => { closeSheet(); go('squad'); const fr = net.friends.find(x => x.id === f.id); const q = N.groupOf(f.id); openConversation(fr ? N.dmWith(f.id) : q ? 'g.' + q.code : null); });
 }
 

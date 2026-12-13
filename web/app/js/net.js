@@ -217,8 +217,9 @@ function openStream() {
   const J = f => e => { let d = null; try { d = JSON.parse(e.data); } catch { } f(d); };
   es.addEventListener('hello', J(d => {
     retry = 0; net.live = true; setSquads(d); Object.assign(community, d.queues || {});
-    applySquad(); shareNow(); emit('net'); emit('queues'); loadFriends(); loadChats();
+    applySquad(); shareNow(); emit('net'); emit('queues'); loadFriends(); loadChats(); emit('net:hello');
   }));
+  es.addEventListener('wallet', J(d => d && emit('net:wallet', d)));
   es.addEventListener('squad', () => refreshSquad());
   es.addEventListener('friends', () => loadFriends());
   es.addEventListener('friend-request', J(d => { loadFriends(); emit('net:friend-request', d); }));
@@ -250,3 +251,13 @@ export const resendVerify = () => api('/api/auth/verify/resend', { method: 'POST
 export const forgotPassword = email => api('/api/auth/forgot', { method: 'POST', body: { email } });
 export async function resetPassword(email, code, password) { const { user } = await api('/api/auth/reset', { method: 'POST', body: { email, code, password } }); useServerUser(user); return user; }
 export async function serverLogin(email, password) { const { user } = await api('/api/auth/login', { method: 'POST', body: { email, password } }); useServerUser(user); return user; }
+
+// ---------- portofel (soldul e pe server; telefonul îl afișează) ----------
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+export const walletReady = () => net.ok && !!net.user;
+export const getWallet = () => api('/api/wallet');
+export const syncWallet = (balance, tx) => api('/api/wallet/sync', { method: 'POST', body: { balance, tx } });
+export const topUp = (amount, method, key = uuid()) => api('/api/wallet/topup', { method: 'POST', body: { amount, method, idempotencyKey: key } });
+export const payWallet = (amount, what, key = uuid()) => api('/api/wallet/charge', { method: 'POST', body: { amount, what, idempotencyKey: key } });
+export const transfer = (toUserId, amount, note, key) => api('/api/wallet/transfer', { method: 'POST', body: { toUserId, amount, note, idempotencyKey: key } });
+export const newKey = uuid;
