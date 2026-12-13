@@ -6,6 +6,8 @@ import { STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
 import { playing, crowd, artistById, NODES, EDGES, state, friends } from './store.js';
 import { ICONS, artistPhoto, logoUrl } from './art.js';
 import { COAST, FENCE, LAWNS, POND, PLAZAS, TREES } from './map2d.js';
+import { decor } from './decor.js';
+import { heatCanvas, HEAT_BOX } from './heatmap.js';
 
 const S = 0.1;   // 1 unitate de hartă = 0.1 unități 3D
 const FEST_W = 96; // lățimea festivalului (gard), în unități 3D
@@ -301,6 +303,49 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   const trees = new THREE.InstancedMesh(treeGeo, new THREE.MeshLambertMaterial({ color: 0x2c4434 }), TREES.length);
   TREES.forEach(([x, y], i) => { const r = (11 + (i % 3) * 3) * S; m4.compose(new THREE.Vector3(x * S, 0, y * S), new THREE.Quaternion(), new THREE.Vector3(r, r * 1.1, r)); trees.setMatrixAt(i, m4); });
   scene.add(trees);
+
+  // ---- decor bogat: câte un singur draw call pe tip (InstancedMesh), aceleași poziții ca pe 2D ----
+  const D = decor();
+  const inst = (geo, mat, list, fn) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((it, i) => { fn(it, i); m.setMatrixAt(i, m4); }); m.instanceMatrix.needsUpdate = true; scene.add(m); return m; };
+  const q0 = new THREE.Quaternion(), yRot = r => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r, 0));
+  // pini: două conuri suprapuse, cu variație de scară și rotație
+  const pineGeo = new THREE.ConeGeometry(1, 2.4, 7); pineGeo.translate(0, 1.6, 0);
+  const pineTop = new THREE.ConeGeometry(.7, 1.6, 7); pineTop.translate(0, 2.9, 0);
+  const pineMat = new THREE.MeshLambertMaterial({ color: 0x24563a });
+  inst(pineGeo, pineMat, D.pines, t => m4.compose(new THREE.Vector3(t.x * S, 0, t.y * S), yRot(t.r), new THREE.Vector3(1, 1, 1).multiplyScalar(t.s * 1.3)));
+  inst(pineTop, new THREE.MeshLambertMaterial({ color: 0x2f6e48 }), D.pines, t => m4.compose(new THREE.Vector3(t.x * S, 0, t.y * S), yRot(t.r), new THREE.Vector3(1, 1, 1).multiplyScalar(t.s * 1.3)));
+  // palmieri: trunchi subțire + coroană turtită
+  const trunkGeo = new THREE.CylinderGeometry(.12, .2, 3.2, 6); trunkGeo.translate(0, 1.6, 0);
+  inst(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x7a5a36 }), D.palms, t => m4.compose(new THREE.Vector3(t.x * S, 0, t.y * S), q0, new THREE.Vector3(1, t.s, 1)));
+  const crownGeo = new THREE.ConeGeometry(1.5, .7, 7); crownGeo.rotateX(Math.PI); crownGeo.translate(0, 3.3, 0);
+  inst(crownGeo, new THREE.MeshLambertMaterial({ color: 0x2f7a4c }), D.palms, t => m4.compose(new THREE.Vector3(t.x * S, 0, t.y * S), yRot(t.r), new THREE.Vector3(t.s, t.s, t.s)));
+  // stâlpișori cu lumină caldă pe aleile principale
+  const poleGeo = new THREE.CylinderGeometry(.06, .08, 1.8, 5); poleGeo.translate(0, .9, 0);
+  inst(poleGeo, new THREE.MeshLambertMaterial({ color: 0x3a3442 }), D.lamps, l => m4.compose(new THREE.Vector3(l.x * S, 0, l.y * S), q0, new THREE.Vector3(1, 1, 1)));
+  const bulbGeo = new THREE.SphereGeometry(.22, 8, 6); bulbGeo.translate(0, 1.9, 0);
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd98a });
+  inst(bulbGeo, bulbMat, D.lamps, l => m4.compose(new THREE.Vector3(l.x * S, 0, l.y * S), q0, new THREE.Vector3(1, 1, 1)));
+  // umbrele pe plajă
+  const umbGeo = new THREE.ConeGeometry(.75, .35, 8); umbGeo.translate(0, 1.15, 0);
+  const umb = inst(umbGeo, new THREE.MeshLambertMaterial(), D.umbrellas, u => m4.compose(new THREE.Vector3(u.x * S, 0, u.y * S), q0, new THREE.Vector3(1, 1, 1)));
+  const UMB = [0xff5a8a, 0x22d3ee, 0xd6ff54].map(c => new THREE.Color(c)); D.umbrellas.forEach((u, i) => umb.setColorAt(i, UMB[u.c])); umb.instanceColor.needsUpdate = true;
+  // bărci mici pe mare, cu luminițe, și pontonul
+  const hullGeo = new THREE.BoxGeometry(3.2, .5, 1.1); hullGeo.translate(0, .3, 0);
+  inst(hullGeo, new THREE.MeshLambertMaterial({ color: 0xe8e4dc }), D.boats, b => m4.compose(new THREE.Vector3(b.x * S, 0, b.y * S), yRot(b.r * Math.PI / 180), new THREE.Vector3(1, 1, 1)));
+  const blGeo = new THREE.SphereGeometry(.16, 6, 5); blGeo.translate(0, .8, 0);
+  inst(blGeo, bulbMat, D.boats, b => m4.compose(new THREE.Vector3(b.x * S, 0, b.y * S), q0, new THREE.Vector3(1, 1, 1)));
+  const pier = new THREE.Mesh(new THREE.BoxGeometry(D.pier.len * S, .25, 1), new THREE.MeshLambertMaterial({ color: 0x6b5440 }));
+  pier.position.set((D.pier.x + D.pier.len / 2) * S, .2, D.pier.y * S); scene.add(pier);
+
+  // ---- filtrul „Densitate”: același canvas ca pe 2D, ca textură pe un plan lipit de teren ----
+  const heatTex = new THREE.CanvasTexture(heatCanvas); heatTex.colorSpace = THREE.SRGBColorSpace;
+  const heatPlane = new THREE.Mesh(new THREE.PlaneGeometry((HEAT_BOX.x1 - HEAT_BOX.x0) * S, (HEAT_BOX.y1 - HEAT_BOX.y0) * S),
+    new THREE.MeshBasicMaterial({ map: heatTex, transparent: true, opacity: .72, depthWrite: false, toneMapped: false, fog: false }));
+  heatPlane.rotation.x = -Math.PI / 2;
+  heatPlane.position.set((HEAT_BOX.x0 + HEAT_BOX.x1) / 2 * S, .18, (HEAT_BOX.y0 + HEAT_BOX.y1) / 2 * S);
+  heatPlane.renderOrder = 1; heatPlane.visible = false; heatPlane.raycast = () => { }; // nu blochează tap-urile
+  scene.add(heatPlane);
+  function setDensity(on, fresh = false) { heatPlane.visible = !!on; if (fresh) heatTex.needsUpdate = true; }
 
   // ================= scene =================
   const stageObjs = [];
@@ -610,7 +655,7 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     stop() { running = false; cancelAnimationFrame(raf); },
     update, focusStage, setDay, setLayer, setFilter,
     // aceeași interfață ca harta 2D, folosită de modul de navigare
-    flyTo, fitPoints, showRoute, clearRoute, setHeading, setRotation,
+    setDensity, flyTo, fitPoints, showRoute, clearRoute, setHeading, setRotation,
     setNav(on) { navOn = on; if (!on) { navFollow = false; follow = null; clearRoute(); } },
     select(id) { selected = id; },
     get view() { return { w: 280 }; },
