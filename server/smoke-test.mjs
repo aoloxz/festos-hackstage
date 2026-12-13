@@ -117,7 +117,7 @@ try {
   // Fit of the Day (SOLO · Băieți / Fete)
   const jpg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/4QA2RXhpZgAATU0AKgAAAAgAAQEyAAIAAAAUAAAAGgAAAAAyMDI3OjA3OjA5IDIyOjEwOjAwAP/bAEMAEAsMDgwKEA4NDhIREBMYKBoYFhYYMSMlHSg6Mz08OTM4N0BIXE5ARFdFNzhQbVFXX2JnaGc+TXF5cGR4XGVnY//bAEMBERISGBUYLxoaL2NCOEJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY//AABEIAAQABAMBIgACEQEDEQH/xAAfAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgv/xAC1EAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYTUWEHInEUMoGRoQgjQrHBFVLR8CQzYnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4eLj5OXm5+jp6vHy8/T19vf4+fr/xAAfAQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgv/xAC1EQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AM6iiiuM+jP/2Q==', 'base64');
   const jpgData = 'data:image/jpeg;base64,' + jpg.toString('base64');
-  const w0 = await call('/api/fitcheck/winners'); assert.equal(w0.today.n, 2); assert.ok(w0.current.boys.demo && w0.current.girls.demo); assert.equal(w0.archive.length, 1);
+  const fw0 = await call('/api/fitcheck/winners'); assert.equal(fw0.today.n, 2); assert.ok(fw0.current.boys.demo && fw0.current.girls.demo); assert.equal(fw0.archive.length, 1);
   ok('Fit of the Day: ziua 2, cu câștigătorii demo ai zilei 1');
   await assert.rejects(call('/api/fitcheck', { token: a.token, method: 'POST', body: { image: jpgData, ...inside, category: 'boys' } }), e => e.status === 400); // fără opt-in
   await assert.rejects(call('/api/fitcheck', { token: a.token, method: 'POST', body: { image: jpgData, ...inside, category: 'solo', enterContest: true } }), e => e.status === 400);
@@ -137,8 +137,8 @@ try {
   assert.equal((await call('/api/staff/fits?key=test-key')).fits[0].id, e2.id); ok('Fit of the Day: poza raportată apare în dispecerat');
   await assert.rejects(call('/api/fitcheck/next-day', { token: a.token, method: 'POST' }), e => e.status === 403);
   await call('/api/me/demo', { token: a.token, method: 'POST', body: { on: true } });
-  const w1 = await call('/api/fitcheck/next-day', { token: a.token, method: 'POST' });
-  assert.equal(w1.today.n, 3); assert.equal(w1.current.day, 2); assert.equal(w1.current.boys.id, e2.id); assert.equal(w1.current.boys.votes, 1); assert.ok(!w1.current.boys.demo); assert.ok(w1.current.girls.demo);
+  const fw1 = await call('/api/fitcheck/next-day', { token: a.token, method: 'POST' });
+  assert.equal(fw1.today.n, 3); assert.equal(fw1.current.day, 2); assert.equal(fw1.current.boys.id, e2.id); assert.equal(fw1.current.boys.votes, 1); assert.ok(!fw1.current.boys.demo); assert.ok(fw1.current.girls.demo);
   assert.equal((await call('/api/fitcheck?category=boys')).fits.length, 0);
   await assert.rejects(call(`/api/fitcheck/${e2.id}/like`, { token: b.token, method: 'POST' }), e => e.status === 409);
   assert.ok((await call('/api/me', { token: a.token })).user.badges.some(x => x.kind === 'fotd' && x.day === 2));
