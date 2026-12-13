@@ -74,6 +74,7 @@ export function stageLogo(stage, size = 64) {
 
 // Iconițe: Lucide (ISC, lucide.dev), linie subțire, stil uniform.
 export const ICONS = {
+  download: '<path d="M12 4v12M6 11l6 6 6-6M5 20h14"/>',
   chat: '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.7-.8L3 21l1.9-5.1A8.4 8.4 0 0 1 3 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"/>',
   battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',

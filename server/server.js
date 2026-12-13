@@ -844,6 +844,74 @@ api('POST', '/api/trades/:tid/cancel', ({ user, params }) => {
   return tradeEmit(t);
 });
 
+// ---- Portofel (brățara cashless VYRA): soldul e pe server, telefonul doar îl afișează ----
+// Încărcările sunt simulate (mod demo, fără procesator de plăți); plățile și transferurile între prieteni
+// scad/adaugă atomic în același pas de event loop, cu ledger, idempotență și limită de transferuri.
+const WALLET_FEST = 'vyra';
+const money = n => Math.round(n * 100) / 100;
+const walletOf = u => ((u.wallet ||= {})[WALLET_FEST] ||= { balance: 0, tx: [], seeded: false });
+const walletView = u => { const w = walletOf(u); return { balance: w.balance, tx: w.tx.slice(0, 60), seeded: w.seeded, demo: true }; };
+function ledger(u, entry) { const w = walletOf(u); w.tx.unshift({ id: id(6), t: Date.now(), ...entry }); w.tx = w.tx.slice(0, 200); }
+// același idempotencyKey => același rezultat, fără a debita de două ori (ex. retry de rețea sau dublu-click)
+function idem(u, key, run) {
+  const k = clean(key, 64); if (!k) throw new HttpError(400, 'Lipsește idempotencyKey.');
+  u.idem ||= {};
+  if (u.idem[k]) return u.idem[k];
+  const res = run();
+  u.idem[k] = res;
+  const keys = Object.keys(u.idem); if (keys.length > 300) for (const old of keys.slice(0, keys.length - 300)) delete u.idem[old];
+  return res;
+}
+const amountOf = (v, lo, hi) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || Math.round(n * 100) !== n * 100) throw new HttpError(400, 'Sumă invalidă.');
+  if (n < lo || n > hi) throw new HttpError(400, `Suma trebuie să fie între ${lo} și ${hi} lei.`);
+  return n;
+};
+api('GET', '/api/wallet', ({ user }) => walletView(user));
+// prima sincronizare: soldul din telefon (din demo) devine soldul de pe server, o singură dată
+api('POST', '/api/wallet/sync', ({ user, body }) => {
+  const w = walletOf(user);
+  if (!w.seeded) {
+    w.balance = money(num(body.balance, 0, 5000) || 0);
+    w.tx = (Array.isArray(body.tx) ? body.tx : []).slice(0, 40).map(x => ({ id: id(6), t: num(x.t, 0, Date.now()) || Date.now(), amount: money(num(x.amount, -5000, 5000) || 0), what: clean(x.what, 60), kind: x.amount > 0 ? 'topup' : 'pay' }));
+    w.seeded = true; persist();
+  }
+  return walletView(user);
+});
+api('POST', '/api/wallet/topup', ({ user, body }) => idem(user, body.idempotencyKey, () => {
+  const amount = amountOf(body.amount, 10, 2000), w = walletOf(user);
+  w.balance = money(w.balance + amount); w.seeded = true;
+  ledger(user, { amount, kind: 'topup', what: body.method === 'apple' ? 'Încărcare Apple Pay' : 'Încărcare card' });
+  persist(); return walletView(user);
+}));
+api('POST', '/api/wallet/charge', ({ user, body }) => idem(user, body.idempotencyKey, () => {
+  const amount = amountOf(body.amount, 1, 2000), w = walletOf(user);
+  if (w.balance < amount) throw new HttpError(409, 'Sold insuficient.');
+  w.balance = money(w.balance - amount);
+  ledger(user, { amount: -amount, kind: 'pay', what: clean(body.what, 60) || 'Plată la festival' });
+  persist(); return walletView(user);
+}));
+// transfer între prieteni: doar către un prieten acceptat sau un coleg de grup
+api('POST', '/api/wallet/transfer', ({ user, body }) => idem(user, body.idempotencyKey, () => {
+  const to = db.users[clean(body.toUserId, 40)];
+  if (!to || to.id === user.id) throw new HttpError(400, 'Destinatar invalid.');
+  if (!user.friends?.includes(to.id) && !circleOf(user).has(to.id)) throw new HttpError(403, 'Poți trimite bani doar prietenilor și colegilor de grup.');
+  if (user.blocked?.includes(to.id) || to.blocked?.includes(user.id)) throw new HttpError(403, 'Nu poți trimite bani acestei persoane.');
+  const amount = amountOf(body.amount, 1, 1000), note = clean(body.note, 40);
+  const now = Date.now(); user.xfer = (user.xfer || []).filter(t => now - t < 60000);
+  if (user.xfer.length >= 10) throw new HttpError(429, 'Prea multe transferuri. Mai încearcă într-un minut.');
+  const w = walletOf(user), tw = walletOf(to);
+  if (w.balance < amount) throw new HttpError(409, 'Sold insuficient.');
+  // un singur pas sincron: scade, adaugă, scrie ambele intrări în ledger
+  w.balance = money(w.balance - amount); tw.balance = money(tw.balance + amount); tw.seeded = true;
+  ledger(user, { amount: -amount, kind: 'sent', what: `Trimis către ${to.name.split(' ')[0]}`, peer: publicUser(to), note });
+  ledger(to, { amount, kind: 'received', what: `Primit de la ${user.name.split(' ')[0]}`, peer: publicUser(user), note });
+  user.xfer.push(now); persist();
+  push(to.id, 'wallet', { ...walletView(to), received: { amount, note, from: publicUser(user) } });
+  return { ...walletView(user), sent: { amount, note, to: publicUser(to) } };
+}));
+
 // ---- Fit Check ----
 // 3 categorii (solo = 1 persoană, duo = 2, grup = 3+). Poza e eligibilă dacă e făcută cu camera din aplicație
 // sau aleasă din galerie (cu acordul utilizatorului), iar locația GPS din momentul postării e în perimetrul festivalului.
@@ -1105,6 +1173,12 @@ for (const p of SEED) {
 // contul de test are două grupuri demo (Gașca și Cortul), cu un punct de întâlnire; plus mesaje în chat ca inbox-ul să nu fie gol
 {
   const t = db.users['test-andrei'], H = h => byHandle(h)?.id;
+  // contul de test: sold de demo pe brățară, ca în profilul din aplicație
+  if (!t.wallet?.vyra?.seeded) t.wallet = { vyra: { balance: 240, seeded: true, tx: [
+    { id: id(6), t: Date.now() - 50 * 60000, amount: -42, kind: 'pay', what: 'Beach Bar · 2 produse' },
+    { id: id(6), t: Date.now() - 3 * 3600000, amount: -18, kind: 'pay', what: 'Food Court Central' },
+    { id: id(6), t: Date.now() - 26 * 3600000, amount: 300, kind: 'topup', what: 'Încărcare Apple Pay' },
+  ] } };
   t.fp ||= { artists: ['kairo', 'amaraa', 'pulsar', 'miravolt'], vis: 'all', discover: false, adult: false, age: null, editions: 2, status: '' };
   const mk = (code, name, color, members, meet) => {
     let q = db.squads[code];
