@@ -3,7 +3,7 @@
 // Navigarea merge direct aici: traseu roz pe sol, săgeata ta, camera te urmărește din spate.
 import * as THREE from '../../vendor/three.bundle.min.js';
 import { STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
-import { playing, crowd, artistById, NODES, EDGES, state, friends } from './store.js';
+import { playing, crowd, artistById, NODES, EDGES, state, friends, friendFresh, friendsShown } from './store.js';
 import { ICONS, artistPhoto, logoUrl } from './art.js';
 import { COAST, FENCE, LAWNS, POND, PLAZAS, TREES } from './map2d.js';
 
@@ -113,7 +113,7 @@ function treasureSvg() {
     ${stars}${pearls}</svg>`;
 }
 
-export function createMap3D(host, { onStage, onPoi, onGesture }) {
+export function createMap3D(host, { onStage, onPoi, onGesture, onFriend }) {
   host.innerHTML = '';
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -380,8 +380,24 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
   const aw = new THREE.Mesh(arrowShape(1.25), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })); aw.rotation.x = -Math.PI / 2;
   const ab = new THREE.Mesh(arrowShape(1), new THREE.MeshBasicMaterial({ color: 0x0A84FF, side: THREE.DoubleSide, toneMapped: false })); ab.rotation.x = -Math.PI / 2; ab.position.y = .02;
   arrow.add(aw, ab); arrow.visible = false; scene.add(arrow);
-  const friendGeo = new THREE.SphereGeometry(.7, 12, 10);
-  const friendMeshes = new Map();
+  // prietenii: beacon pe teren (inel + rază verticală discretă) și un pin HTML cu avatar și prenume, apăsabil
+  const fRingGeo = new THREE.RingGeometry(1.1, 1.6, 32); fRingGeo.rotateX(-Math.PI / 2);
+  const fBeamGeo = new THREE.CylinderGeometry(.18, .18, 9, 10, 1, true); fBeamGeo.translate(0, 4.5, 0);
+  const friendMeshes = new Map(); // id -> { g, ring, beam, lab, key }
+  function friendLabel(f) {
+    const lab = document.createElement('button');
+    lab.type = 'button'; lab.className = 'f3d'; lab.style.setProperty('--c', f.color);
+    lab.setAttribute('aria-label', `${f.name}, prieten`);
+    const av = document.createElement('span'); av.className = 'f3d-av';
+    if (f.photo) { const im = document.createElement('img'); im.src = f.photo; im.alt = ''; av.appendChild(im); }
+    else { const b = document.createElement('b'); b.textContent = (f.name[0] || '?').toUpperCase(); av.appendChild(b); }
+    const dot = document.createElement('i'); dot.className = 'f3d-dot'; av.appendChild(dot);
+    const nm = document.createElement('span'); nm.className = 'f3d-name'; nm.textContent = f.name;
+    lab.append(av, nm);
+    lab.addEventListener('click', e => { e.stopPropagation(); onFriend?.(f.id); });
+    labels.appendChild(lab);
+    return lab;
+  }
 
   // ================= traseu (panglică roz GTA) + destinație =================
   const routeG = new THREE.Group(); scene.add(routeG);
@@ -550,11 +566,26 @@ export function createMap3D(host, { onStage, onPoi, onGesture }) {
     arrow.position.set(mx, .35, mz); arrow.rotation.y = -heading * Math.PI / 180;
     destRing.scale.setScalar(1 + (t % 1.4) * .5);
     const fr = friends(); const ids = new Set(fr.map(f => f.id));
-    for (const [k, m] of friendMeshes) if (!ids.has(k)) { scene.remove(m); m.material.dispose(); friendMeshes.delete(k); }
+    const showF = friendsShown() && layerOn.friends;
+    for (const [k, o] of friendMeshes) if (!ids.has(k)) { scene.remove(o.g); o.ring.material.dispose(); o.beam.material.dispose(); o.lab.remove(); friendMeshes.delete(k); }
     for (const f of fr) {
-      let m = friendMeshes.get(f.id);
-      if (!m) { m = new THREE.Mesh(friendGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(f.color) })); scene.add(m); friendMeshes.set(f.id, m); }
-      m.visible = state.buddy && layerOn.friends; m.position.set(f.x * S, 1.1, f.y * S);
+      let o = friendMeshes.get(f.id);
+      const key = `${f.name}|${f.color}|${f.photo || ''}`;
+      if (o && o.key !== key) { scene.remove(o.g); o.ring.material.dispose(); o.beam.material.dispose(); o.lab.remove(); o = null; }
+      if (!o) {
+        const col = new THREE.Color(f.color), g = new THREE.Group();
+        const ring = new THREE.Mesh(fRingGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .85, depthWrite: false }));
+        const beam = new THREE.Mesh(fBeamGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .28, depthWrite: false }));
+        ring.position.y = .12; g.add(ring, beam); scene.add(g);
+        o = { g, ring, beam, lab: friendLabel(f), key }; friendMeshes.set(f.id, o);
+      }
+      o.g.visible = showF; o.g.position.set(f.x * S, 0, f.y * S);
+      if (!reduce) { const k = 1 + (t % 1.6) * .35; o.ring.scale.setScalar(k); o.ring.material.opacity = .85 - (t % 1.6) * .4; }
+      o.lab.dataset.fresh = friendFresh(f);
+      v3.set(f.x * S, 9.6, f.y * S).project(camera);
+      const vis = showF && v3.z < 1 && Math.abs(v3.x) < 1.15 && Math.abs(v3.y) < 1.15;
+      o.lab.style.transform = `translate(${(v3.x * .5 + .5) * r.width}px, ${(-v3.y * .5 + .5) * r.height}px) translate(-50%, -100%)`;
+      o.lab.style.visibility = vis ? 'visible' : 'hidden';
     }
     renderer.render(scene, camera);
   }

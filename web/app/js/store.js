@@ -115,6 +115,14 @@ export function reportQueue(poiId, min) {
 let liveFriends = null;
 export function setLiveFriends(list) { liveFriends = list; emit('friends'); }
 export const hasLiveSquad = () => liveFriends !== null;
+// cât de proaspătă e poziția unui prieten: 'now' (sub 2 min), 'min' (sub 12 min), 'off' (mai veche sau prin Bluetooth)
+export function friendFresh(f) {
+  if (f.at) { const m = (Date.now() - f.at) / 60000; return m < 2 ? 'now' : m < 12 ? 'min' : 'off'; }
+  return /Bluetooth/i.test(f.seen || '') ? 'off' : 'now';
+}
+// prietenii se văd pe hartă dacă își partajează ei locația, chiar dacă tu ai buddy mode oprit
+// (locația TA pleacă doar cu buddy mode pornit); prietenii demo, fără server, rămân legați de buddy mode
+export const friendsShown = () => state.buddy || (liveFriends !== null && liveFriends.length > 0);
 export function friends(t = now()) {
   if (liveFriends) return liveFriends;
   return FRIENDS.map((f, i) => ({

@@ -120,7 +120,7 @@ function applySquad() {
   for (const q of ordered) for (const m of q.members) if (!m.me && !seen.has(m.id)) seen.set(m.id, { ...m, gcolor: q.color, group: q.name });
   if (net.mapGroup === 'all') for (const f of fr) if (!seen.has(f.id)) seen.set(f.id, { ...f, gcolor: null, group: null });
   setLiveFriends([...seen.values()].filter(m => fresh(m.loc)).map(m => ({
-    id: m.id, name: m.handle ? m.name.split(' ')[0] : m.name, handle: m.handle, color: m.gcolor || m.color, photo: m.photo || null, group: m.group, x: m.loc.x, y: m.loc.y,
+    id: m.id, name: m.handle ? m.name.split(' ')[0] : m.name, handle: m.handle, color: m.gcolor || m.color, photo: m.photo ? media(m.photo) : null, group: m.group, x: m.loc.x, y: m.loc.y,
     battery: m.loc.battery ?? '–', seen: `${ago(m.loc.at)}${m.loc.mode === 'gps' ? ' · GPS' : ''}`, at: m.loc.at, live: true,
   })));
 }
