@@ -365,7 +365,7 @@ function openCart(poi, rerender) {
     $$('[data-dec]', sh).forEach(b => b.onclick = () => { addToCart(poi, b.dataset.dec, -1); draw(); });
     $$('[data-pay]', sh).forEach(b => b.onclick = () => { pay = b.dataset.pay; draw(); });
     const ad = $('[data-adult]', sh); if (ad) ad.onchange = () => { adult = ad.checked; draw(); };
-    $('[data-place]', sh).onclick = () => { if (pay === 'band' && !charge(tot, `Comandă ${poi.name}`)) { closeSheet(); setTimeout(() => openTopUp({ need: tot, then: () => openCart(poi, rerender) }), 350); return; } const o = placeOrder(poi, ls, tot, pay); cart = { poi: null, lines: {} }; rerender?.(); openOrder(o.id); };
+    $('[data-place]', sh).onclick = async e => { e.currentTarget.disabled = true; if (pay === 'band' && !(await charge(tot, `Comandă ${poi.name}`))) { closeSheet(); setTimeout(() => openTopUp({ need: tot, then: () => openCart(poi, rerender) }), 350); return; } const o = placeOrder(poi, ls, tot, pay); cart = { poi: null, lines: {} }; rerender?.(); openOrder(o.id); };
   };
   draw();
 }

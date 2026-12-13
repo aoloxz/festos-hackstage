@@ -200,6 +200,12 @@ export const postFit = fit => api('/api/fits', { method: 'POST', body: fit, time
 export const voteFit = id => api(`/api/fits/${id}/vote`, { method: 'POST' });
 export const deleteFit = id => api(`/api/fits/${id}`, { method: 'DELETE' });
 export const reportFit = id => api(`/api/fits/${id}/report`, { method: 'POST' });
+// Fit of the Day (SOLO · Băieți / Fete)
+export const fotdList = (category, sort = 'top') => api(`/api/fitcheck?category=${encodeURIComponent(category)}&sort=${sort}`);
+export const fotdWinners = () => api('/api/fitcheck/winners');
+export const fotdPost = body => api('/api/fitcheck', { method: 'POST', body, timeout: 30000 });
+export const fotdLike = id => api(`/api/fitcheck/${encodeURIComponent(id)}/like`, { method: 'POST' });
+export const fotdNextDay = () => api('/api/fitcheck/next-day', { method: 'POST' });
 export const leaderboard = () => api('/api/leaderboard');
 let lastScore = '';
 export function postScores(scores) {
@@ -217,8 +223,9 @@ function openStream() {
   const J = f => e => { let d = null; try { d = JSON.parse(e.data); } catch { } f(d); };
   es.addEventListener('hello', J(d => {
     retry = 0; net.live = true; setSquads(d); Object.assign(community, d.queues || {});
-    applySquad(); shareNow(); emit('net'); emit('queues'); loadFriends(); loadChats();
+    applySquad(); shareNow(); emit('net'); emit('queues'); loadFriends(); loadChats(); emit('net:hello');
   }));
+  es.addEventListener('wallet', J(d => d && emit('net:wallet', d)));
   es.addEventListener('squad', () => refreshSquad());
   es.addEventListener('friends', () => loadFriends());
   es.addEventListener('friend-request', J(d => { loadFriends(); emit('net:friend-request', d); }));
@@ -230,7 +237,7 @@ function openStream() {
     applySquad(); emit('net:loc');
   }));
   es.addEventListener('queue', J(d => { if (d?.poi) { community[d.poi] = d; emit('queues'); } }));
-  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits', 'trade', 'incident', 'kicked']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
+  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits', 'fotd', 'trade', 'incident', 'kicked']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
   es.addEventListener('msg', J(d => { if (!d) return; const c = chatCache[d.chat]; if (c && !c.msgs.some(m => m.id === d.msg.id)) c.msgs.push(d.msg); bumpChat(d.chat, d.msg, false); emit('net:msg', d); }));
   es.addEventListener('meet', () => refreshSquad());
   es.onerror = () => {
@@ -250,3 +257,13 @@ export const resendVerify = () => api('/api/auth/verify/resend', { method: 'POST
 export const forgotPassword = email => api('/api/auth/forgot', { method: 'POST', body: { email } });
 export async function resetPassword(email, code, password) { const { user } = await api('/api/auth/reset', { method: 'POST', body: { email, code, password } }); useServerUser(user); return user; }
 export async function serverLogin(email, password) { const { user } = await api('/api/auth/login', { method: 'POST', body: { email, password } }); useServerUser(user); return user; }
+
+// ---------- portofel (soldul e pe server; telefonul îl afișează) ----------
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+export const walletReady = () => net.ok && !!net.user;
+export const getWallet = () => api('/api/wallet');
+export const syncWallet = (balance, tx) => api('/api/wallet/sync', { method: 'POST', body: { balance, tx } });
+export const topUp = (amount, method, key = uuid()) => api('/api/wallet/topup', { method: 'POST', body: { amount, method, idempotencyKey: key } });
+export const payWallet = (amount, what, key = uuid()) => api('/api/wallet/charge', { method: 'POST', body: { amount, what, idempotencyKey: key } });
+export const transfer = (toUserId, amount, note, key) => api('/api/wallet/transfer', { method: 'POST', body: { toUserId, amount, note, idempotencyKey: key } });
+export const newKey = uuid;

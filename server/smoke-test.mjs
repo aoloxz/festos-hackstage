@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 const PORT = 18000 + Math.floor(Math.random() * 1000);
 const DATA = mkdtempSync(path.join(tmpdir(), 'festos-'));
-const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT, DATA_DIR: DATA, FESTOS_STAFF_KEY: 'test-key' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn(process.execPath, ['server/server.js'], { env: { ...process.env, PORT, DATA_DIR: DATA, FESTOS_STAFF_KEY: 'test-key', FESTOS_FOTD_DEMO: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise(r => srv.stdout.once('data', r));
 const B = `http://127.0.0.1:${PORT}`;
 const call = async (p, { token, method = 'GET', body } = {}) => {
@@ -114,6 +114,37 @@ try {
   const guest = await call('/api/fits?category=duo'); assert.equal(guest.fits.length, 1); assert.equal(guest.counts.duo, 1); assert.equal(guest.fits[0].voted, false);
   assert.equal((await call('/api/fits?category=solo')).fits.length, 0); ok('Fit Check: categorii, vizibil și fără cont');
 
+  // Fit of the Day (SOLO · Băieți / Fete)
+  const jpg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/4QA2RXhpZgAATU0AKgAAAAgAAQEyAAIAAAAUAAAAGgAAAAAyMDI3OjA3OjA5IDIyOjEwOjAwAP/bAEMAEAsMDgwKEA4NDhIREBMYKBoYFhYYMSMlHSg6Mz08OTM4N0BIXE5ARFdFNzhQbVFXX2JnaGc+TXF5cGR4XGVnY//bAEMBERISGBUYLxoaL2NCOEJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY//AABEIAAQABAMBIgACEQEDEQH/xAAfAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgv/xAC1EAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYTUWEHInEUMoGRoQgjQrHBFVLR8CQzYnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4eLj5OXm5+jp6vHy8/T19vf4+fr/xAAfAQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgv/xAC1EQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AM6iiiuM+jP/2Q==', 'base64');
+  const jpgData = 'data:image/jpeg;base64,' + jpg.toString('base64');
+  const fw0 = await call('/api/fitcheck/winners'); assert.equal(fw0.today.n, 2); assert.ok(fw0.current.boys.demo && fw0.current.girls.demo); assert.equal(fw0.archive.length, 1);
+  ok('Fit of the Day: ziua 2, cu câștigătorii demo ai zilei 1');
+  await assert.rejects(call('/api/fitcheck', { token: a.token, method: 'POST', body: { image: jpgData, ...inside, category: 'boys' } }), e => e.status === 400); // fără opt-in
+  await assert.rejects(call('/api/fitcheck', { token: a.token, method: 'POST', body: { image: jpgData, ...inside, category: 'solo', enterContest: true } }), e => e.status === 400);
+  const e1 = await call('/api/fitcheck', { token: a.token, method: 'POST', body: { image: jpgData, ...inside, category: 'boys', enterContest: true } });
+  const e2 = await call('/api/fitcheck', { token: a.token, method: 'POST', body: { image: jpgData, ...inside, category: 'boys', enterContest: true } });
+  assert.equal(e2.replaced, true);
+  const fb = await call('/api/fitcheck?category=boys', { token: b.token }); assert.equal(fb.fits.length, 1); assert.equal(fb.fits[0].id, e2.id); assert.ok(fb.day.endsAt > Date.now());
+  assert.equal((await call('/api/fitcheck?category=girls')).fits.length, 0); ok('Fit of the Day: o înscriere pe zi, înlocuirea păstrează una singură');
+  const saved = Buffer.from(await (await fetch(B + fb.fits[0].img)).arrayBuffer());
+  assert.ok(!saved.includes(Buffer.from('Exif'))); ok('Fit of the Day: EXIF eliminat pe server');
+  await assert.rejects(call(`/api/fitcheck/${e2.id}/like`, { token: a.token, method: 'POST' }), e => e.status === 409);
+  assert.equal((await call(`/api/fitcheck/${e2.id}/like`, { token: b.token, method: 'POST' })).votes, 1);
+  assert.equal((await call(`/api/fitcheck/${e2.id}/like`, { token: b.token, method: 'POST' })).votes, 0);
+  assert.equal((await call(`/api/fitcheck/${e2.id}/like`, { token: b.token, method: 'POST' })).votes, 1);
+  assert.equal((await call('/api/fitcheck?category=boys', { token: b.token })).fits[0].likedByMe, true); ok('Fit of the Day: like toggle, unul de persoană, nu la propria poză');
+  await call(`/api/fits/${e2.id}/report`, { token: b.token, method: 'POST' });
+  assert.equal((await call('/api/staff/fits?key=test-key')).fits[0].id, e2.id); ok('Fit of the Day: poza raportată apare în dispecerat');
+  await assert.rejects(call('/api/fitcheck/next-day', { token: a.token, method: 'POST' }), e => e.status === 403);
+  await call('/api/me/demo', { token: a.token, method: 'POST', body: { on: true } });
+  const fw1 = await call('/api/fitcheck/next-day', { token: a.token, method: 'POST' });
+  assert.equal(fw1.today.n, 3); assert.equal(fw1.current.day, 2); assert.equal(fw1.current.boys.id, e2.id); assert.equal(fw1.current.boys.votes, 1); assert.ok(!fw1.current.boys.demo); assert.ok(fw1.current.girls.demo);
+  assert.equal((await call('/api/fitcheck?category=boys')).fits.length, 0);
+  await assert.rejects(call(`/api/fitcheck/${e2.id}/like`, { token: b.token, method: 'POST' }), e => e.status === 409);
+  assert.ok((await call('/api/me', { token: a.token })).user.badges.some(x => x.kind === 'fotd' && x.day === 2));
+  await call('/api/me/demo', { token: a.token, method: 'POST', body: { on: false } });
+  ok('Fit of the Day: ziua nouă îngheață câștigătorii, dă insigna și golește runda');
+
   await call('/api/scores', { token: a.token, method: 'POST', body: { league: 120, quiz: 640 } });
   await call('/api/scores', { token: b.token, method: 'POST', body: { league: 180, quiz: 300 } });
   const lb = await call('/api/leaderboard', { token: a.token });
@@ -200,6 +231,24 @@ try {
   assert.ok(!(await call('/api/discover', { token: stranger.token })).people.some(p => p.handle === disc[1].handle)); ok('blocare');
   const going = await call('/api/going/kairo', { token: stranger.token }); assert.ok(going.count >= 3); ok(`${going.count} persoane merg la KAIRO`);
   const tg = await call('/api/squads', { token: t.token }); assert.ok(tg.squads.length >= 2 && tg.squads[0].meet); ok('contul de test are grupuri demo și punct de întâlnire');
+  // portofel: sold pe server, transfer între prieteni, idempotență, validări, notificare live
+  const w0 = await call('/api/wallet/sync', { token: u1.token, method: 'POST', body: { balance: 80, tx: [] } });
+  assert.equal(w0.balance, 80); assert.equal((await call('/api/wallet/sync', { token: u1.token, method: 'POST', body: { balance: 9999 } })).balance, 80); ok('soldul din telefon se preia o singură dată');
+  const tk = 'top-' + Date.now();
+  await call('/api/wallet/topup', { token: u1.token, method: 'POST', body: { amount: 100, method: 'apple', idempotencyKey: tk } });
+  assert.equal((await call('/api/wallet/topup', { token: u1.token, method: 'POST', body: { amount: 100, method: 'apple', idempotencyKey: tk } })).balance, 180); ok('încărcare idempotentă');
+  for (const [amount, code] of [[0, 400], [-5, 400], [1.234, 400], [5000, 400], [181, 409]]) await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount, idempotencyKey: 'x' + amount } }), e => e.status === code);
+  await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u1.id, amount: 5, idempotencyKey: 'self' } }), e => e.status === 400);
+  await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: stranger.id, amount: 5, idempotencyKey: 'str' } }), e => e.status === 403); ok('sume invalide, peste sold, către tine sau către un străin: refuzate');
+  const xk = 'xf-' + Date.now();
+  const [ra, rb] = await Promise.all([1, 2].map(() => call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount: 25, note: 'Split <burger>', idempotencyKey: xk } })));
+  assert.equal(ra.balance, 155); assert.equal(rb.balance, 155); ok('dublu-click: un singur transfer');
+  const live = await s2.wait('wallet'); assert.equal(live.received.amount, 25); assert.equal(live.received.note, 'Split burger'); assert.equal(live.balance, 25); ok('destinatarul primește live soldul și notificarea');
+  assert.equal((await call('/api/wallet', { token: u2.token })).tx[0].kind, 'received'); assert.equal((await call('/api/wallet', { token: u1.token })).tx[0].kind, 'sent'); ok('istoric la ambii');
+  for (let i = 0; i < 9; i++) await call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount: 1, idempotencyKey: 'rl' + i } });
+  await assert.rejects(call('/api/wallet/transfer', { token: u1.token, method: 'POST', body: { toUserId: u2.id, amount: 1, idempotencyKey: 'rl-x' } }), e => e.status === 429); ok('maxim 10 transferuri pe minut');
+  await assert.rejects(call('/api/wallet/charge', { token: u2.token, method: 'POST', body: { amount: 999, what: 'Bar', idempotencyKey: 'c1' } }), e => e.status === 409);
+  assert.equal((await call('/api/wallet/charge', { token: u2.token, method: 'POST', body: { amount: 12, what: 'Bar', idempotencyKey: 'c2' } })).balance, 22); ok('plată din sold cu verificare pe server');
   s1.close(); s2.close();
   sa.close(); sb.close();
   console.log('\nToate testele au trecut.');

@@ -7,7 +7,7 @@ import { badWord } from './badwords.js';
 import { state, save, emit, on, setClock } from './store.js';
 import * as N from './net.js';
 import { icon, logoUrl, artistPhoto, qrSvg } from './art.js';
-import { $, $$, esc, openSheet, closeSheet, openPage, toast, haptic } from './ui.js';
+import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
 
 export const PARTNERS = [
   { id: 'vyra', name: 'VYRA', full: 'VYRA Music & Arts Festival', dates: '8 – 11 iulie 2027', place: 'Litoral', genres: ['Electronic', 'Hip-hop', 'Pop'], colors: ['#d6ff54', '#7b2cf5', '#ff55bb'], photo: 'kairo', status: 'live', prefix: 'VYRA', from: 649, logo: true },
@@ -49,19 +49,46 @@ export function festAccount(id = state.activeFest || 'vyra') {
   return state.festAccounts[id];
 }
 export const balance = (id) => festAccount(id).balance;
-export function charge(amount, what, id) {
+// soldul VYRA e pe server; aici doar îl afișăm (cache care se suprascrie mereu cu răspunsul serverului)
+function applyWallet(w) {
+  if (!w) return;
+  const a = festAccount('vyra');
+  a.balance = w.balance;
+  a.tx = (w.tx || []).map(x => ({ t: x.t, amount: x.amount, what: x.what, kind: x.kind, peer: x.peer || null, note: x.note || '' }));
+  a.server = true; save(); emit('wallet'); setTimeout(persistUser, 0);
+}
+export async function syncWallet() {
+  if (!N.walletReady()) return;
+  try {
+    let w = await N.getWallet();
+    if (!w.seeded) { const a = festAccount('vyra'); w = await N.syncWallet(a.balance || 0, a.tx || []); }
+    applyWallet(w);
+  } catch { }
+}
+on('net:hello', () => syncWallet());
+on('net:wallet', d => {
+  applyWallet(d);
+  if (d.received) { haptic([20, 40, 20]); toast(`Ai primit ${lei(d.received.amount)} de la ${d.received.from.name.split(' ')[0]}`, d.received.note ? `„${d.received.note}”` : 'Soldul brățării s-a actualizat.'); }
+});
+// plată din sold (comenzi): pe server dacă e conectat, altfel local (mod demo)
+export async function charge(amount, what, id) {
+  if (N.walletReady() && (!id || id === 'vyra')) {
+    try { applyWallet(await N.payWallet(amount, what)); return true; }
+    catch (e) { if (e.status !== 409) toast('Plata nu a mers', e.message); return false; }
+  }
   const a = festAccount(id);
   if (a.balance < amount) return false;
   a.balance = Math.round((a.balance - amount) * 100) / 100;
-  a.tx.unshift({ t: Date.now(), amount: -amount, what });
+  a.tx.unshift({ t: Date.now(), amount: -amount, what, kind: 'pay' });
   a.tx = a.tx.slice(0, 40); save(); emit('wallet');
   return true;
 }
-function credit(amount, what, id) {
+async function credit(amount, what, id, method) {
+  if (N.walletReady() && (!id || id === 'vyra')) { applyWallet(await N.topUp(amount, method)); return; }
   const a = festAccount(id);
   setTimeout(persistUser, 0);
   a.balance = Math.round((a.balance + amount) * 100) / 100;
-  a.tx.unshift({ t: Date.now(), amount, what });
+  a.tx.unshift({ t: Date.now(), amount, what, kind: 'topup' });
   a.tx = a.tx.slice(0, 40); save(); emit('wallet');
 }
 const ticketFor = id => state.tickets.find(t => t.fest === id);
@@ -92,8 +119,9 @@ export function openTopUp({ need = 0, then } = {}) {
     $('[data-pay]', sh).onclick = e => {
       if (amt < 10) { toast('Suma minimă e 10 lei'); return; }
       const b = e.currentTarget; b.disabled = true; b.innerHTML = `<span class="spin"></span>${method === 'apple' ? 'Confirmă cu Face ID…' : 'Se procesează…'}`;
-      setTimeout(() => {
-        credit(amt, method === 'apple' ? 'Încărcare Apple Pay' : 'Încărcare card •• 4242');
+      setTimeout(async () => {
+        try { await credit(amt, method === 'apple' ? 'Încărcare Apple Pay' : 'Încărcare card •• 4242', undefined, method); }
+        catch (err) { b.disabled = false; b.textContent = `Încarcă ${lei(amt)}`; toast('Încărcarea nu a mers', err.message); return; }
         haptic([15, 30, 15]);
         b.classList.add('done'); b.innerHTML = `${icon('check', 18)}Sold nou: ${lei(a.balance)}`;
         setTimeout(() => { closeSheet(); toast('Sold încărcat', `+${lei(amt)} pe brățara ${FESTIVAL.name}`); then?.(); }, 850);
@@ -115,19 +143,103 @@ export function openWallet() {
         <p class="pc-bal" data-bal>${lei(a.balance)}</p>
         <div class="pc-foot">${avatarHtml(a.photo || state.account?.photo, state.account?.name, 'sm')}<span class="grow"><b>${esc(state.account?.name || 'Participant')}</b><small>${esc(tk?.type || 'Bilet')} · brățară legată</small></span><span class="pc-powered">powered by<b>FestOS</b></span></div>
       </div>
-      <div class="wallet-actions">
-        <button data-topup>${icon('plus', 22)}<span>Încarcă</span></button>
-        <button data-ticket>${icon('ticket', 22)}<span>Biletul</span></button>
-        <button data-hub>${icon('grid', 22)}<span>Festivaluri</span></button>
+      <div class="wallet-main">
+        <button class="wm-top" data-topup>${icon('plus', 20)}Încarcă bani</button>
+        <button class="wm-send" data-send>${icon('send', 19)}Trimite prietenilor</button>
       </div>
-      <div class="section"><div class="section-head"><h2>Tranzacții</h2></div>
-        <div class="card list tx-list">${a.tx.length ? a.tx.map(x => `<div><span class="tx-ic ${x.amount > 0 ? 'in' : ''}">${icon(x.amount > 0 ? 'plus' : 'bag', 17)}</span><span class="grow"><h3>${esc(x.what)}</h3><p class="mute" style="font-size:12.5px">${new Date(x.t).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p></span><b class="${x.amount > 0 ? 'pos' : ''}">${x.amount > 0 ? '+' : '−'}${lei(Math.abs(x.amount))}</b></div>`).join('') : '<p class="mute" style="padding:6px 2px">Nicio tranzacție încă. Încarcă soldul și plătești cu brățara la orice bar.</p>'}</div></div>
-      <p class="note" style="margin-top:18px">Plătești cu brățara sau din aplicație la comenzile fără coadă. Ce rămâne se returnează automat după festival.</p>`;
+      <div class="wallet-sub"><button data-ticket>${icon('ticket', 17)}Biletul</button><button data-hub>${icon('grid', 17)}Festivaluri</button></div>
+      <div class="section"><div class="section-head"><h2>Activitate recentă</h2></div>
+        <div class="card list tx-list">${a.tx.length ? a.tx.slice(0, 30).map(txRow).join('') : '<p class="mute" style="padding:6px 2px">Nicio tranzacție încă.</p>'}</div></div>
+      <p class="note" style="margin-top:18px">${a.server ? 'Soldul e păstrat de FestOS și se actualizează live. ' : 'Mod demo: sold simulat în telefon. '}Încărcările sunt simulate (demo). Ce rămâne se returnează automat după festival.</p>`;
     $('[data-topup]', body).onclick = () => openTopUp({ then: draw });
+    $('[data-send]', body).onclick = () => openSend();
     $('[data-ticket]', body).onclick = () => openTicket();
     $('[data-hub]', body).onclick = () => openHub();
   };
   draw();
+  const off = on('wallet', () => { if (body.isConnected) draw(); else off?.(); });
+  syncWallet();
+}
+// un rând din istoric: încărcare, plată, transfer trimis / primit
+function txRow(x) {
+  const k = x.kind || (x.amount > 0 ? 'topup' : 'pay');
+  const ic = { topup: 'plus', pay: 'bag', sent: 'send', received: 'download' }[k] || 'bag';
+  const pic = (k === 'sent' || k === 'received') && x.peer ? avatarHtml(x.peer.photo ? N.media(x.peer.photo) : null, x.peer.name, 'tx-ava') : `<span class="tx-ic ${x.amount > 0 ? 'in' : ''}">${icon(ic, 17)}</span>`;
+  const when = new Date(x.t).toLocaleString('ro-RO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return `<div class="tx-${k}">${pic}<span class="grow"><h3>${esc(x.what)}</h3><p class="mute" style="font-size:12.5px">${when}${x.note ? ` · „${esc(x.note)}”` : ''}</p></span><b class="${x.amount > 0 ? 'pos' : ''}">${x.amount > 0 ? '+' : '−'}${lei(Math.abs(x.amount))}</b></div>`;
+}
+
+// ---------------------------------------------------------------- Trimite prietenilor
+const MAX_XFER = 1000;
+function recipients() {
+  const m = new Map();
+  for (const f of N.net.friends || []) m.set(f.id, { id: f.id, name: f.name, handle: f.handle, photo: f.photo ? N.media(f.photo) : null, color: f.color });
+  for (const o of N.others?.() || []) if (!m.has(o.id)) m.set(o.id, { id: o.id, name: o.name, handle: o.handle, photo: o.photo ? N.media(o.photo) : null, color: o.color });
+  return [...m.values()];
+}
+export function openSend({ to = null } = {}) {
+  const a = festAccount('vyra');
+  if (!(a.balance > 0)) {
+    const sh = openSheet(`<h2>Soldul tău e 0 lei</h2><p class="mute" style="margin:6px 0 16px">Încarcă brățara ca să le poți trimite bani prietenilor.</p><button class="btn block" data-top>${icon('plus', 18)}Încarcă bani</button>`);
+    $('[data-top]', sh).onclick = () => { closeSheet(); setTimeout(() => openTopUp({ then: () => openSend({ to }) }), 300); };
+    return;
+  }
+  if (!N.walletReady()) { toast('Ai nevoie de conexiune', 'Transferurile trec prin serverul FestOS. Încearcă din nou când ai semnal.'); return; }
+  const people = recipients();
+  let sel = to ? people.find(p => p.id === to) || null : null, amount = 0, note = '', q = '', key = null, sending = false;
+  const step1 = () => {
+    const list = people.filter(p => !q || p.name.toLowerCase().includes(q) || (p.handle || '').includes(q.replace(/^@/, '')));
+    const ok = sel && amount > 0 && amount <= a.balance && amount <= MAX_XFER;
+    const err = amount > a.balance ? 'Mai mult decât ai pe brățară.' : amount > MAX_XFER ? `Maxim ${MAX_XFER} lei per transfer.` : '';
+    const sh = openSheet(`<h2>Trimite prietenilor</h2>
+      ${people.length ? `
+        <label class="field xf-search"><span class="sr-only">Caută</span><input data-q placeholder="Caută după nume sau @handle" value="${esc(q)}" autocomplete="off"></label>
+        <div class="xf-people">${list.map(p => `<button data-to="${esc(p.id)}" aria-pressed="${sel?.id === p.id}">${avatarHtml(p.photo, p.name, 'xf-ava')}<b>${esc(p.name.split(' ')[0])}</b>${p.handle ? `<small>@${esc(p.handle)}</small>` : ''}</button>`).join('') || '<p class="mute" style="padding:8px">Nimeni cu numele ăsta.</p>'}</div>
+        <div class="amt-big"><input data-amt inputmode="decimal" value="${amount || ''}" placeholder="0" aria-label="Sumă"><span>lei</span></div>
+        <div class="amt-chips">${[15, 25, 50, 100].map(v => `<button class="chip" data-v="${v}" aria-pressed="${amount === v}">${v} lei</button>`).join('')}</div>
+        <p class="xf-avail ${err ? 'bad' : ''}">${err || `Sold disponibil: ${lei(a.balance)}`}</p>
+        <label class="field" style="margin-top:10px"><span>Notă (opțional)</span><input data-note maxlength="40" value="${esc(note)}" placeholder="ex. Pentru bere"></label>
+        <div class="chips" style="margin-top:8px">${['Pentru bere', 'Split Food Court', 'Mulțumesc!'].map(n => `<button class="chip" data-n="${n}">${n}</button>`).join('')}</div>
+        <button class="btn block" style="margin-top:16px" data-next ${ok ? '' : 'disabled'}>Continuă</button>`
+      : `<div class="xf-empty">${icon('users', 30)}<p class="mute">Încă nu ai prieteni în FestOS. Adaugă-i după @handle sau găsește oameni noi în Descoperă.</p><button class="btn" data-social>Adaugă prieteni</button></div>`}`);
+    $('[data-social]', sh)?.addEventListener('click', () => { closeSheet(); closePage?.(); state.socialTab = 'discover'; save(); location.hash = '#squad'; });
+    if (!people.length) return;
+    const qi = $('[data-q]', sh); qi.oninput = () => { q = qi.value.trim().toLowerCase(); const pos = qi.selectionStart; step1(); const n = $('[data-q]'); n?.focus(); n?.setSelectionRange(pos, pos); };
+    $$('[data-to]', sh).forEach(b => b.onclick = () => { sel = people.find(p => p.id === b.dataset.to); haptic(5); step1(); });
+    const ai = $('[data-amt]', sh);
+    const upd = () => {
+      const v = ai.value.replace(',', '.').replace(/[^\d.]/g, ''); amount = Math.floor(parseFloat(v || '0') * 100) / 100 || 0;
+      const e2 = amount > a.balance ? 'Mai mult decât ai pe brățară.' : amount > MAX_XFER ? `Maxim ${MAX_XFER} lei per transfer.` : '';
+      const av = $('.xf-avail', sh); av.textContent = e2 || `Sold disponibil: ${lei(a.balance)}`; av.classList.toggle('bad', !!e2);
+      $('[data-next]', sh).disabled = !(sel && amount > 0 && amount <= a.balance && amount <= MAX_XFER);
+      $$('[data-v]', sh).forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === amount));
+    };
+    ai.oninput = upd;
+    $$('[data-v]', sh).forEach(b => b.onclick = () => { amount = +b.dataset.v; ai.value = amount; upd(); });
+    const ni = $('[data-note]', sh); ni.oninput = () => { note = ni.value; };
+    $$('[data-n]', sh).forEach(b => b.onclick = () => { note = b.dataset.n; ni.value = note; });
+    $('[data-next]', sh).onclick = () => { note = ni.value.trim().slice(0, 40); key = N.newKey(); step2(); };
+  };
+  // pasul 2: confirmare explicită; aceeași cheie de idempotență pentru orice re-apăsare
+  const step2 = () => {
+    const sh = openSheet(`<button class="link-btn xf-back" data-back>${icon('chev', 16)} Înapoi</button>
+      <div class="xf-sum">${avatarHtml(sel.photo, sel.name, 'xf-ava big')}<b>${esc(sel.name)}</b>${sel.handle ? `<small>@${esc(sel.handle)}</small>` : ''}
+        <p class="xf-amt">${lei(amount)}</p>${note ? `<p class="xf-note">„${esc(note)}”</p>` : ''}</div>
+      <div class="kv"><span>Sold rămas după transfer</span><b>${lei(Math.round((a.balance - amount) * 100) / 100)}</b></div>
+      <button class="btn block" style="margin-top:16px" data-go>Confirmă și trimite ${lei(amount)}</button>`);
+    $('[data-back]', sh).onclick = step1;
+    const go = $('[data-go]', sh);
+    go.onclick = async () => {
+      if (sending) return; sending = true;
+      go.disabled = true; go.innerHTML = '<span class="spin"></span>Se trimite…';
+      try {
+        const r = await N.transfer(sel.id, amount, note, key);
+        applyWallet(r); haptic([15, 40, 15]); closeSheet();
+        toast(`Ai trimis ${lei(amount)} către ${sel.name.split(' ')[0]}`, note ? `„${note}”` : 'Banii au ajuns instant pe brățara lui.');
+      } catch (e) { sending = false; go.disabled = false; go.textContent = `Confirmă și trimite ${lei(amount)}`; toast('Transferul nu a mers', e.message); }
+    };
+  };
+  step1();
 }
 
 export function openTicket(id = state.activeFest || 'vyra') {
@@ -668,6 +780,8 @@ export function openFest(id) {
 }
 
 // ---------------------------------------------------------------- social: profil, @handle, prieteni
+// insigna „Fit of the Day” (câștigător la Băieți sau Fete, într-o zi de festival)
+const fotdBadges = list => { const b = (list || []).filter(x => x.kind === 'fotd'); return b.length ? `<div class="pf-badges">${b.map(x => `<span class="pf-badge">${icon('crown', 14)}Fit of the Day · ${x.category === 'girls' ? 'Fete' : 'Băieți'} · Ziua ${x.day}</span>`).join('')}</div>` : ''; };
 const ava = (u, cls = '') => u.photo ? `<img class="ava ${cls}" src="${u.photo}" alt="">` : `<span class="ava ${cls}" style="background:${u.color || '#2a2140'};color:#0b0612">${esc((u.name || '?').trim()[0]?.toUpperCase() || '?')}</span>`;
 const online = () => N.net.ok && !!N.net.user;
 function friendStatus(f) {
@@ -694,6 +808,7 @@ export function profile() {
       <div class="pf-head">${ava({ ...a, color: '#d6ff54' }, 'xl')}
         <h1>${esc(a.name)}</h1><p class="pf-handle">${a.handle ? `@${esc(a.handle)}` : 'fără handle'}</p>${a.bio ? `<p class="pf-bio">${esc(a.bio)}</p>` : ''}</div>
       <div class="pf-stats"><div><b>${new Set([...past, ...upcoming]).size}</b><span>festivaluri</span></div><div><b data-fcount>${N.net.friends.length}</b><span>prieteni</span></div><div><b>${state.tickets.length}</b><span>${state.tickets.length === 1 ? 'bilet' : 'bilete'} 2027</span></div></div>
+      ${fotdBadges(N.net.user?.badges)}
       <div class="btn-row"><button class="btn ghost" data-edit>${icon('pen', 16)}Editează profilul</button><button class="btn ghost" data-share>${icon('share', 16)}Distribuie</button></div>
       <div class="hub-sec-head"><h2>Festivalurile mele</h2><button data-pickf>${icon('plus', 16)}Adaugă</button></div>
       <div class="pf-fests">${upcoming.map(id => `<button class="pf-fest" data-fest="${id}">${brandTile(id)}<b>${esc(BRANDS[id]?.name || id)}</b><small class="lime">2027 · ai bilet</small></button>`).join('')}
@@ -767,7 +882,7 @@ function bindRows(el) {
   });
   $$('[data-no]', el).forEach(b => b.onclick = async () => { await N.removeFriend(b.dataset.no).catch(() => { }); });
 }
-async function personSheet(handle) {
+export async function personSheet(handle) {
   const sh = openSheet(`<div class="pf-sheet"><p class="mute"><span class="spin"></span> Se încarcă @${esc(handle)}…</p></div>`);
   let f; try { f = await N.person(handle); } catch (e) { sh.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
   const mine = new Set([...(state.account?.fests || []), ...state.tickets.map(t => t.fest)]);
@@ -777,6 +892,7 @@ async function personSheet(handle) {
     sh.innerHTML = `<div class="pf-sheet">
       <div class="pf-head sm">${ava(f, 'xl')}${f.loc ? '<i class="fr-live big"></i>' : ''}<h2>${esc(f.name)}</h2><p class="pf-handle">@${esc(f.handle)}</p>${f.bio ? `<p class="pf-bio">${esc(f.bio)}</p>` : ''}</div>
       <div class="pf-stats"><div><b>${(f.fests || []).length}</b><span>festivaluri</span></div><div><b>${f.friends}</b><span>prieteni</span></div><div><b>${common.length}</b><span>în comun</span></div></div>
+      ${fotdBadges(f.badges)}
       ${f.friend ? `<div class="pf-status ${st.live ? 'on' : ''}">${icon(st.live ? 'pin' : 'calendar', 16)}<span class="grow">${esc(st.txt)}</span>${f.loc ? `<button class="btn small" data-map>${icon('map', 15)}Vezi pe hartă</button>` : ''}</div>` : f.going ? `<div class="pf-status">${icon('calendar', 16)}<span class="grow">Merge la ${esc(BRANDS[f.going]?.name || f.going)}</span></div>` : ''}
       ${(f.fests || []).length ? `<p class="fr-h">Festivaluri</p><div class="pf-fests sm">${f.fests.map(id => `<div class="pf-fest">${brandTile(id)}<b>${esc(BRANDS[id]?.name || id)}</b>${common.includes(id) ? '<small class="lime">și tu</small>' : ''}</div>`).join('')}</div>` : ''}
       <div style="margin-top:18px">${f.friend ? `<button class="btn block ghost" data-rm>Elimină din prieteni</button>`

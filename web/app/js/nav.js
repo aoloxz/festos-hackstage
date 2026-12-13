@@ -7,7 +7,8 @@
 import { POIS, STAGES, POI_TYPES } from './data.js';
 import { state, save, emit, route, now, fmt, queue } from './store.js';
 import { icon } from './art.js';
-import { $, esc, toast, haptic } from './ui.js';
+import { $, esc, toast, haptic, openSheet } from './ui.js';
+import { placePhoto } from './places.js';
 
 let ctx = null;   // { map(): map2d, root(): elementul #map, onArrive(dest) }
 let nav = null;   // destinația curentă
@@ -67,6 +68,16 @@ export function maneuvers(pts, dest) {
 }
 
 function ui() { return ctx.root().querySelector('.nav-ui'); }
+
+// poza reală a locului, mică, tot traseul: un reper ca să-l recunoști când ajungi (atingi = mare)
+function navPhoto(cls = '') {
+  const src = placePhoto(nav);
+  return src ? `<button class="nc-photo ${cls}" data-nphoto aria-label="Poza locului: ${esc(nav.name)}"><img src="${src}" alt="" onerror="this.parentNode.remove()"></button>` : '';
+}
+function bindPhoto(root) {
+  const b = root.querySelector('[data-nphoto]'); if (!b) return;
+  b.onclick = () => openSheet(`<p class="mute" style="font-size:13px">Așa arată locul unde mergi</p><h2 style="margin:4px 0 12px">${esc(nav?.name || '')}</h2><img class="place-photo-big" src="${placePhoto(nav)}" alt="${esc(nav?.name || '')}">`);
+}
 
 export function startNav(dest) {
   stopSim();
@@ -153,6 +164,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
       <button class="fab nav-recenter" aria-label="Recentrează">${icon('recenter', 20)}</button>
       <div class="nav-card">
         <div class="row">
+          ${navPhoto()}
           <div class="grow">
             <div class="nc-eta"><b></b><span></span></div>
             <p class="nc-dest"><i style="background:${nav.color || '#ff2e97'}"></i>${esc(nav.name)}${nav.sub ? ` <span>· ${esc(nav.sub)}</span>` : ''}</p>
@@ -166,6 +178,7 @@ function render(r = route([state.me.x, state.me.y], nav.to)) {
         </div>
       </div>`;
     root.querySelector('[data-nend]').onclick = () => { stopNav(); haptic(10); };
+    bindPhoto(root);
     root.querySelector('[data-nsim]').onclick = toggleSim;
     root.querySelector('.nav-recenter').onclick = () => {
       nav.follow = true; nav.panned = false; root.querySelector('.nav-recenter').classList.remove('on');
@@ -202,7 +215,7 @@ function arrive() {
   const extra = ctx.arrivalActions?.(nav, p) || [];
   ui().innerHTML = `
     <div class="nav-banner arrived">
-      <div class="nb-main"><span class="nb-ic ok">${icon('check', 30)}</span>
+      <div class="nb-main">${navPhoto('arr') || `<span class="nb-ic ok">${icon('check', 30)}</span>`}
         <div class="grow"><b class="nb-dist">Ai ajuns</b><p class="nb-text">${esc(nav.name)}</p></div></div>
     </div>
     <div class="nav-card">
@@ -211,6 +224,7 @@ function arrive() {
     </div>`;
   ui().querySelectorAll('[data-xa]').forEach(b => b.onclick = () => { const e = extra[+b.dataset.xa]; stopNav(); e.run(); });
   ui().querySelector('[data-nend]').onclick = () => stopNav();
+  bindPhoto(ui());
   arrivedT = setTimeout(() => { if (nav?.arrived && !extra.length) stopNav(); }, 6000);
 }
 
