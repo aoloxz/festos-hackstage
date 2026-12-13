@@ -668,6 +668,8 @@ export function openFest(id) {
 }
 
 // ---------------------------------------------------------------- social: profil, @handle, prieteni
+// insigna „Fit of the Day” (câștigător la Băieți sau Fete, într-o zi de festival)
+const fotdBadges = list => { const b = (list || []).filter(x => x.kind === 'fotd'); return b.length ? `<div class="pf-badges">${b.map(x => `<span class="pf-badge">${icon('crown', 14)}Fit of the Day · ${x.category === 'girls' ? 'Fete' : 'Băieți'} · Ziua ${x.day}</span>`).join('')}</div>` : ''; };
 const ava = (u, cls = '') => u.photo ? `<img class="ava ${cls}" src="${u.photo}" alt="">` : `<span class="ava ${cls}" style="background:${u.color || '#2a2140'};color:#0b0612">${esc((u.name || '?').trim()[0]?.toUpperCase() || '?')}</span>`;
 const online = () => N.net.ok && !!N.net.user;
 function friendStatus(f) {
@@ -694,6 +696,7 @@ export function profile() {
       <div class="pf-head">${ava({ ...a, color: '#d6ff54' }, 'xl')}
         <h1>${esc(a.name)}</h1><p class="pf-handle">${a.handle ? `@${esc(a.handle)}` : 'fără handle'}</p>${a.bio ? `<p class="pf-bio">${esc(a.bio)}</p>` : ''}</div>
       <div class="pf-stats"><div><b>${new Set([...past, ...upcoming]).size}</b><span>festivaluri</span></div><div><b data-fcount>${N.net.friends.length}</b><span>prieteni</span></div><div><b>${state.tickets.length}</b><span>${state.tickets.length === 1 ? 'bilet' : 'bilete'} 2027</span></div></div>
+      ${fotdBadges(N.net.user?.badges)}
       <div class="btn-row"><button class="btn ghost" data-edit>${icon('pen', 16)}Editează profilul</button><button class="btn ghost" data-share>${icon('share', 16)}Distribuie</button></div>
       <div class="hub-sec-head"><h2>Festivalurile mele</h2><button data-pickf>${icon('plus', 16)}Adaugă</button></div>
       <div class="pf-fests">${upcoming.map(id => `<button class="pf-fest" data-fest="${id}">${brandTile(id)}<b>${esc(BRANDS[id]?.name || id)}</b><small class="lime">2027 · ai bilet</small></button>`).join('')}
@@ -767,7 +770,7 @@ function bindRows(el) {
   });
   $$('[data-no]', el).forEach(b => b.onclick = async () => { await N.removeFriend(b.dataset.no).catch(() => { }); });
 }
-async function personSheet(handle) {
+export async function personSheet(handle) {
   const sh = openSheet(`<div class="pf-sheet"><p class="mute"><span class="spin"></span> Se încarcă @${esc(handle)}…</p></div>`);
   let f; try { f = await N.person(handle); } catch (e) { sh.innerHTML = `<p class="mute">${esc(e.message)}</p>`; return; }
   const mine = new Set([...(state.account?.fests || []), ...state.tickets.map(t => t.fest)]);
@@ -777,6 +780,7 @@ async function personSheet(handle) {
     sh.innerHTML = `<div class="pf-sheet">
       <div class="pf-head sm">${ava(f, 'xl')}${f.loc ? '<i class="fr-live big"></i>' : ''}<h2>${esc(f.name)}</h2><p class="pf-handle">@${esc(f.handle)}</p>${f.bio ? `<p class="pf-bio">${esc(f.bio)}</p>` : ''}</div>
       <div class="pf-stats"><div><b>${(f.fests || []).length}</b><span>festivaluri</span></div><div><b>${f.friends}</b><span>prieteni</span></div><div><b>${common.length}</b><span>în comun</span></div></div>
+      ${fotdBadges(f.badges)}
       ${f.friend ? `<div class="pf-status ${st.live ? 'on' : ''}">${icon(st.live ? 'pin' : 'calendar', 16)}<span class="grow">${esc(st.txt)}</span>${f.loc ? `<button class="btn small" data-map>${icon('map', 15)}Vezi pe hartă</button>` : ''}</div>` : f.going ? `<div class="pf-status">${icon('calendar', 16)}<span class="grow">Merge la ${esc(BRANDS[f.going]?.name || f.going)}</span></div>` : ''}
       ${(f.fests || []).length ? `<p class="fr-h">Festivaluri</p><div class="pf-fests sm">${f.fests.map(id => `<div class="pf-fest">${brandTile(id)}<b>${esc(BRANDS[id]?.name || id)}</b>${common.includes(id) ? '<small class="lime">și tu</small>' : ''}</div>`).join('')}</div>` : ''}
       <div style="margin-top:18px">${f.friend ? `<button class="btn block ghost" data-rm>Elimină din prieteni</button>`

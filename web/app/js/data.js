@@ -177,12 +177,12 @@ export const QUIZ = [
 
 // fit-uri demo pe categorii (poze reale de la Fit Check): solo = 1 persoană, duo = 2, grup = 3+
 export const FITS = [
-  { id: 'fit-solo1', user: 'ana.mrc', votes: 418, img: '../assets/fits/solo-1.webp', category: 'solo' },
-  { id: 'fit-solo2', user: 'vlad.cargo', votes: 377, img: '../assets/fits/solo-2.webp', category: 'solo' },
-  { id: 'fit-solo3', user: 'denisa.blue', votes: 351, img: '../assets/fits/solo-3.webp', category: 'solo' },
-  { id: 'fit-solo4', user: 'tudor.92', votes: 264, img: '../assets/fits/solo-4.webp', category: 'solo' },
-  { id: 'fit-solo5', user: 'rares.linen', votes: 203, img: '../assets/fits/solo-5.webp', category: 'solo' },
-  { id: 'fit-solo6', user: 'ilinca.plaid', votes: 171, img: '../assets/fits/solo-6.webp', category: 'solo' },
+  { id: 'fit-solo1', user: 'ana.mrc', votes: 418, img: '../assets/fits/solo-1.webp', category: 'solo', gender: 'girls' },
+  { id: 'fit-solo2', user: 'vlad.cargo', votes: 377, img: '../assets/fits/solo-2.webp', category: 'solo', gender: 'boys' },
+  { id: 'fit-solo3', user: 'denisa.blue', votes: 351, img: '../assets/fits/solo-3.webp', category: 'solo', gender: 'girls' },
+  { id: 'fit-solo4', user: 'tudor.92', votes: 264, img: '../assets/fits/solo-4.webp', category: 'solo', gender: 'boys' },
+  { id: 'fit-solo5', user: 'rares.linen', votes: 203, img: '../assets/fits/solo-5.webp', category: 'solo', gender: 'boys' },
+  { id: 'fit-solo6', user: 'ilinca.plaid', votes: 171, img: '../assets/fits/solo-6.webp', category: 'solo', gender: 'girls' },
   { id: 'fit-duo1', user: 'maria&alex', votes: 395, img: '../assets/fits/duo-1.webp', category: 'duo' },
   { id: 'fit-duo2', user: 'bia_si_ioana', votes: 338, img: '../assets/fits/duo-2.webp', category: 'duo' },
   { id: 'fit-duo3', user: 'mihnea.duo', votes: 246, img: '../assets/fits/duo-3.webp', category: 'duo' },

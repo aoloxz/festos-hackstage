@@ -13,6 +13,7 @@ import { openSearch, initSearch } from './search.js';
 import { setlistsFor, fmtDate } from './setlists.js';
 import * as Nav from './nav.js';
 import * as play from './play.js';
+import * as F from './fotd.js';
 import * as N from './net.js';
 import { initSocial, renderSocial, artistSocial, updateBadges, syncArtists, openConversation, ava as sxAva } from './social.js';
 const { net } = N;
@@ -142,6 +143,7 @@ function renderHome() {
   const fa = festAccount();
   const body = $('[data-home-body]', el);
   body.innerHTML = `
+    <div data-fotd-home>${F.heroHtml(F.cached()?.current, { cls: 'home' })}</div>
     <div class="wallet-strip">
       <button class="ws-main" data-wallet>${state.account?.photo || fa.photo ? `<img class="ava sm" src="${fa.photo || state.account.photo}" alt="">` : `<span class="ws-ic">${icon('wallet', 20)}</span>`}<span class="grow"><small>Sold brățară</small><b>${fa.balance.toLocaleString('ro-RO')} lei</b></span></button>
       <button class="ws-btn" data-topup aria-label="Încarcă soldul">${icon('plus', 20)}<span>Încarcă</span></button>
@@ -191,7 +193,13 @@ function renderHome() {
   $('[data-wallet]', body).onclick = openWallet;
   $('[data-topup]', body).onclick = () => openTopUp({ then: () => current === 'home' && renderHome() });
   $('[data-ticket]', body).onclick = () => openTicket();
+  // Fit of the Day: câștigătorii zilei în Acasă + story o dată pe zi
+  const fh = $('[data-fotd-home]', body);
+  const paintFotd = w => { if (!fh.isConnected) return; fh.innerHTML = F.heroHtml(w?.current, { cls: 'home' }); if (w?.current) F.bindHero(fh, w.current); };
+  paintFotd(F.cached());
+  F.winners().then(w => { paintFotd(w); if (current === 'home' && !hubOpen()) setTimeout(() => F.maybeStory(() => play.openFitDay(ctx)), 700); }).catch(() => { });
 }
+on('fotd', () => { if (current === 'home' && !document.querySelector('.sheet.open input')) renderHome(); });
 function bindBrand(root) { const b = $('.brand-lock', root); if (b) b.onclick = () => { heroRun(false); openHub(); }; }
 
 // ======================= LINE-UP =======================
@@ -816,7 +824,8 @@ function openSettings() {
       <div class="btn-row" style="margin-top:10px"><button class="btn small ghost" data-srv-save>Conectează</button>${net.user ? '<button class="btn small ghost" data-rename>Schimbă numele</button><button class="btn small ghost" data-delacc>Șterge-mă de pe server</button>' : ''}</div></div>
     <div class="section"><h3>Mod prezentare</h3><p class="mute" style="font-size:13px;margin:4px 0 8px">Mută ora festivalului ca să vezi alte seturi. Acum: <b data-clock>${fmt(now())}</b></p>
       <input type="range" min="${17 * 60}" max="${29 * 60}" step="5" value="${Math.round(now())}" data-scrub>
-      <div class="btn-row" style="margin-top:10px"><button class="btn small ghost" data-speed="1">Timp real</button><button class="btn small ghost" data-speed="30">×30 mai rapid</button></div></div>
+      <div class="btn-row" style="margin-top:10px"><button class="btn small ghost" data-speed="1">Timp real</button><button class="btn small ghost" data-speed="30">×30 mai rapid</button></div>
+      <div class="row fotd-demo"><div class="grow"><h3>Fit of the Day · <span data-fday>Ziua ${F.cached()?.today?.n || F.localDay().n}</span></h3><p class="mute" style="font-size:13px">Sari la ziua următoare: se anunță câștigătorii și pornește o rundă nouă.${net.ok ? ' Pe server, cu modul prezentare pornit.' : ''}</p></div><button class="btn small ghost" data-fnext>Ziua următoare</button></div></div>
     <div class="section"><button class="btn ghost block" data-reset>Șterge toate datele mele</button></div>`);
   $$('[data-c]', body).forEach(b => b.onclick = async () => {
     const k = b.dataset.c; const v = !C[k];
@@ -833,6 +842,7 @@ function openSettings() {
   const da = $('[data-delacc]', body); if (da) da.onclick = async () => { if (!confirm('Ștergem profilul, fit-urile și scorurile tale de pe server?')) return; try { await N.deleteAccount(); toast('Gata', 'Datele tale au fost șterse de pe server.'); closePage(); } catch (e) { toast('Nu a mers', e.message); } };
   $('[data-scrub]', body).oninput = e => { setClock(+e.target.value); };
   $$('[data-speed]', body).forEach(b => b.onclick = () => { setClock(now(), +b.dataset.speed); toast('Mod prezentare', b.dataset.speed === '1' ? 'Timp real.' : 'Timpul trece de 30 de ori mai repede.'); });
+  $('[data-fnext]', body).onclick = async e => { e.currentTarget.disabled = true; const w = await F.nextDay(); e.currentTarget.disabled = false; if (w) $('[data-fday]', body).textContent = `Ziua ${w.today.n}`; };
   $('[data-reset]', body).onclick = () => { if (confirm('Ștergi toate datele FestOS de pe acest telefon?')) { localStorage.clear(); location.reload(); } };
 }
 

@@ -37,6 +37,10 @@
   @keyframes ping { from { r: 10; opacity: .9; } to { r: 60; opacity: 0; } }
   .ping { animation: ping 1.6s ease-out infinite; }
   @media (prefers-reduced-motion: reduce) { .ping { animation: none; } }
+.fits-mod { display: grid; gap: 10px; }
+  .fm { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: 14px; border: 1px solid var(--line); }
+  .fm img { width: 54px; height: 72px; object-fit: cover; border-radius: 10px; }
+  .fm small { display: block; color: var(--mute); font-size: 12px; margin: 2px 0 6px; }
 </style>
 </head>
 <body>
@@ -46,7 +50,9 @@ import { STAGES, POIS } from '../app/js/data.js';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let key = sessionStorage.getItem('festos.staff') || '';
-let sos = [], incidents = [], meta = {};
+let sos = [], incidents = [], meta = {}, fits = [];
+// poze Fit Check raportate (moderare rapidă)
+async function loadFits() { try { fits = (await (await fetch(`/api/staff/fits?key=${encodeURIComponent(key)}`)).json()).fits || []; draw(); } catch { } }
 
 function login(msg = '') {
   app.innerHTML = `<div class="panel login"><img src="../assets/img/logo-white.png" alt="FestOS" style="height:28px"><h1 style="margin-top:18px;font-size:22px">Dispeceratul festivalului</h1>
@@ -59,7 +65,7 @@ async function start() {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { sessionStorage.removeItem('festos.staff'); return login(j.error || 'Nu merge.'); }
   sessionStorage.setItem('festos.staff', key);
-  sos = j.sos; incidents = j.incidents || []; meta = j; draw();
+  sos = j.sos; incidents = j.incidents || []; meta = j; draw(); loadFits(); setInterval(loadFits, 30000);
   const es = new EventSource(`/api/staff/stream?key=${encodeURIComponent(key)}`);
   es.addEventListener('sos', e => { const a = JSON.parse(e.data); sos.unshift(a); draw(); if (a.active) beep(); });
   es.addEventListener('incident', e => { const r = JSON.parse(e.data); const i = incidents.findIndex(x => x.id === r.id); if (i >= 0) incidents[i] = r; else { incidents.unshift(r); beep(); } draw(); });
@@ -83,7 +89,9 @@ function draw() {
   </svg></div>
   <div class="panel"><h2>Jurnal alerte</h2>${log.length ? log.map(a => a.kind === 'security'
     ? `<div class="alert sec ${a.status === 'ack' ? 'ack' : ''}"><span class="tag">Securitate</span><b>${esc(a.label)} · ${esc(a.user.name)}</b><small>${new Date(a.at).toLocaleTimeString('ro-RO')} · ${a.x != null ? `poziție ${a.x}, ${a.y} pe hartă` : 'fără poziție'}${a.status === 'ack' ? ' · preluat' : ''}</small>${a.note ? `<p>${esc(a.note)}</p>` : ''}${a.status === 'ack' ? '' : `<button class="ack-btn" data-ack="${a.id}">Preiau</button>`}</div>`
-    : `<div class="alert ${a.active ? '' : 'off'}"><span class="tag">Medical</span><b>${a.active ? 'SOS' : 'Anulat'} · ${esc(a.user.name)}</b><small>${new Date(a.at).toLocaleTimeString('ro-RO')} · ${a.x != null ? `poziție ${a.x}, ${a.y} pe hartă` : 'fără poziție'}${a.squad ? ` · grup ${a.squad}` : ''}</small></div>`).join('') : '<p style="color:var(--mute);font-size:14px">Nicio alertă încă. Apasă SOS în aplicație ca să testezi.</p>'}</div></main>`;
+    : `<div class="alert ${a.active ? '' : 'off'}"><span class="tag">Medical</span><b>${a.active ? 'SOS' : 'Anulat'} · ${esc(a.user.name)}</b><small>${new Date(a.at).toLocaleTimeString('ro-RO')} · ${a.x != null ? `poziție ${a.x}, ${a.y} pe hartă` : 'fără poziție'}${a.squad ? ` · grup ${a.squad}` : ''}</small></div>`).join('') : '<p style="color:var(--mute);font-size:14px">Nicio alertă încă. Apasă SOS în aplicație ca să testezi.</p>'}
+    <h2 style="margin-top:22px">Poze raportate · Fit Check</h2>${fits.length ? `<div class="fits-mod">${fits.map(f => `<div class="fm"><img src="${esc(f.img)}" alt=""><div><b>@${esc(f.handle || f.user)}</b><small>${f.reports} ${f.reports === 1 ? 'raportare' : 'raportări'}${f.gender ? ` · ${f.gender === 'girls' ? 'Fete' : 'Băieți'}` : ''}</small><button class="ack-btn" data-delfit="${esc(f.id)}">Șterge poza</button></div></div>`).join('')}</div>` : '<p style="color:var(--mute);font-size:14px">Nicio poză raportată.</p>'}</div></main>`;
+  app.querySelectorAll('[data-delfit]').forEach(b => b.onclick = async () => { b.disabled = true; await fetch(`/api/staff/fits/${b.dataset.delfit}?key=${encodeURIComponent(key)}`, { method: 'DELETE' }).catch(() => { }); loadFits(); });
   app.querySelectorAll('[data-ack]').forEach(b => b.onclick = async () => { b.disabled = true; await fetch(`/api/staff/incidents/${b.dataset.ack}/ack?key=${encodeURIComponent(key)}`, { method: 'POST' }).catch(() => { }); });
 }
 key ? start() : login();

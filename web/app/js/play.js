@@ -7,6 +7,7 @@ import { $, $$, esc, openPage, closePage, openSheet, closeSheet, toast, haptic }
 import { on } from './store.js';
 import * as N from './net.js';
 import { shareFitSheet } from './fitshare.js';
+import * as F from './fotd.js';
 const { net } = N;
 
 // clasament live de pe serverul FestOS (dacă e disponibil)
@@ -254,6 +255,9 @@ function fixNow() {
   });
 }
 let fitCat = null; // categoria aleasă (rămâne cât e aplicația deschisă)
+let fitGender = 'boys', fitSort = 'top'; // SOLO = Fit of the Day: Băieți / Fete, Top azi / Cele mai noi
+// din Acasă (card sau story): Fit Check direct la SOLO, ca să-ți înscrii fit-ul de azi
+export function openFitDay(ctx, gender) { fitCat = 'solo'; if (gender) fitGender = gender; fitCheck(ctx); }
 // linkul de vot /f/<id>: deschide Fit Check direct la fit-ul primit (și peste ecranul de login, dacă nu ai cont)
 export async function openFit(fid, ctx) {
   let focus;
@@ -266,14 +270,33 @@ export async function openFit(fid, ctx) {
 const catLabel = id => FIT_CATS.find(c => c.id === id)?.label || 'SOLO';
 function fitCheck(ctx, focus = null, onClose = null) {
   const body = openPage('Fit Check', '', { onClose });
+  body.classList.add('fit-page');
   let remote = null, counts = null, rules = null; // fit-urile reale de pe server
   let shown = [], viewer = null; // fit-urile din grilă, în ordinea clasamentului, și ecranul de zoom deschis
+  let fd = null, W = F.cached(); // runda Fit of the Day (de pe server) și câștigătorii anunțați
   const live = () => net.ok;
+  const loadDay = async () => {
+    if (live()) { try { fd = await N.fotdList(fitGender, fitSort); } catch (e) { toast('Fit of the Day nu s-a încărcat', e.message); } }
+    else fd = null;
+    draw();
+  };
+  const loadWinners = async force => { W = await F.winners(force).catch(() => W); draw(); };
   const load = async () => {
+    loadDay();
     if (!live()) return;
     try { const r = await N.fits(); remote = r.fits; counts = r.counts; draw(); } catch (e) { toast('Fit-urile live nu s-au încărcat', e.message); }
   };
-  const off = onFits(() => load());
+  const off0 = onFits(() => load());
+  const offD = on('fotd', () => { W = F.cached(); loadDay(); });
+  const off = () => { off0(); offD(); };
+  loadWinners();
+  // ceasul rundei: se actualizează în fiecare secundă; la 04:00 pornește singură runda nouă
+  const tick = setInterval(() => {
+    if (!body.isConnected) { clearInterval(tick); return; }
+    const el = $('[data-left]', body), day = fd?.day || F.localDay(); if (!el) return;
+    const left = day.endsAt - Date.now(); el.textContent = F.fmtLeft(left);
+    if (left <= 0 && !tick.rolling) { tick.rolling = true; setTimeout(async () => { await loadWinners(true); await loadDay(); tick.rolling = false; }, 2500); }
+  }, 1000);
   // fără cont nu primim evenimentele live, așa că reîmprospătăm din când în când
   const poll = setInterval(() => { if (!body.isConnected) { clearInterval(poll); off(); return; } if (live() && !net.user) load(); }, 20000);
   if (live()) N.fitRules().then(r => { rules = r; }).catch(() => { });
@@ -283,6 +306,12 @@ function fitCheck(ctx, focus = null, onClose = null) {
   const vote = async (id, isRemote) => {
     haptic(12);
     if (!isRemote) { state.fitVotes[id] = !state.fitVotes[id]; save(); draw(); return; }
+    const fe = fd?.fits?.find(x => x.id === id) || (focus?.fit.id === id && focus.fit.gender ? focus.fit : null);
+    if (fe) { // Fit of the Day: like-ul e validat pe server (unul de persoană, toggle)
+      const go = async () => { const r = await N.fotdLike(id); Object.assign(fe, { votes: r.votes, likedByMe: r.likedByMe }); draw(); };
+      if (net.user) { try { await go(); } catch (e) { toast('Like-ul nu a mers', e.message); } } else ctx.askName(go);
+      return;
+    }
     const go = async () => { const r = await N.voteFit(id); const f = remote?.find(x => x.id === id); if (f) Object.assign(f, r); if (focus?.fit.id === id) Object.assign(focus.fit, r); draw(); };
     if (net.user) { try { await go(); } catch (e) { toast('Like-ul nu a mers', e.message); } } else ctx.askName(go);
   };
@@ -292,9 +321,22 @@ function fitCheck(ctx, focus = null, onClose = null) {
     const mine = live() ? [] : loadMyFits().map(m => ({ ...m, category: m.category || 'solo' }));
     const liveFits = (remote || []).map(f => ({ ...f, img: N.media(f.img), remote: true }));
     const demo = [...FITS.map(f => ({ ...f, votes: f.votes + (state.fitVotes[f.id] ? 1 : 0) })), ...mine.map(m => ({ ...m, votes: m.votes + (state.fitVotes[m.id] ? 1 : 0), mine: true }))];
-    const count = c => (counts?.[c] || 0) + demo.filter(f => f.category === c).length;
+    // SOLO = Fit of the Day: runda zilei, pe Băieți / Fete
+    const day = fd?.day || F.localDay();
+    const solo = fitCat === 'solo';
+    const dayMine = live() ? [] : F.myLocal().filter(m => m.day === day.key).map(m => ({ ...m, mine: true, category: 'solo', votes: (m.votes || 0) + (state.fitVotes[m.id] ? 1 : 0) }));
+    // cu server, fit-urile demo vin de acolo (concurează cu cele reale); fără server, sunt generate local
+    const localDemo = g => (fd ? [] : F.demoEntries(day, g));
+    const dayCount = g => (fd?.counts?.[g] || 0) + dayMine.filter(m => m.gender === g).length + localDemo(g).length;
+    const hasEntry = !!fd?.mine || dayMine.length > 0;
+    const soloList = () => {
+      const list = [...(fd?.fits || []).map(f => ({ ...f, img: N.media(f.img), remote: true, voted: f.likedByMe })), ...dayMine.filter(m => m.gender === fitGender), ...localDemo(fitGender)];
+      const top = [...list].sort((a, b) => b.votes - a.votes || a.at - b.at); top.forEach((f, i) => { f.rank = i + 1; });
+      return fitSort === 'new' ? [...list].sort((a, b) => b.at - a.at) : top;
+    };
+    const count = c => c === 'solo' ? dayCount('boys') + dayCount('girls') : (counts?.[c] || 0) + demo.filter(f => f.category === c).length;
     const inCat = list => list.filter(f => f.category === fitCat).sort((a, b) => b.votes - a.votes);
-    const all = fitCat ? [...inCat(liveFits), ...inCat(demo)] : []; // fit-urile reale primele
+    const all = solo ? soloList() : fitCat ? [...inCat(liveFits), ...inCat(demo)] : []; // fit-urile reale primele
     const cat = FIT_CATS.find(c => c.id === fitCat);
     shown = all;
     const ff = focus && (remote?.find(x => x.id === focus.fit.id) || focus.fit);
@@ -303,28 +345,67 @@ function fitCheck(ctx, focus = null, onClose = null) {
         <div class="ff-row"><div class="grow"><b>${ff.handle ? '@' + esc(ff.handle) : esc(ff.user)}${ff.mine ? ' (tu)' : ''}</b><small>${focus.rank ? `Locul ${focus.rank} din ${focus.of} în ${catLabel(ff.category)}` : ''}</small></div>
         ${ff.mine ? `<button class="btn ghost" data-share="${ff.id}">${icon('send', 17)}Distribuie</button>` : `<button class="btn ff-vote" data-vote="${ff.id}" data-remote aria-pressed="${!!ff.voted}">${icon('heart', 18, ff.voted ? 'fill="currentColor"' : '')}${ff.voted ? 'Ai votat' : 'Votează'} · ${ff.votes}</button>`}</div>
       </div>` : '';
-    body.innerHTML = `${focusHtml}<p class="mute">Alege categoria, postează-ți ținuta și dă like celor care îți plac. Top 3 din fiecare categorie la 23:59 câștigă premii.</p>
+    const ava = f => { const a = f.author; return a?.photo ? `<img class="ava xs" src="${esc(N.media(a.photo))}" alt="">` : `<span class="ava xs" style="background:${esc(a?.color || `hsl(${[...String(f.user)].reduce((h, c) => h + c.charCodeAt(0), 0) * 37 % 360} 55% 62%)`)}">${esc(String(a?.name || f.user).replace(/^@/, '')[0]?.toUpperCase() || '?')}</span>`; };
+    const soloCard = (f, i) => `<div class="fit fotd-card enter-pop" data-fit="${esc(f.id)}" style="animation-delay:${Math.min(i, 8) * 40}ms">${f.img ? `<img src="${esc(f.img)}" alt="Fit ${esc(f.handle || f.user)}" loading="lazy" decoding="async">` : fitArt(f)}
+        ${f.rank <= 3 ? `<span class="rank r${f.rank}">#${f.rank}</span>` : ''}
+        <button class="fit-more" data-more="${esc(f.id)}" aria-label="Mai multe">${icon('more', 18)}</button>
+        <div class="meta"><span class="who-row">${ava(f)}<span class="who">@${esc(f.handle || f.user)}${f.mine ? ' (tu)' : ''}</span></span>${f.mine ? `<span class="vote" aria-disabled="true">${icon('heart', 15)}${f.votes}</span>` : `<button class="vote" data-vote="${esc(f.id)}" ${f.remote ? 'data-remote' : ''} aria-pressed="${liked(f)}" aria-label="${liked(f) ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 15, liked(f) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div></div>`;
+    const soloHtml = () => `<div class="section enter-pop fotd-zone">
+        <div class="fotd-bar"><div class="seg" role="tablist" aria-label="Categoria">${F.GENDERS.map(g => `<button role="tab" data-g="${g.id}" aria-pressed="${fitGender === g.id}">${g.label} <small>${dayCount(g.id)}</small></button>`).join('')}</div>
+          <div class="seg sm" aria-label="Ordine">${[['top', 'Top azi'], ['new', 'Cele mai noi']].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${fitSort === k}">${l}</button>`).join('')}</div></div>
+        <p class="fotd-clock"><span class="live-dot"></span>Ziua ${day.n} · Votarea se încheie în <b data-left>${F.fmtLeft(day.endsAt - Date.now())}</b></p>
+        <div class="fit-rule">${icon('crown', 18)}<p><b>Fit of the Day.</b> O înscriere pe zi, la Băieți sau Fete. Cele mai multe like-uri la 04:00 câștigă și apar o zi întreagă în aplicație. Poza e din festival: cu camera sau din galerie (ultimele 24 de ore), cu locația în perimetru când postezi.</p></div>
+        <div class="fit-actions"><button class="btn" data-shoot>${icon('camera', 18)}${hasEntry ? 'Înlocuiește fit-ul de azi' : `Fă poza · ${F.gLabel(fitGender)}`}</button><button class="btn ghost" data-shoot-gal>${icon('image', 18)}Din galerie</button></div>
+        ${hasEntry ? '<p class="mute fotd-note">Ai deja un fit în runda de azi. O poză nouă îl înlocuiește, iar like-urile pornesc de la 0.</p>' : ''}
+        <div class="fits">${all.map(soloCard).join('') || '<p class="mute">Încă nu e niciun fit aici. Fii primul.</p>'}</div>
+      </div>`;
+    body.innerHTML = `${focusHtml}${F.heroHtml(W?.current)}<p class="mute">Alege categoria, postează-ți ținuta și dă like celor care îți plac. SOLO e Fit of the Day: în fiecare zi câștigă cel mai tare fit la Băieți și la Fete. La DUO și GRUP, Top 3 câștigă premii.</p>
       <div class="fit-cats section">${FIT_CATS.map(c => `<button class="fit-cat ${fitCat && fitCat !== c.id ? 'dim' : ''}" data-cat="${c.id}" aria-pressed="${fitCat === c.id}">
         ${categoryArt(c.id)}<span class="fc-txt"><b>${c.label}</b><small>${c.sub}</small><em>${count(c.id)} fit-uri</em></span></button>`).join('')}</div>
-      ${cat ? `<div class="section enter-pop">
+      ${solo ? soloHtml() : cat ? `<div class="section enter-pop">
         <div class="fit-rule">${icon('pin', 18)}<p><b>Doar poze din festival.</b> Fă poza cu camera din aplicație sau alege una din galerie. Când postezi, locația GPS trebuie să fie în interiorul festivalului. Pozele din galerie trebuie să fie din ultimele 24 de ore și, dacă au locație salvată, făcute în festival.</p></div>
         <div class="fit-actions"><button class="btn" data-shoot>${icon('camera', 18)}Fă poza · ${cat.label}</button><button class="btn ghost" data-shoot-gal>${icon('image', 18)}Din galerie</button></div>
         ${live() ? `<p class="mute" style="font-size:12px;margin-bottom:10px"><span class="live-dot"></span>Live · ${inCat(liveFits).length} ${inCat(liveFits).length === 1 ? 'fit postat' : 'fit-uri postate'} în ${cat.label}, plus exemple demo</p>` : ''}
         <div class="fits">${all.map((f, i) => `<div class="fit enter-pop" data-fit="${esc(f.id)}" style="animation-delay:${i * 40}ms">${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" loading="lazy" decoding="async">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}
           <div class="meta"><span>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</span>${f.remote && f.mine ? `<span class="vote" aria-disabled="true">${icon('heart', 15)}${f.votes}</span>` : `<button class="vote" data-vote="${f.id}" ${f.remote ? 'data-remote' : ''} aria-pressed="${liked(f)}" aria-label="${liked(f) ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 15, liked(f) ? 'fill="currentColor"' : '')}${f.votes}</button>`}</div>${f.remote && f.mine ? `<button class="del" data-del="${f.id}">Șterge</button><button class="del share" data-share="${f.id}" aria-label="Distribuie">${icon('send', 13)}</button>` : ''}</div>`).join('') || '<p class="mute">Încă nu e niciun fit aici. Fii primul.</p>'}</div>
       </div>` : '<p class="note section">Alege o categorie ca să vezi clasamentul și să-ți postezi fit-ul.</p>'}
+      ${F.archiveHtml(W)}
       <p class="note section">Moderare: pozele trec printr-un filtru automat și pot fi raportate. Le ștergi oricând; după festival dispar.</p>`;
     $$('[data-fit]', body).forEach(el => el.onclick = e => { if (!e.target.closest('button')) openViewer(el.dataset.fit, el); });
     viewer?.refresh();
     $$('[data-cat]', body).forEach(b => b.onclick = () => { fitCat = fitCat === b.dataset.cat ? null : b.dataset.cat; haptic(8); draw(); });
+    if (W?.current) F.bindHero(body, W.current);
+    F.bindArchive(body, W);
+    $$('[data-g]', body).forEach(b => b.onclick = () => { if (fitGender === b.dataset.g) return; fitGender = b.dataset.g; haptic(8); loadDay(); draw(); });
+    $$('[data-sort]', body).forEach(b => b.onclick = () => { if (fitSort === b.dataset.sort) return; fitSort = b.dataset.sort; haptic(8); loadDay(); draw(); });
+    $$('[data-more]', body).forEach(b => b.onclick = e => { e.stopPropagation(); moreMenu(all.find(f => f.id === b.dataset.more)); });
     $$('[data-vote]', body).forEach(b => b.onclick = () => vote(b.dataset.vote, b.hasAttribute('data-remote')));
     $$('[data-del]', body).forEach(b => b.onclick = async () => { if (!confirm('Ștergi fit-ul?')) return; try { await N.deleteFit(b.dataset.del); await load(); } catch (e) { toast('Nu a mers', e.message); } });
     $$('[data-share]', body).forEach(b => b.onclick = () => {
       const f = remote?.find(x => x.id === b.dataset.share) || (focus?.fit.id === b.dataset.share ? focus.fit : null); if (!f) return;
       shareFitSheet({ id: f.id, img: N.media(f.img), user: f.user, handle: f.handle || net.user?.handle, category: catLabel(f.category) });
     });
-    const sh = $('[data-shoot]', body); if (sh) sh.onclick = () => fitCamera(fitCat, post, { geofence });
-    const sg = $('[data-shoot-gal]', body); if (sg) sg.onclick = () => fitCamera(fitCat, post, { geofence, gallery: true });
+    const fo = solo ? { fotd: { gender: fitGender, hasEntry } } : {};
+    const sh = $('[data-shoot]', body); if (sh) sh.onclick = () => fitCamera(fitCat, post, { geofence, ...fo });
+    const sg = $('[data-shoot-gal]', body); if (sg) sg.onclick = () => fitCamera(fitCat, post, { geofence, gallery: true, ...fo });
+  };
+
+  // ··· pe un card: raportează poza (merge la moderare în /staff) sau, dacă e a ta, șterge-o
+  const moreMenu = f => {
+    if (!f) return;
+    const sh = openSheet(`<div class="fit-menu"><p class="fr-h">@${esc(f.handle || f.user)}</p>
+      ${f.mine ? `<button class="btn ghost block" data-m-del>${icon('trash', 17)}Șterge fit-ul</button>` : `<button class="btn ghost block" data-m-rep>${icon('shield', 17)}Raportează poza</button>`}
+      <p class="note" style="margin-top:12px">Pozele raportate ajung la echipa de moderare. După 3 raportări, poza e ascunsă automat.</p></div>`);
+    const rp = $('[data-m-rep]', sh); if (rp) rp.onclick = async () => {
+      try { if (f.remote && !f.demo) await N.reportFit(f.id); closeSheet(); toast('Mulțumim', 'Poza a fost trimisă la moderare.'); } catch (e) { toast('Nu a mers', e.message); }
+    };
+    const dl = $('[data-m-del]', sh); if (dl) dl.onclick = async () => {
+      try {
+        if (f.remote) await N.deleteFit(f.id);
+        else localStorage.setItem('festos.fits', JSON.stringify(loadMyFits().filter(m => m.id !== f.id)));
+        closeSheet(); toast('Fit șters'); await loadDay();
+      } catch (e) { toast('Nu a mers', e.message); }
+    };
   };
 
   // zoom pe un fit: poza crește din card pe tot ecranul, dedesubt inima cu like-urile.
@@ -338,18 +419,18 @@ function fitCheck(ctx, focus = null, onClose = null) {
     document.body.appendChild(o);
     const card = $('.fv-card', o), frame = $('.fv-frame', o), meta = $('.fv-meta', o);
     const idx = () => shown.findIndex(f => f.id === curId);
-    const canVote = f => !(f.remote && f.mine);
+    const canVote = f => !f.mine;
     const paintMeta = () => {
       const i = idx(), f = shown[i]; if (!f) return;
       const on = liked(f);
-      meta.innerHTML = `<div class="grow"><b>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</b><small>Locul ${i + 1} din ${shown.length} · ${catLabel(f.category)}${f.gallery ? ' · din galerie' : ''}</small></div>
+      meta.innerHTML = `<div class="grow"><b>@${esc(f.user)}${f.mine ? ' (tu)' : ''}</b><small>${f.gender ? `Locul ${f.rank} · ${F.gLabel(f.gender)} · Ziua ${(fd?.day || F.localDay()).n}` : `Locul ${i + 1} din ${shown.length} · ${catLabel(f.category)}`}${f.gallery ? ' · din galerie' : ''}</small></div>
         <button class="fv-like" ${canVote(f) ? '' : 'disabled'} aria-pressed="${on}" aria-label="${on ? 'Retrage like-ul' : 'Dă like'}">${icon('heart', 24, on ? 'fill="currentColor"' : '')}<span>${f.votes}</span></button>`;
       $('.fv-like', meta).onclick = () => { if (canVote(f)) vote(f.id, !!f.remote); };
     };
     const paint = dir => {
       const i = idx(), f = shown[i]; if (!f) return;
       frame.className = 'fv-frame' + (dir ? ` in-${dir}` : '');
-      frame.innerHTML = `${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" draggable="false">` : fitArt(f)}${i < 3 ? `<span class="rank">${i + 1}</span>` : ''}<span class="fv-pop">${icon('heart', 92, 'fill="currentColor"')}</span>`;
+      frame.innerHTML = `${f.img ? `<img src="${f.img}" alt="Fit ${esc(f.user)}" draggable="false">` : fitArt(f)}${(f.rank || i + 1) <= 3 ? `<span class="rank r${f.rank || i + 1}">${f.gender ? '#' : ''}${f.rank || i + 1}</span>` : ''}<span class="fv-pop">${icon('heart', 92, 'fill="currentColor"')}</span>`;
       paintMeta();
     };
     const step = d => {
@@ -411,6 +492,7 @@ function fitCheck(ctx, focus = null, onClose = null) {
 
   // după poză: verificăm perimetrul și publicăm (pe server sau, fără server, doar pe telefon)
   const post = async shot => {
+    if (shot.gender) return postDay(shot);
     const g = geofence();
     if (g && metersBetween(shot.lat, shot.lon, g.lat, g.lon) > g.r + Math.min(shot.accuracy, 50)) throw new Error('Poza nu e făcută în interiorul festivalului, așa că nu e eligibilă.');
     if (live()) {
@@ -428,7 +510,41 @@ function fitCheck(ctx, focus = null, onClose = null) {
     draw();
     setTimeout(() => shareFitSheet({ img: shot.image, user: state.account?.name || 'tu', handle: state.account?.handle, category: catLabel(shot.category), fresh: true }), 350);
   };
+  // Fit of the Day: poza intră mereu în amintirile tale; în concurs, doar cu „Particip la Fit of the Day”
+  const postDay = async shot => {
+    const day = fd?.day || F.localDay();
+    if (shot.enterContest) {
+      const g = geofence();
+      if (g && metersBetween(shot.lat, shot.lon, g.lat, g.lon) > g.r + Math.min(shot.accuracy, 50)) throw new Error('Poza nu e făcută în interiorul festivalului, așa că nu e eligibilă.');
+    }
+    if (shot.enterContest && live()) {
+      const r = await new Promise((res, rej) => {
+        const send = async () => { try { res(await N.fotdPost({ ...shot, category: shot.gender, enterContest: true })); } catch (e) { rej(e); } };
+        net.user ? send() : ctx.askName(send);
+      });
+      toast(r.replaced ? 'Fit înlocuit' : 'Ești în Fit of the Day', `${F.gLabel(shot.gender)} · Ziua ${r.day}. ${r.replaced ? 'Like-urile pornesc de la 0.' : 'Spune-le prietenilor să-ți dea like.'}`);
+    } else if (shot.enterContest) {
+      const mine = loadMyFits().filter(m => !(m.fotd && m.day === day.key));
+      mine.unshift({ id: 'me' + Date.now(), user: state.account?.handle || 'tu', votes: 0, img: shot.image, category: 'solo', gender: shot.gender, day: day.key, fotd: true, at: Date.now() });
+      localStorage.setItem('festos.fits', JSON.stringify(mine.slice(0, 6)));
+      toast('Ești în Fit of the Day', `${F.gLabel(shot.gender)} · Ziua ${day.n}`);
+    }
+    await saveMemory(shot.image);
+    if (!shot.enterContest) { toast('Salvat în amintiri', 'Poza rămâne doar pe telefonul tău.'); return; }
+    fitGender = shot.gender; fitSort = 'new'; await loadDay();
+    setTimeout(() => shareFitSheet({ img: shot.image, user: net.user?.name || state.account?.name || 'tu', handle: net.user?.handle || state.account?.handle, category: `Fit of the Day · ${F.gLabel(shot.gender)}`, fresh: true }), 350);
+  };
   draw(); load();
+}
+// copie mică în amintirile private (aceeași listă ca în Social → Amintiri și în after-movie)
+async function saveMemory(dataUrl) {
+  try {
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = dataUrl; });
+    const c = document.createElement('canvas'); c.width = 360; c.height = 480; c.getContext('2d').drawImage(im, 0, 0, 360, 480);
+    const list = JSON.parse(localStorage.getItem('festos.memories') || '[]');
+    list.unshift({ img: c.toDataURL('image/jpeg', .7), at: Date.now(), fit: true });
+    localStorage.setItem('festos.memories', JSON.stringify(list.slice(0, 24)));
+  } catch { }
 }
 
 // camera din aplicație: vizor live, declanșator, apoi confirmare. Din galerie se poate alege o poză după acordul utilizatorului.
@@ -444,10 +560,23 @@ async function fitCamera(category, onPost, opts = {}) {
       <span class="fcc-ic">${icon('image', 26)}</span><h3 id="fcc-t">Permiți accesul la galerie?</h3>
       <p>Alegi o poză din galerie pentru Fit Check. FestOS vede doar poza pe care o alegi. Ca să fie eligibilă, trebuie să fii în festival când o postezi, iar poza să fie din ultimele 24 de ore.</p>
       <button class="btn block" data-consent-yes>Permite</button><button class="btn ghost block" data-consent-no>Nu acum</button></div></div>
+    ${opts.fotd ? `<div class="fc-fotd" data-fotd hidden>
+      <div class="seg" role="radiogroup" aria-label="Categoria">${F.GENDERS.map(g => `<button role="radio" data-fg="${g.id}" aria-pressed="${opts.fotd.gender === g.id}" aria-checked="${opts.fotd.gender === g.id}">${g.label}</button>`).join('')}</div>
+      <div class="fcf-row"><div class="grow"><b>Particip la Fit of the Day</b><small data-fsub>Intri în votul de azi. Oprit, poza rămâne doar în amintirile tale.</small></div><button class="switch" role="switch" aria-checked="true" data-fenter aria-label="Particip la Fit of the Day"></button></div>
+      ${opts.fotd.hasEntry ? '<p class="fcf-warn">Ai deja un fit azi. Îl înlocuiești, iar like-urile pornesc de la 0.</p>' : ''}</div>` : ''}
     <div class="fc-bottom" data-confirm hidden><button class="btn ghost" data-retake>Refă</button><button class="btn" data-post>${icon('send', 18)}Postează în ${cat.label}</button></div>`;
   document.body.appendChild(o);
   const video = $('video', o), canvas = $('canvas', o), img = $('img', o), gpsEl = $('[data-gps]', o);
   let stream = null, facing = 'user', shot = null, busy = false;
+  // Fit of the Day: categoria (Băieți / Fete) și opt-in-ul la concurs
+  const fot = opts.fotd ? { gender: opts.fotd.gender, enter: true } : null;
+  const postLabel = () => fot ? (fot.enter ? `${icon('crown', 18)}${opts.fotd.hasEntry ? 'Înlocuiește' : 'Postează'} · ${F.gLabel(fot.gender)}` : `${icon('check', 18)}Salvează în amintiri`) : `${icon('send', 18)}Postează în ${cat.label}`;
+  if (fot) {
+    const panel = $('[data-fotd]', o);
+    $$('[data-fg]', panel).forEach(b => b.onclick = () => { fot.gender = b.dataset.fg; $$('[data-fg]', panel).forEach(x => { x.setAttribute('aria-pressed', x === b); x.setAttribute('aria-checked', x === b); }); $('[data-post]', o).innerHTML = postLabel(); haptic(6); });
+    $('[data-fenter]', panel).onclick = e => { fot.enter = !fot.enter; e.currentTarget.setAttribute('aria-checked', fot.enter); $('[data-post]', o).innerHTML = postLabel(); haptic(6); };
+    $('[data-post]', o).innerHTML = postLabel();
+  }
   const stop = () => stream?.getTracks().forEach(t => t.stop());
   const close = () => { stop(); o.remove(); };
   const start = async () => {
@@ -470,6 +599,7 @@ async function fitCamera(category, onPost, opts = {}) {
   const preview = () => {
     img.src = shot.image; img.hidden = false; video.hidden = true; haptic(14);
     $('[data-snap]', o).parentElement.hidden = true; $('[data-confirm]', o).hidden = false;
+    const fp = $('[data-fotd]', o); if (fp) fp.hidden = false;
     if (fixErr) { fixP = locate(); fixP.catch(() => { }); } // încă o încercare
   };
   // galeria: întâi acordul nostru (ținut minte), apoi selectorul de poze al telefonului
@@ -491,20 +621,22 @@ async function fitCamera(category, onPost, opts = {}) {
       preview();
     } catch (e) { toast('Poza nu se poate folosi', e.message); }
   };
-  $('[data-retake]', o).onclick = () => { shot = null; img.hidden = true; video.hidden = false; $('[data-snap]', o).parentElement.hidden = false; $('[data-confirm]', o).hidden = true; fixP = locate(); fixP.catch(() => { }); };
+  const hidePanel = () => { const fp = $('[data-fotd]', o); if (fp) fp.hidden = true; };
+  $('[data-retake]', o).onclick = () => { hidePanel(); shot = null; img.hidden = true; video.hidden = false; $('[data-snap]', o).parentElement.hidden = false; $('[data-confirm]', o).hidden = true; fixP = locate(); fixP.catch(() => { }); };
   $('[data-post]', o).onclick = async () => {
     if (!shot || busy) return; busy = true; const b = $('[data-post]', o); b.disabled = true; b.textContent = 'Se verifică…';
     try {
-      const f = fix || await fixP;
-      await onPost({ ...shot, ...f, category });
+      // fără concurs, poza nu are nevoie de locație: rămâne doar pe telefon
+      const f = fot && !fot.enter ? (fix || {}) : (fix || await fixP);
+      await onPost({ ...shot, ...f, category, ...(fot ? { gender: fot.gender, enterContest: fot.enter } : {}) });
       close();
-    } catch (e) { toast('Fit-ul nu a fost postat', e.message); b.disabled = false; b.innerHTML = `${icon('send', 18)}Postează în ${cat.label}`; }
+    } catch (e) { toast('Fit-ul nu a fost postat', e.message); b.disabled = false; b.innerHTML = postLabel(); }
     busy = false;
   };
   if (opts.gallery) {
     // direct din galerie: fără cameră, selectorul de poze se deschide imediat
     o.classList.add('fc-galmode'); $('[data-snap]', o).hidden = true; $('[data-flip]', o).hidden = true;
-    $('[data-retake]', o).onclick = () => { shot = null; img.hidden = true; $('[data-snap]', o).parentElement.hidden = false; $('[data-confirm]', o).hidden = true; $('[data-gal]', o).click(); };
+    $('[data-retake]', o).onclick = () => { hidePanel(); shot = null; img.hidden = true; $('[data-snap]', o).parentElement.hidden = false; $('[data-confirm]', o).hidden = true; $('[data-gal]', o).click(); };
     $('[data-gal]', o).click();
     return;
   }
