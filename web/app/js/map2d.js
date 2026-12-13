@@ -6,6 +6,8 @@
 import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
 import { state, playing, crowd, queue, queueLevel, friends, friendFresh, friendsShown, NODES, EDGES, artistById } from './store.js';
 import { portrait, stageLogo, ICONS, LOGO_SIZE, artistPhoto } from './art.js';
+import { decor } from './decor.js';
+import { heatCanvas, HEAT_BOX } from './heatmap.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 // geometria comună cu harta 3D (aceleași forme, ca cele două hărți să arate la fel)
@@ -21,7 +23,7 @@ export const POND = 'M 560 1010 q 30 -40 80 -20 q 40 20 10 60 q -40 30 -80 10 q 
 export const PLAZAS = [[450, 790, 46], [460, 620, 30], [470, 1300, 34], [690, 990, 26]];
 export const TREES = [[70, 520], [95, 560], [60, 640], [118, 610], [90, 1000], [60, 1080], [110, 1120], [70, 1150], [250, 1300], [300, 1290], [345, 1298], [600, 150], [650, 160], [380, 170], [340, 140], [440, 150], [520, 160], [560, 1310], [700, 1300], [760, 200], [740, 1180], [770, 1215], [712, 1210], [52, 860], [60, 940], [400, 1306], [620, 1296]];
 export const COAST = 'M865 0 C 830 180, 880 300, 845 420 S 905 690, 880 820 S 850 1080, 900 1200 S 935 1340, 925 1400';
-const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
+export const MAJOR = new Set(['n1-n2', 'n2-n3', 'n3-n4', 'n4-n5', 'n5-n6', 'n6-n7']);
 
 // paleta: gri închis ca Apple Maps noaptea, culorile categoriilor apar doar în pini și accente
 const C = {
@@ -157,6 +159,15 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     <radialGradient id="tzglow"><stop offset=".55" stop-color="#e9c46a" stop-opacity="0"/><stop offset=".92" stop-color="#e9c46a" stop-opacity=".13"/><stop offset="1" stop-color="#e9c46a" stop-opacity="0"/></radialGradient>
     <!-- ziua: construcțiile mai luminoase, ca să nu fie pete închise pe un teren deschis -->
     <filter id="dayb"><feComponentTransfer><feFuncR type="linear" slope="1.75" intercept=".08"/><feFuncG type="linear" slope="1.75" intercept=".08"/><feFuncB type="linear" slope="1.7" intercept=".08"/></feComponentTransfer></filter>
+    <!-- decor reutilizat prin <use>: pin, palmier, umbrelă de plajă, barcă -->
+    <symbol id="pine" overflow="visible"><ellipse cx="5" cy="5" rx="12" ry="7" fill="#000" opacity=".22" class="tree-s"/><path d="M0 -17 L 11 6 L -11 6 Z" fill="#1f4a32" class="pine-a"/><path d="M0 -24 L 8 -3 L -8 -3 Z" fill="#2b6143" class="pine-b"/><path d="M0 -29 L 5 -14 L -5 -14 Z" fill="#3b7a55" class="pine-c"/></symbol>
+    <symbol id="palm" overflow="visible"><ellipse cx="7" cy="6" rx="13" ry="6" fill="#000" opacity=".2" class="tree-s"/><g class="palm-f" fill="#2f7a4c"><path d="M0 0 C 6 -4, 14 -4, 18 2 C 12 0, 6 1, 0 0Z"/><path d="M0 0 C -6 -4, -14 -4, -18 2 C -12 0, -6 1, 0 0Z"/><path d="M0 0 C 3 -7, 3 -14, -1 -18 C 2 -12, 1 -6, 0 0Z"/><path d="M0 0 C 5 5, 7 12, 4 16 C 3 10, 1 5, 0 0Z"/><path d="M0 0 C -5 5, -9 10, -8 15 C -5 9, -2 5, 0 0Z"/></g><circle r="2.6" fill="#6b4f2a"/></symbol>
+    <symbol id="umb0" overflow="visible"><rect x="5" y="-2" width="7" height="12" rx="2" fill="#efe6d2" opacity=".8" class="lounger"/><circle r="7.5" fill="#ff5a8a"/><path d="M0 -7.5 V 7.5 M -7.5 0 H 7.5" stroke="#fff" stroke-width="1.3" opacity=".8"/></symbol>
+    <symbol id="umb1" overflow="visible"><rect x="5" y="-2" width="7" height="12" rx="2" fill="#efe6d2" opacity=".8" class="lounger"/><circle r="7.5" fill="#22d3ee"/><path d="M0 -7.5 V 7.5 M -7.5 0 H 7.5" stroke="#fff" stroke-width="1.3" opacity=".8"/></symbol>
+    <symbol id="umb2" overflow="visible"><rect x="5" y="-2" width="7" height="12" rx="2" fill="#efe6d2" opacity=".8" class="lounger"/><circle r="7.5" fill="#d6ff54"/><path d="M0 -7.5 V 7.5 M -7.5 0 H 7.5" stroke="#fff" stroke-width="1.3" opacity=".8"/></symbol>
+    <symbol id="boat" overflow="visible"><path d="M-16 0 Q -14 7 0 7 Q 14 7 18 0 Z" fill="#e8e4dc" class="boat-hull"/><rect x="-6" y="-5" width="11" height="5" rx="1.5" fill="#cfd6df"/><circle cx="-12" cy="2" r="1.6" fill="#ffd27a" class="boat-light"/><circle cx="15" cy="2" r="1.6" fill="#ffd27a" class="boat-light"/></symbol>
+    <radialGradient id="nglow"><stop offset="0" stop-color="#ffb347" stop-opacity=".55"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lampg"><stop offset="0" stop-color="#ffd98a" stop-opacity=".9"/><stop offset=".35" stop-color="#ffb347" stop-opacity=".35"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
     <linearGradient id="arrowg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3da0ff"/><stop offset="1" stop-color="#0060df"/></linearGradient>
   </defs>`;
 
@@ -174,8 +185,22 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   const waves = el('g', { class: 'waves' }, terrain);
   for (let i = 0; i < 4; i++) el('path', { d: COAST, transform: `translate(${22 + i * 24} 0)`, fill: 'none', stroke: '#7fa7c9', 'stroke-opacity': 0.16 - i * 0.03, 'stroke-width': 1.6, 'stroke-dasharray': '46 30', style: `animation-delay:${-i * 1.3}s` }, waves);
 
+  // spumă pe mal (pe nisip, paralel cu țărmul), ponton și bărci cu luminițe
+  const D = decor();
+  [6, 14].forEach((dx, i) => el('path', { d: COAST, transform: `translate(${-dx} 0)`, fill: 'none', stroke: '#fff', 'stroke-opacity': i ? .12 : .22, 'stroke-width': i ? 1.2 : 2, 'stroke-dasharray': i ? '18 26' : '60 14', class: 'foam' }, terrain));
+  el('rect', { x: D.pier.x, y: D.pier.y - 5, width: D.pier.len, height: 10, rx: 2, fill: 'url(#deckp)', class: 'pier' }, terrain);
+  for (let k = 0; k < 5; k++) el('circle', { cx: D.pier.x + 12 + k * 22, cy: D.pier.y + 7, r: 1.6, fill: '#5a4d3f' }, terrain);
+  const boatsG = el('g', { class: 'boats' }, terrain);
+  D.boats.forEach(b => { el('use', { href: '#boat', transform: `translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) rotate(${b.r})` }, boatsG); el('circle', { cx: b.x, cy: b.y, r: 22, fill: 'url(#nglow)', class: 'night-glow' }, boatsG); });
+
   // iarbă
   LAWNS.forEach((d, i) => el('path', { d, fill: i % 2 ? C.grass2 : C.grass, class: i % 2 ? 't-lawn2' : 't-lawn' }, terrain));
+  // petice organice pe iarbă (nuanțe mai închise/deschise), decupate pe forma peluzelor
+  const lawnClip = el('clipPath', { id: 'lawnclip' }, svg.querySelector('defs'));
+  LAWNS.forEach(d => el('path', { d }, lawnClip));
+  const patches = el('g', { 'clip-path': 'url(#lawnclip)', class: 'lawn-patches' }, terrain);
+  [[110, 600, 60, 34], [80, 1080, 52, 40], [300, 260, 70, 30], [620, 280, 58, 36], [700, 560, 46, 30], [160, 860, 64, 28], [300, 1210, 70, 30], [640, 1200, 60, 34], [560, 160, 50, 24]]
+    .forEach(([x, y, rx, ry], i) => el('ellipse', { cx: x, cy: y, rx, ry, transform: `rotate(${(i * 37) % 60 - 30} ${x} ${y})`, class: i % 2 ? 't-patch-l' : 't-patch-d' }, patches));
   // camping (iarbă + parcelă)
   el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: C.grass, class: 't-lawn' }, terrain);
   el('rect', { x: 45, y: 125, width: 172, height: 234, rx: 22, fill: 'none', stroke: '#2f4236', 'stroke-width': 1.5, class: 't-camp-edge' }, terrain);
@@ -222,6 +247,10 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     tp.textContent = name;
   });
 
+  // lumini calde de noapte de-a lungul aleilor principale, la food court și la intrări
+  const glowG = el('g', { class: 'night-glow' }, paths);
+  D.glows.forEach(g => el('circle', { cx: g.x, cy: g.y, r: g.r, fill: 'url(#nglow)', opacity: .35 }, glowG));
+
   // ================= CrowdPulse (zonele de public conturate au fost scoase) =================
   const L = (s, lx, ly) => {
     const a = (FACING[s.id] - 90) * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
@@ -245,6 +274,10 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([a, b]) => el('circle', { cx: x + a * (r + 2.2), cy: y + b * (r + 2.2), r: 1.2, fill: '#6e6862' }, g));
     }
   };
+
+  // umbrele și șezlonguri pe plajă
+  const umbG = el('g', { class: 'beach-decor' }, ground);
+  D.umbrellas.forEach(u => el('use', { href: `#umb${u.c}`, transform: `translate(${u.x.toFixed(1)} ${u.y.toFixed(1)})` }, umbG));
 
   // ================= clădiri =================
   const bld = layer('buildings');
@@ -481,6 +514,14 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     el('circle', { cx: x - r * .3, cy: y - r * .3, r: r * .6, fill: '#2c4434', class: 'tree-h' }, g);
   }));
 
+  // pâlcuri de pini și palmieri (simboluri reutilizate, ușoare), stâlpi de lumină pe aleile principale
+  D.pines.forEach(t => add(t.y + 6, g => el('use', { href: '#pine', transform: `translate(${t.x.toFixed(1)} ${t.y.toFixed(1)}) scale(${t.s.toFixed(2)})` }, g)));
+  D.palms.forEach(t => add(t.y + 6, g => el('use', { href: '#palm', transform: `translate(${t.x.toFixed(1)} ${t.y.toFixed(1)}) rotate(${(t.r * 57).toFixed(0)}) scale(${t.s.toFixed(2)})` }, g)));
+  D.lamps.forEach(l => add(l.y + 2, g => {
+    el('circle', { cx: l.x, cy: l.y, r: 16, fill: 'url(#lampg)', class: 'lamp-glow' }, g);
+    el('circle', { cx: l.x, cy: l.y, r: 2.4, class: 'lamp' }, g);
+  }));
+
   queueB.sort((a, b) => a[0] - b[0]).forEach(([, fn]) => fn(bld));
   for (const [g, id] of tapFor) {
     g.style.cursor = 'pointer';
@@ -488,6 +529,13 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   }
 
   // ---- etichete de zonă ----
+  // filtrul „Densitate”: harta termică, peste teren și decor, sub logo-uri, pini, etichete și prieteni
+  const densG = layer('density-layer');
+  const densImg = el('image', { x: HEAT_BOX.x0, y: HEAT_BOX.y0, width: HEAT_BOX.x1 - HEAT_BOX.x0, height: HEAT_BOX.y1 - HEAT_BOX.y0, preserveAspectRatio: 'none' }, densG);
+  function setDensity(on, fresh = false) {
+    svg.classList.toggle('density-on', !!on);
+    if (on && fresh) densImg.setAttribute('href', heatCanvas.toDataURL());
+  }
   const areaG = layer('area-labels');
   const areaDefs = [[131, 116, 'CAMPING', 0, ''], [842, 960, 'PLAJA', -84, ''], [955, 640, 'MAREA', 90, 'sea-label'], [92, 600, 'PARC', 0, 'park-label']];
 
@@ -1105,5 +1153,5 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
   update();
   measureLabels();
   document.fonts?.ready.then(measureLabels);
-  return { update, flyTo, fitPoints, fitAll, setDay, showRoute, clearRoute, setLayer, setFilter, setNav, setRotation, setHeading, select, refreshInsets: () => { readInsets(true); fitView(); if (!userZoomed) fitAll(260); else apply(true); }, get view() { return view; }, get rotation() { return rot; } };
+  return { setDensity, update, flyTo, fitPoints, fitAll, setDay, showRoute, clearRoute, setLayer, setFilter, setNav, setRotation, setHeading, select, refreshInsets: () => { readInsets(true); fitView(); if (!userZoomed) fitAll(260); else apply(true); }, get view() { return view; }, get rotation() { return rot; } };
 }

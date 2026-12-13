@@ -5,6 +5,7 @@ import {
   friends, route, bestMeetingPoint, setMe, startGps, stopGps, notify, nearest, stageById, artistById, setClock,
   friendFresh, friendsShown,
 } from './store.js';
+import { renderHeat } from './heatmap.js';
 import { portrait, stageLogo, icon, GAMES, logoUrl, artistPhoto } from './art.js';
 import { initHub, openHub, openProfile, hubOpen, openWallet, openTicket, openTopUp, festAccount, sessionExpired, needsVerify } from './hub.js';
 import { $, $$, esc, openSheet, closeSheet, openPage, closePage, toast, haptic } from './ui.js';
@@ -258,12 +259,14 @@ function ensureMap() {
       <button class="fab" data-act="view" aria-label="Treci pe harta 3D"><b>3D</b></button>
       <button class="fab" data-act="layers" aria-label="Straturi și legendă">${icon('layers', 19)}</button>
       <button class="fab" data-act="daynight" aria-label="Treci pe zi">${icon('sun', 19)}</button>
+      <button class="fab" data-act="density" aria-pressed="false" aria-label="Densitate: harta termică a aglomerației">${icon('flame', 19)}</button>
       <button class="fab" data-act="locate" aria-label="Poziția mea">${icon('locate', 19)}</button>
     </div>
     <div class="map-sheet" data-open="false">
       <button class="ms-handle" aria-expanded="false" aria-label="Acum pe scene"><i class="grab"></i><span class="ms-avs"></span><span class="ms-title"></span>${icon('chev', 16)}</button>
       <div class="map-rail"></div>
     </div>
+    <div class="density-legend" hidden><div class="dl-bar"></div><div class="dl-lab"><span>0 min · Liber</span><span>20+ min · Plin</span></div></div>
     <div class="nav-ui"></div>`;
   map2d = createMap2D($('#m2'), {
     onStage: openStage, onPoi: openPoi, onFriend: openFriend,
@@ -310,10 +313,30 @@ function ensureMap() {
   hd.addEventListener('pointerup', e => { const dy = y0 == null ? 0 : e.clientY - y0; y0 = null; setSheet(Math.abs(dy) < 12 ? sheet.dataset.open !== 'true' : dy < 0); });
   $('[data-act="locate"]', el).onclick = locate;
   // zi / noapte: aceeași temă pe 2D și 3D
+  $('[data-act="density"]', el).onclick = () => setDensity(!densityOn);
   const dn = $('[data-act="daynight"]', el);
   dn.onclick = () => { day = !day; map2d?.setDay(day); map3d?.setDay(day); dn.innerHTML = icon(day ? 'moon' : 'sun', 20); dn.setAttribute('aria-label', day ? 'Treci pe noapte' : 'Treci pe zi'); haptic(6); };
   renderRail();
 }
+// filtrul „Densitate”: harta termică din aglomerația scenelor și cozile de la POI-uri, live
+let densityOn = false, densityT = 0;
+function refreshDensity(force = false) {
+  if (!densityOn) return;
+  const fresh = renderHeat() || force;
+  map2d?.setDensity(true, fresh); map3d?.setDensity?.(true, fresh);
+}
+function setDensity(on) {
+  densityOn = on;
+  const b = $('#map [data-act="density"]');
+  b?.classList.toggle('dens-on', on); b?.setAttribute('aria-pressed', on);
+  const lg = $('#map .density-legend'); if (lg) lg.hidden = !on;
+  clearInterval(densityT);
+  if (on) { refreshDensity(true); densityT = setInterval(() => { if (current === 'map') refreshDensity(); }, 5000); }
+  else { map2d?.setDensity(false); map3d?.setDensity?.(false); }
+  haptic(6);
+}
+on('tick', () => refreshDensity());
+on('queues', () => refreshDensity());
 // Categoriile pentru filtrele rapide și legendă (aceleași iconițe ca pinii de pe hartă)
 const MAP_CATS = [
   { id: 'scene', label: 'Scene', color: '#D6FF54', glyph: 'music' },
@@ -434,7 +457,7 @@ async function setView(v) {
         const { createMap3D } = await import('./map3d.js');
         map3d = createMap3D($('#m3'), { onStage: openStage, onPoi: openPoi, onFriend: openFriend, onGesture: () => Nav.onGesture() });
         for (const [k, on] of Object.entries(layers)) map3d.setLayer(k, on);
-        if (day) map3d.setDay(true); if (mapFilter) map3d.setFilter(mapFilter);
+        if (day) map3d.setDay(true); if (densityOn) { renderHeat(); map3d.setDensity(true, true); } if (mapFilter) map3d.setFilter(mapFilter);
       } catch (e) { $('#m3').innerHTML = `<div class="loading3d">3D nu e disponibil pe acest dispozitiv (${esc(e.message)}).</div>`; mapView = '2d'; if (vb) vb.innerHTML = '<b>3D</b>'; return; }
     }
     map3d.start();
@@ -493,6 +516,15 @@ function openStage(id) {
   if (current === 'map' && mapView === '3d' && !Nav.isNav()) map3d?.focusStage(id);
 }
 
+// POI aglomerat (coadă ≥ 10 min): cel mai apropiat loc din aceeași categorie cu coadă ≤ 5 min și mai mică
+function altFree(p, q) {
+  if (!q || q.min < 10) return '';
+  const best = POIS.filter(x => x.id !== p.id && x.type === p.type).map(x => ({ x, q: queue(x) })).filter(o => o.q && o.q.min <= 5 && o.q.min < q.min)
+    .map(o => ({ ...o, r: route([state.me.x, state.me.y], [o.x.x, o.x.y]) })).sort((a, b) => a.r.minutes - b.r.minutes)[0];
+  if (!best) return '';
+  return `<div class="alt-free"><span class="af-ic">${icon('sparkles', 20)}</span><div class="grow"><small>Alternativă liberă la ${best.r.minutes} min de mers</small><b>${esc(best.x.name)} · ${best.q.min} min coadă</b></div></div>
+    <button class="btn block" style="margin:-4px 0 14px" data-alt="${best.x.id}">${icon('route', 18)}Navighează spre ${esc(best.x.name)}</button>`;
+}
 function openPoi(id) {
   const p = POIS.find(x => x.id === id), T = POI_TYPES[p.type];
   const q = queue(p), r = route([state.me.x, state.me.y], [p.x, p.y]);
@@ -508,12 +540,15 @@ function openPoi(id) {
       <div class="stat"><b>${r.minutes} min</b><span>de mers</span></div>
       <div class="stat"><b>${q ? Math.max(1, r.minutes + q.min) : r.minutes} min</b><span>total estimat</span></div>
     </div>
+    ${altFree(p, q)}
     ${q ? `<p class="q-watch-note" data-qnote ${state.queueWatch?.[p.id] ? '' : 'hidden'}>${icon('bell', 14)}Favorit: te anunțăm când coada scade la ${QUEUE_OK} min sau mai puțin, apoi scoatem steaua.</p>` : ''}
     <div class="btn-row" style="margin-bottom:14px">${menu ? `<button class="btn menu-btn" data-menu>${icon('menu', 18)}Meniu</button>` : ''}<button class="btn${menu ? ' ghost' : ''}" data-nav>${icon('route', 18)}Navighează</button></div>
     ${q ? `<div class="card"><h3>Cât e coada acum?</h3><p class="mute" style="font-size:13px;margin:4px 0 10px">Raportările voastre corectează estimarea pentru toată lumea, ca în Waze.</p>
       <div class="btn-row">${[[3, 'Mică'], [10, 'Medie'], [22, 'Mare']].map(([m, l]) => `<button class="btn small ghost" data-rep="${m}">${l}</button>`).join('')}</div></div>` : ''}`,
   { onClose: () => { if (!Nav.isNav()) activeMap()?.select(null); } });
   sh.querySelector('[data-nav]').onclick = () => { closeSheet(); goMap({ routeTo: [p.x, p.y], color: T.color, dest: { name: p.name, sub: T.label, poiId: p.id } }); };
+  if (sh.querySelector('[data-alt]')) sh.querySelector('[data-nav]').classList.add('ghost'); // alternativa e acțiunea principală
+  sh.querySelector('[data-alt]')?.addEventListener('click', e => { const a = POIS.find(x => x.id === e.currentTarget.dataset.alt); closeSheet(); goMap({ routeTo: [a.x, a.y], color: POI_TYPES[a.type].color, dest: { name: a.name, sub: `${POI_TYPES[a.type].label} · alternativă liberă`, poiId: a.id } }); });
   const mb = sh.querySelector('[data-menu]'); if (mb) mb.onclick = () => { closeSheet(); openMenu(p); };
   const qs = sh.querySelector('[data-qwatch]');
   if (qs) qs.onclick = async () => {
