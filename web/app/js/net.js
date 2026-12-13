@@ -200,6 +200,12 @@ export const postFit = fit => api('/api/fits', { method: 'POST', body: fit, time
 export const voteFit = id => api(`/api/fits/${id}/vote`, { method: 'POST' });
 export const deleteFit = id => api(`/api/fits/${id}`, { method: 'DELETE' });
 export const reportFit = id => api(`/api/fits/${id}/report`, { method: 'POST' });
+// Fit of the Day (SOLO · Băieți / Fete)
+export const fotdList = (category, sort = 'top') => api(`/api/fitcheck?category=${encodeURIComponent(category)}&sort=${sort}`);
+export const fotdWinners = () => api('/api/fitcheck/winners');
+export const fotdPost = body => api('/api/fitcheck', { method: 'POST', body, timeout: 30000 });
+export const fotdLike = id => api(`/api/fitcheck/${encodeURIComponent(id)}/like`, { method: 'POST' });
+export const fotdNextDay = () => api('/api/fitcheck/next-day', { method: 'POST' });
 export const leaderboard = () => api('/api/leaderboard');
 let lastScore = '';
 export function postScores(scores) {
@@ -231,7 +237,7 @@ function openStream() {
     applySquad(); emit('net:loc');
   }));
   es.addEventListener('queue', J(d => { if (d?.poi) { community[d.poi] = d; emit('queues'); } }));
-  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits', 'trade', 'incident', 'kicked']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
+  for (const ev of ['sos', 'meet', 'ping', 'card', 'joined', 'fits', 'fotd', 'trade', 'incident', 'kicked']) es.addEventListener(ev, J(d => emit(`net:${ev}`, d)));
   es.addEventListener('msg', J(d => { if (!d) return; const c = chatCache[d.chat]; if (c && !c.msgs.some(m => m.id === d.msg.id)) c.msgs.push(d.msg); bumpChat(d.chat, d.msg, false); emit('net:msg', d); }));
   es.addEventListener('meet', () => refreshSquad());
   es.onerror = () => {

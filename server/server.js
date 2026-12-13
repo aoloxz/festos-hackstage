@@ -100,7 +100,7 @@ function profileView(u, me) {
     ...publicUser(u), bio: u.bio || '', fests: u.fests || [], going: u.going || null,
     friends: (u.friends || []).length, friend, requested: !!u.reqIn?.includes(me?.id), wantsMe: !!me?.reqIn?.includes(u.id),
     online: streams.has(u.id) || !!u.seed, loc: l,
-    fest: festView(u, me),
+    fest: festView(u, me), badges: u.badges || [],
   };
 }
 
@@ -232,7 +232,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const hashPw = (pw, salt = randomBytes(16).toString('hex')) => `${salt}:${scryptSync(String(pw), salt, 32).toString('hex')}`;
 const checkPw = (pw, stored) => { if (!stored) return false; const [salt, h] = stored.split(':'); const a = Buffer.from(h, 'hex'), b = scryptSync(String(pw), salt, 32); return a.length === b.length && timingSafeEqual(a, b); };
 const byEmail = e => Object.values(db.users).find(u => u.email === e);
-const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, verified: !u.verify, mail: mailOn(), demo: !!u.demo, bio: u.bio || '', fests: u.fests || [], going: u.going || null, fest: festView(u, u, true) });
+const meView = u => ({ ...publicUser(u), token: u.token, email: u.email || null, verified: !u.verify, mail: mailOn(), demo: !!u.demo, bio: u.bio || '', fests: u.fests || [], going: u.going || null, fest: festView(u, u, true), badges: u.badges || [] });
 // ---- emailuri: cod de 6 cifre pentru verificarea contului și pentru parola uitată ----
 // client SMTP minimal (fără dependențe): TLS direct pe 465 sau STARTTLS pe 587, AUTH LOGIN, un destinatar
 function smtpSend({ host, port, user, pass, starttls = true }, from, to, subject, html) {
@@ -931,7 +931,7 @@ api('GET', '/api/fits', ({ user, url }) => {
 // un singur fit (linkul de vot /f/<id> trimis pe story sau pe chat); se vede și fără cont
 const fitView = (f, user) => ({
   id: f.id, user: db.users[f.user]?.name || 'raver', handle: db.users[f.user]?.handle || null, mine: f.user === user.id, img: `/media/${f.file}`,
-  caption: f.caption, category: f.category || 'solo', gallery: f.source === 'gallery', votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
+  caption: f.caption, category: f.category || 'solo', gender: f.gender || null, day: f.day || null, gallery: f.source === 'gallery', votes: f.voters.length, voted: f.voters.includes(user.id), at: f.at,
 });
 api('GET', '/api/fits/:fid', ({ user, params }) => {
   const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Fit-ul nu mai există. Poate a fost șters de autor.');
@@ -967,7 +967,7 @@ api('POST', '/api/fits', async ({ user, body }) => {
   checkFitOrigin(body);
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.image || '');
   if (!m) throw new HttpError(400, 'Trimite o imagine JPEG, PNG sau WebP.');
-  const buf = Buffer.from(m[2], 'base64');
+  const buf = stripMeta(Buffer.from(m[2], 'base64'), m[1]);
   if (buf.length > 900_000) throw new HttpError(413, 'Poza e prea mare (maxim ~900 KB).');
   // maximum 3 fit-uri pe categorie de persoană: cel mai vechi e înlocuit
   const mine = Object.values(db.fits).filter(f => f.user === user.id && (f.category || 'solo') === category).sort((a, b) => a.at - b.at);
@@ -981,6 +981,7 @@ api('POST', '/api/fits', async ({ user, body }) => {
 api('POST', '/api/fits/:fid/vote', ({ user, params }) => {
   const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Fit-ul nu mai există.');
   if (f.user === user.id) throw new HttpError(409, 'Nu îți poți vota propriul fit.');
+  if (f.contest && f.day !== fotdDay().key) throw new HttpError(409, 'Runda acestei poze s-a încheiat.');
   f.voters = f.voters.includes(user.id) ? f.voters.filter(v => v !== user.id) : [...f.voters, user.id];
   persist(); toAll('fits', null);
   return { votes: f.voters.length, voted: f.voters.includes(user.id) };
@@ -995,6 +996,188 @@ api('POST', '/api/fits/:fid/report', ({ params }) => {
   f.reports = (f.reports || 0) + 1;
   if (f.reports >= 3) { delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); toAll('fits', null); }
   persist(); return { ok: true };
+});
+
+// metadatele pozei (EXIF, GPS, XMP, comentarii) se elimină pe server, după ce locația a fost verificată
+function stripMeta(buf, type) {
+  try {
+    if (type === 'jpeg' && buf[0] === 0xFF && buf[1] === 0xD8) {
+      const parts = [buf.subarray(0, 2)]; let p = 2;
+      while (p + 4 <= buf.length && buf[p] === 0xFF) {
+        const mk = buf[p + 1];
+        if (mk === 0xDA) { parts.push(buf.subarray(p)); return Buffer.concat(parts); } // de aici încep datele imaginii
+        const len = buf.readUInt16BE(p + 2);
+        if (!((mk >= 0xE1 && mk <= 0xEF) || mk === 0xFE)) parts.push(buf.subarray(p, p + 2 + len));
+        p += 2 + len;
+      }
+      return buf;
+    }
+    if (type === 'png' && buf.readUInt32BE(0) === 0x89504E47) {
+      const parts = [buf.subarray(0, 8)]; let p = 8;
+      while (p + 12 <= buf.length) {
+        const len = buf.readUInt32BE(p), t = buf.toString('latin1', p + 4, p + 8);
+        if (!['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME'].includes(t)) parts.push(buf.subarray(p, p + 12 + len));
+        p += 12 + len;
+      }
+      return Buffer.concat(parts);
+    }
+  } catch { }
+  return buf;
+}
+
+// ---- Fit of the Day: SOLO, pe Băieți și Fete, câte o rundă pe zi de festival ----
+// Ziua se schimbă la 04:00 ora festivalului (după seturile de noapte). La schimbare, serverul îngheață clasamentul,
+// salvează câștigătorii (cele mai multe like-uri; la egalitate, poza postată mai devreme), le dă insigna
+// „Fit of the Day” și pornește o rundă nouă. Câștigătorii rămân afișați toată ziua următoare.
+const FOTD_TZ = process.env.FESTOS_TZ || 'Europe/Bucharest';
+const FOTD_HOUR = Math.min(23, Math.max(0, Number(process.env.FESTOS_FOTD_HOUR ?? 4)));
+const GENDERS = ['boys', 'girls'];
+const DAY_MS = 86_400_000;
+// poze demo, ca anunțul să aibă câștigători și când nu a postat încă nimeni
+const FOTD_DEMO = {
+  boys: [{ user: 'Vlad', handle: 'vlad.cargo', img: '/assets/fits/solo-2.webp' }, { user: 'Tudor', handle: 'tudor.92', img: '/assets/fits/solo-4.webp' }, { user: 'Rareș', handle: 'rares.linen', img: '/assets/fits/solo-5.webp' }],
+  girls: [{ user: 'Ana', handle: 'ana.mrc', img: '/assets/fits/solo-1.webp' }, { user: 'Denisa', handle: 'denisa.blue', img: '/assets/fits/solo-3.webp' }, { user: 'Ilinca', handle: 'ilinca.plaid', img: '/assets/fits/solo-6.webp' }],
+};
+// în fiecare rundă: 3 fit-uri demo pe categorie, cu like-uri realiste care se schimbă de la o zi la alta;
+// concurează cu cele reale (like-urile date lor se țin pe server). FESTOS_FOTD_DEMO=off le oprește (teste).
+const FOTD_FEED = { boys: [['fit-solo2', 'Vlad', 'vlad.cargo', 2], ['fit-solo4', 'Tudor', 'tudor.92', 4], ['fit-solo5', 'Rareș', 'rares.linen', 5]], girls: [['fit-solo1', 'Ana', 'ana.mrc', 1], ['fit-solo3', 'Denisa', 'denisa.blue', 3], ['fit-solo6', 'Ilinca', 'ilinca.plaid', 6]] };
+const FOTD_DEMO_ON = process.env.FESTOS_FOTD_DEMO !== 'off';
+function fotdDemoEntries(k) {
+  if (!FOTD_DEMO_ON) return [];
+  const n = dayNum(k), start = Date.parse(k + 'T00:00:00Z') + FOTD_HOUR * 3600_000 - tzOffset(Date.parse(k + 'T12:00:00Z')) - fotdShift();
+  const likes = (db.fotd.demoLikes ||= {});
+  return GENDERS.flatMap(g => FOTD_FEED[g].map(([fid, name, handle, pic], i) => {
+    const id = `demo-${fid}-${k}`, voters = likes[id] || [];
+    return { id, demo: true, user: null, name, handle, img: `/assets/fits/solo-${pic}.webp`, gender: g, day: k, contest: true, base: 40 + ((n * 97 + i * 61 + (g === 'boys' ? 13 : 29)) % 220), voters,
+      at: Math.min(Date.now() - (i + 1) * 9 * 60_000, start + (30 + ((i * 173 + n * 41) % 600)) * 60_000) };
+  }));
+}
+const votesOf = f => f.voters.length + (f.base || 0);
+// toate înscrierile dintr-o zi: reale + demo
+const fotdEntries = k => [...Object.values(db.fits).filter(f => f.day === k && f.contest), ...fotdDemoEntries(k)];
+const fotdRank = (a, b) => votesOf(b) - votesOf(a) || a.at - b.at;
+const fotdView = (f, user) => f.demo
+  ? { id: f.id, demo: true, user: f.name, handle: f.handle, mine: false, img: f.img, category: 'solo', gender: f.gender, day: f.day, votes: votesOf(f), voted: f.voters.includes(user.id), at: f.at }
+  : { ...fitView(f, user), votes: votesOf(f) };
+const tzParts = t => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: FOTD_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(t).filter(x => x.type !== 'literal').map(x => [x.type, +x.value]));
+const tzOffset = t => { const q = tzParts(t); return Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute, q.second) - Math.floor(t / 1000) * 1000; };
+const fotdKey = t => { const q = tzParts(t - FOTD_HOUR * 3600_000); return `${q.year}-${String(q.month).padStart(2, '0')}-${String(q.day).padStart(2, '0')}`; };
+const keyShift = (k, d) => new Date(Date.parse(k + 'T12:00:00Z') + d * DAY_MS).toISOString().slice(0, 10);
+const fotdShift = () => (db.fotd?.shift || 0) * DAY_MS; // ziua demo (mod prezentare): zile sărite înainte
+const fotdNow = () => Date.now() + fotdShift();
+const dayNum = k => Math.round((Date.parse(k) - Date.parse(db.fotd.start)) / DAY_MS) + 1;
+// când se termină ziua curentă (ora reală)
+function fotdEnds() {
+  const k = db.fotd.cur, [y, mo, d] = k.split('-').map(Number);
+  const local = Date.UTC(y, mo - 1, d + 1, FOTD_HOUR);
+  return local - tzOffset(local) - fotdShift();
+}
+const fotdWinnerView = (w, k, cat) => w && { ...w, day: dayNum(k), key: k, category: cat, ...(w.uid ? { ...publicUser(db.users[w.uid]) || {}, user: db.users[w.uid]?.name || w.user } : {}), id: w.fid || null, uid: undefined, fid: undefined };
+function fotdClose(k) {
+  const day = { n: dayNum(k), at: Date.now() };
+  for (const g of GENDERS) {
+    const top = fotdEntries(k).filter(f => f.gender === g).sort(fotdRank)[0];
+    if (top?.demo) day[g] = { user: top.name, handle: top.handle, img: top.img, votes: votesOf(top), demo: true };
+    else if (top) {
+      top.winner = true;
+      const u = db.users[top.user];
+      if (u) { u.badges = [...(u.badges || []).filter(b => !(b.kind === 'fotd' && b.key === k && b.category === g)), { kind: 'fotd', key: k, day: day.n, category: g, at: Date.now() }]; }
+      day[g] = { fid: top.id, uid: top.user, user: u?.name || 'raver', handle: u?.handle || null, img: `/media/${top.file}`, votes: top.voters.length };
+    } else {
+      const d = FOTD_DEMO[g][(day.n - 1 + FOTD_DEMO[g].length) % FOTD_DEMO[g].length];
+      day[g] = { ...d, votes: 280 + ((day.n * 53 + (g === 'boys' ? 17 : 41)) % 140), demo: true };
+    }
+  }
+  db.fotd.days[k] = day;
+  // pozele care n-au câștigat ies din concurs (rămân doar la autor, în amintirile din telefon)
+  for (const f of Object.values(db.fits)) if (f.day === k && !f.winner) { delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); }
+  for (const id of Object.keys(db.fotd.demoLikes || {})) if (id.endsWith(k)) delete db.fotd.demoLikes[id];
+}
+function fotdTick() {
+  db.fotd ||= { shift: 0, days: {} };
+  const k = fotdKey(fotdNow());
+  if (!db.fotd.cur) { db.fotd.cur = k; db.fotd.start = keyShift(k, -1); fotdClose(db.fotd.start); persist(); return false; } // ziua 1 = demo
+  if (db.fotd.cur === k) return false;
+  fotdClose(db.fotd.cur); db.fotd.cur = k; persist(); toAll('fits', null); toAll('fotd', { day: dayNum(k) });
+  return true;
+}
+setInterval(() => { try { fotdTick(); } catch (e) { console.error('fotd', e); } }, 30_000).unref();
+const fotdDay = () => { fotdTick(); return { key: db.fotd.cur, n: dayNum(db.fotd.cur), endsAt: fotdEnds(), resetHour: FOTD_HOUR }; };
+function fotdWinners() {
+  const day = fotdDay();
+  const keys = Object.keys(db.fotd.days).filter(k => k < day.key).sort();
+  const pack = k => ({ day: dayNum(k), key: k, boys: fotdWinnerView(db.fotd.days[k].boys, k, 'boys'), girls: fotdWinnerView(db.fotd.days[k].girls, k, 'girls') });
+  const last = keys.at(-1);
+  return { today: day, current: last ? { ...pack(last), until: day.endsAt } : null, archive: keys.map(pack) };
+}
+api('GET', '/api/fitcheck', ({ user, url }) => {
+  const day = fotdDay();
+  const g = GENDERS.includes(url.searchParams.get('category')) ? url.searchParams.get('category') : null;
+  const sort = url.searchParams.get('sort') === 'new' ? 'new' : 'top';
+  const all = fotdEntries(day.key);
+  const ranked = [...all].sort(fotdRank);
+  const list = all.filter(f => !g || f.gender === g).sort(sort === 'new' ? (a, b) => b.at - a.at : fotdRank);
+  return {
+    day, sort,
+    counts: Object.fromEntries(GENDERS.map(x => [x, all.filter(f => f.gender === x).length])),
+    mine: user.id ? all.find(f => f.user === user.id)?.id || null : null,
+    fits: list.slice(0, 80).map(f => ({ ...fotdView(f, user), likedByMe: f.voters.includes(user.id), rank: ranked.filter(r => r.gender === f.gender).indexOf(f) + 1, author: f.demo ? null : publicUser(db.users[f.user]) })),
+  };
+});
+api('GET', '/api/fitcheck/winners', () => fotdWinners());
+api('POST', '/api/fitcheck', async ({ user, body }) => {
+  const day = fotdDay();
+  const gender = GENDERS.includes(body.category) ? body.category : null;
+  if (!gender) throw new HttpError(400, 'Alege categoria: Băieți sau Fete.');
+  if (body.enterContest !== true) throw new HttpError(400, 'Pornește „Particip la Fit of the Day” ca să intri în concurs.');
+  checkFitOrigin(body);
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.image || '');
+  if (!m) throw new HttpError(400, 'Trimite o imagine JPEG, PNG sau WebP.');
+  const buf = stripMeta(Buffer.from(m[2], 'base64'), m[1]);
+  if (buf.length > 900_000) throw new HttpError(413, 'Poza e prea mare (maxim ~900 KB).');
+  // o singură înscriere pe zi: poza nouă o înlocuiește pe cea de azi, iar like-urile pornesc de la 0
+  const old = Object.values(db.fits).filter(f => f.user === user.id && f.day === day.key && f.contest);
+  for (const f of old) { delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); }
+  const fid = id(8); const file = `${fid}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+  await writeFile(path.join(MEDIA, file), buf);
+  db.fits[fid] = { id: fid, user: user.id, file, category: 'solo', gender, day: day.key, contest: true, caption: clean(body.caption, 80), source: body.source, voters: [], at: Date.now() };
+  persist(); toAll('fits', null);
+  return { id: fid, category: gender, day: day.n, replaced: old.length > 0 };
+});
+// like: un singur like de persoană pe poză (toggle), nu pe poza ta; limită anti-spam pe minut și pe poză
+const likeLog = new Map();
+api('POST', '/api/fitcheck/:fid/like', ({ user, params }) => {
+  const day = fotdDay();
+  const f = db.fits[params.fid] || fotdDemoEntries(day.key).find(x => x.id === params.fid);
+  if (!f || !f.contest) throw new HttpError(404, 'Poza nu mai e în concurs.');
+  if (f.day !== day.key) throw new HttpError(409, 'Runda acestei poze s-a încheiat.');
+  if (f.user === user.id) throw new HttpError(409, 'Nu îți poți da like la propria poză.');
+  const t = Date.now(), log = (likeLog.get(user.id) || []).filter(x => t - x.at < 10 * 60_000);
+  if (log.filter(x => t - x.at < 60_000).length >= 40) throw new HttpError(429, 'Prea multe like-uri într-un minut. Ia o pauză scurtă.');
+  if (log.filter(x => x.fid === f.id).length >= 6) throw new HttpError(429, 'Ai schimbat like-ul la poza asta de prea multe ori.');
+  log.push({ at: t, fid: f.id }); likeLog.set(user.id, log);
+  f.voters = f.voters.includes(user.id) ? f.voters.filter(v => v !== user.id) : [...f.voters, user.id];
+  if (f.demo) db.fotd.demoLikes[f.id] = f.voters;
+  persist(); toAll('fits', null);
+  return { votes: votesOf(f), voted: f.voters.includes(user.id), likedByMe: f.voters.includes(user.id) };
+});
+// mod prezentare: sare la ziua următoare (anunțul și runda se actualizează imediat la toți)
+api('POST', '/api/fitcheck/next-day', ({ user }) => {
+  if (!user.demo) throw new HttpError(403, 'Pornește modul prezentare ca să schimbi ziua demo.');
+  fotdTick(); db.fotd.shift = (db.fotd.shift || 0) + 1; // +24h pe ceasul concursului = ziua următoare
+  fotdTick(); persist();
+  return fotdWinners();
+});
+// moderare: pozele raportate se văd în dispecerat
+api('GET', '/api/staff/fits', ({ req, url }) => {
+  staffOk(req, url);
+  return { fits: Object.values(db.fits).filter(f => f.reports).sort((a, b) => b.reports - a.reports).map(f => ({ ...fitView(f, {}), reports: f.reports })) };
+});
+api('DELETE', '/api/staff/fits/:fid', ({ req, url, params }) => {
+  staffOk(req, url);
+  const f = db.fits[params.fid]; if (!f) throw new HttpError(404, 'Poza nu mai există.');
+  delete db.fits[f.id]; unlink(path.join(MEDIA, f.file)).catch(() => {}); persist(); toAll('fits', null);
+  return { ok: true };
 });
 
 // ---- clasamente: liga line-up + quiz ----
@@ -1091,7 +1274,7 @@ const server = http.createServer(async (req, res) => {
         const open = p === '/api/health' || p.startsWith('/api/handles/') || p === '/api/fits/rules' || (p === '/api/users' && req.method === 'POST') || (p.startsWith('/api/auth/') && !p.startsWith('/api/auth/verify')) || p.startsWith('/api/staff/') || p.endsWith('/preview');
         const ctx = { req, url, params: m.groups || {}, body: req.method === 'GET' ? {} : await readBody(req) };
         // lista de fit-uri se vede și fără cont (votul și postarea cer doar un nume, fără grup)
-        if ((p === '/api/fits' || /^\/api\/fits\/[\w-]+$/.test(p)) && req.method === 'GET') { try { ctx.user = auth(req, url); } catch { ctx.user = { id: null }; } }
+        if ((p === '/api/fits' || /^\/api\/fits\/[\w-]+$/.test(p) || p === '/api/fitcheck' || p === '/api/fitcheck/winners') && req.method === 'GET') { try { ctx.user = auth(req, url); } catch { ctx.user = { id: null }; } }
         else if (!open) ctx.user = auth(req, url);
         return send(res, 200, await r.fn(ctx));
       }
