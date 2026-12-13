@@ -4,7 +4,7 @@
 // - nivel de detaliu (LOD): mese, umbrele, cabine și etichete apar doar de aproape
 // - traseu de navigare în stilul GTA 6 (panglică roz cu margine luminoasă)
 import { MAP_W, MAP_H, STAGES, POIS, POI_TYPES, TREASURES, FACING } from './data.js';
-import { state, playing, crowd, queue, queueLevel, friends, NODES, EDGES, artistById } from './store.js';
+import { state, playing, crowd, queue, queueLevel, friends, friendFresh, friendsShown, NODES, EDGES, artistById } from './store.js';
 import { portrait, stageLogo, ICONS, LOGO_SIZE, artistPhoto } from './art.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -603,18 +603,29 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
     for (const k of Object.keys(friendRefs)) if (!ids.has(k)) { const i = scaled.indexOf(friendRefs[k]._inner); if (i >= 0) scaled.splice(i, 1); friendRefs[k].remove(); delete friendRefs[k]; }
     for (const f of list) {
       let g = friendRefs[f.id];
-      if (!g || g._name !== f.name || g._color !== f.color) {
+      const fr = friendFresh(f);
+      if (!g || g._name !== f.name || g._color !== f.color || g._photo !== (f.photo || '')) {
         if (g) { const i = scaled.indexOf(g._inner); if (i >= 0) scaled.splice(i, 1); g.remove(); }
-        const w = pinWrap(friendG, f.x, f.y, { class: 'friend', role: 'button', tabindex: 0, 'aria-label': f.name });
+        const w = pinWrap(friendG, f.x, f.y, { class: 'friend', role: 'button', tabindex: 0, 'aria-label': `${f.name}, prieten` });
         g = w.outer; g._inner = w.inner; w.inner.setAttribute('transform', `${rot ? `rotate(${rot.toFixed(2)}) ` : ''}scale(${kNow.toFixed(4)})`);
-        el('circle', { r: 17, fill: f.color, opacity: .2, class: 'f-halo' }, w.inner);
-        el('circle', { r: 12.5, cy: 1.5, fill: '#000', opacity: .45 }, w.inner);
-        el('circle', { r: 12, fill: '#1c1c1e', stroke: f.color, 'stroke-width': 2.5 }, w.inner);
-        const tx = el('text', { y: 4, class: 'f-initial', fill: f.color }, w.inner); tx.textContent = (f.name[0] || '?').toUpperCase();
-        const lab = el('text', { y: 27, class: 'f-label' }, w.inner); lab.textContent = f.name;
-        g._name = f.name; g._color = f.color; g._tap = () => onFriend?.(f.id);
+        // avatar social mare: halou pulsant, poză decupată circular (sau inițiala pe culoarea lui), ramă, bulină de status, pastilă cu prenumele
+        el('circle', { r: 25, fill: f.color, class: 'f-halo' }, w.inner);
+        el('circle', { r: 18.5, cy: 2, fill: '#000', opacity: .5 }, w.inner);
+        el('circle', { r: 18.5, fill: f.color, class: 'f-ring' }, w.inner);
+        const cid = `fclip-${String(f.id).replace(/[^\w-]/g, '')}`;
+        const cp = el('clipPath', { id: cid }, w.inner); el('circle', { r: 16 }, cp);
+        if (f.photo) el('image', { href: f.photo, x: -16, y: -16, width: 32, height: 32, preserveAspectRatio: 'xMidYMid slice', 'clip-path': `url(#${cid})` }, w.inner);
+        else { el('circle', { r: 16, fill: f.color, class: 'f-fill' }, w.inner); const tx = el('text', { y: 6, class: 'f-initial' }, w.inner); tx.textContent = (f.name[0] || '?').toUpperCase(); }
+        g._dot = el('circle', { cx: 12.5, cy: 12.5, r: 5, class: 'f-dot' }, w.inner);
+        const lab = el('g', { class: 'f-pill' }, w.inner);
+        const bg = el('rect', { y: 23, height: 18, rx: 9, stroke: f.color }, lab);
+        const lt = el('text', { y: 35.6, class: 'f-label' }, lab); lt.textContent = f.name;
+        const lw = (lt.getComputedTextLength?.() || f.name.length * 6.5) + 16;
+        bg.setAttribute('x', -lw / 2); bg.setAttribute('width', lw);
+        g._name = f.name; g._color = f.color; g._photo = f.photo || ''; g._tap = () => onFriend?.(f.id);
         friendRefs[f.id] = g;
       }
+      g.setAttribute('class', `friend fresh-${fr}`);
       g.setAttribute('transform', `translate(${f.x} ${f.y})`);
     }
   }
@@ -1001,7 +1012,7 @@ export function createMap2D(host, { onStage, onPoi, onFriend, onMe, onBackground
       ref.badge.setAttribute('class', `qbadge q-${queueLevel(q.min)}${w ? ' watch' : ''}`);
     }
     syncFriends(); syncMeet();
-    friendG.classList.toggle('off', !state.buddy);
+    friendG.classList.toggle('off', !friendsShown());
     meG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
     accG.setAttribute('transform', `translate(${state.me.x} ${state.me.y})`);
     if (rot) setPivot([state.me.x, state.me.y]);
